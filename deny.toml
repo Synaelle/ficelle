@@ -15,6 +15,11 @@ ignore = [
     # authenticators, they never decrypt with a private key. No fixed rsa
     # release yet.
     { id = "RUSTSEC-2023-0071", reason = "no RSA decryption anywhere" },
+    # curve25519-dalek AVX-512: 5.x is on the fixed 5.1, the 4.1 that
+    # opaque-ke and ed25519-dalek bring only picks that backend when built
+    # with a nightly compiler, and rust-toolchain.toml pins a stable one.
+    # Goes when they move to 5.1.
+    { id = "RUSTSEC-2026-0620", reason = "4.1 only takes the AVX-512 backend on nightly" },
 ]
 
 [licenses]

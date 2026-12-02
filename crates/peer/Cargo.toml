@@ -17,7 +17,7 @@ mdns-sd = { version = "0.22.0", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Noise_IK and Noise_XXpsk0 over 25519, ChaChaPoly and BLAKE2s only, no other ciphers built
-snow = { version = "0.10.0", default-features = false, features = ["std", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
+snow = { version = "0.10.2", default-features = false, features = ["std", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
 spake2 = "0.4.0"
 thiserror = "2.0.21"
 
