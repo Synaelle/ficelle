@@ -3,7 +3,7 @@ packages:
   - packages/*
 
 overrides:
-  minimatch: ^11.0.1
+  minimatch: ^11.0.7
   # lowlight's own copy would mix two releases: its core, the app's grammars
   highlight.js: 11.12.0
 
