@@ -36,17 +36,17 @@ tar = { version = "0.4.46", default-features = false }
 thiserror = "2.0.21"
 uuid = { version = "1.28.0", features = ["v7", "serde"] }
 zeroize = { version = "1.9.1", features = ["derive"] }
-zip = { version = "=9.4.2", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.6.1", default-features = false, features = ["deflate-flate2"] }
 
 # SQLCipher everywhere, with OpenSSL built from source so no system library
 # is needed.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-rusqlite = { version = "0.42.0", features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 
 # The web version: SQLite and SQLCipher built for the browser, with clocks and
 # randomness from the browser's own
 [target.'cfg(target_family = "wasm")'.dependencies]
-rusqlite = { version = "0.42.0", features = ["bundled-sqlcipher"] }
+rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher"] }
 getrandom = { version = "0.4.3", features = ["wasm_js"] }
 js-sys = "0.3.106"
 uuid = { version = "1.28.0", features = ["v7", "serde", "js"] }

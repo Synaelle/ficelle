@@ -13,7 +13,7 @@ app-core = { workspace = true, default-features = false }
 app-protocol = { workspace = true }
 base64 = "0.23.1"
 getrandom = "0.4.3"
-mdns-sd = { version = "0.21.7", default-features = false }
+mdns-sd = { version = "0.22.0", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Noise_IK and Noise_XXpsk0 over 25519, ChaChaPoly and BLAKE2s only, no other ciphers built
