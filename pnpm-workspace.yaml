@@ -3,7 +3,8 @@ packages:
   - packages/*
 
 overrides:
-  minimatch: ^11.0.7
+  cross-spawn: ^7.1.0
+  minimatch: ^11.0.10
   ws: ^8.23.0
   # lowlight's own copy would mix two releases: its core, the app's grammars
   highlight.js: 11.12.0
