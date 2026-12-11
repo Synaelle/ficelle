@@ -97,6 +97,11 @@
 
   <div class="spacer"></div>
   <div class="group">
+    {#if lockable}
+      <button class="item" onclick={onlock}
+        ><Icon name="lock" size={16} />{t('sidebar.lock')}</button
+      >
+    {/if}
     <button
       class="item"
       class:active={workspace.files}
@@ -110,11 +115,6 @@
     <button class="item" onclick={() => onsettings()}
       ><Icon name="settings" size={16} />{t('sidebar.settings')}</button
     >
-    {#if lockable}
-      <button class="item" onclick={onlock}
-        ><Icon name="lock" size={16} />{t('sidebar.lock')}</button
-      >
-    {/if}
   </div>
 </nav>
 
