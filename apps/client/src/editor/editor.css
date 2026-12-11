@@ -24,15 +24,6 @@
 .prose blockquote > * + * {
   margin-top: calc((var(--leading) - 1) * 1.15em);
 }
-/* a long note is laid out and painted again on every key: plain blocks off
-   screen are skipped, about a third less work per key in a note of a few
-   thousand blocks. Only blocks with nothing drawn outside their box, since
-   a skipped block clips it: tables, code, callouts and images keep their
-   tools. Until shown once, a block counts as one line high */
-.prose > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto calc(var(--leading) * 1em);
-}
 /* Even line spacing (Settings, Experimental, Editor.svelte): every line the
    same distance apart, like a notepad. Paragraphs, list items, quotes and
    headings get no room of their own. A block drawn in a box or across the
