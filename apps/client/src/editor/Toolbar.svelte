@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Formatting buttons. Sticks to the top of the note while scrolling. On
+<!-- Formatting buttons. Sticks to the top of the note while scrolling, on
+     one row: the last ones that do not fit are in a menu behind the dots. On
      touch screens it sits at the bottom instead, which is just above the
      keyboard since the page shrinks when the keyboard opens, and shows Undo
      and the five most used: Redo and the rest are in a sheet behind More,
@@ -147,17 +148,28 @@
     run: () => chain().redo().run(),
     disabled: () => !editor.can().redo(),
   }
-  const shown = $derived(TOUCH ? [undo, ...kept.filter((tool) => tool.quick)] : kept)
 
-  function more() {
-    overlay.openSheet(
-      [redo, ...kept.filter((tool) => !tool.quick)].map((tool) => ({
-        label: tool.label(),
-        icon: tool.icon,
-        disabled: tool.disabled?.(),
-        run: tool.run,
-      })),
-    )
+  /** An icon button's width, see .icon-btn. */
+  const BUTTON = 32
+  let width = $state(0)
+  /** How many buttons the row has room for, all until it is measured. */
+  const fits = $derived(width ? Math.floor(width / BUTTON) : Infinity)
+  const row = $derived(kept.length <= fits ? kept : kept.slice(0, Math.max(0, fits - 1)))
+  const shown = $derived(TOUCH ? [undo, ...kept.filter((tool) => tool.quick)] : row)
+  const rest = $derived(
+    TOUCH ? [redo, ...kept.filter((tool) => !tool.quick)] : kept.slice(row.length),
+  )
+
+  function more(button: HTMLElement) {
+    const items = rest.map((tool) => ({
+      label: tool.label(),
+      icon: tool.icon,
+      disabled: tool.disabled?.(),
+      checked: tool.active?.() || undefined,
+      run: tool.run,
+    }))
+    if (TOUCH) overlay.openSheet(items)
+    else overlay.openMenuBelow(button, items)
   }
 
   function title(tool: Tool) {
@@ -166,7 +178,7 @@
   }
 </script>
 
-<div class="toolbar" role="toolbar" aria-label={t('editor.toolbar')}>
+<div class="toolbar" role="toolbar" aria-label={t('editor.toolbar')} bind:clientWidth={width}>
   {#each shown as tool (tool.icon)}
     <button
       class="icon-btn"
@@ -188,8 +200,19 @@
       aria-label={t('editor.moreLabel')}
       aria-haspopup="menu"
       onpointerdown={(e) => e.pointerType === 'touch' && e.preventDefault()}
-      onclick={more}>{t('editor.more')}</button
+      onclick={(e) => more(e.currentTarget)}>{t('editor.more')}</button
     >
+  {:else if rest.length}
+    <button
+      class="icon-btn"
+      aria-label={t('editor.moreLabel')}
+      title={t('editor.moreLabel')}
+      aria-haspopup="menu"
+      onmousedown={(e) => e.preventDefault()}
+      onclick={(e) => more(e.currentTarget)}
+    >
+      <Icon name="more" size={17} />
+    </button>
   {/if}
 </div>
 
