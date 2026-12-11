@@ -21,7 +21,7 @@ import { workspace } from './workspace.svelte'
  * lastNote, lastScope, updateChecks, updateNotifications,
  * updatesOnMobileData, channel, channelAsked, syncSettings, autoLockMinutes,
  * sidebarWidth, listWidth, feedbackInstall, reportFolder, windowsText,
- * evenSpacing, font, codeFont, reportScreenshot, pretendBeta, betaWelcomed
+ * evenLines, font, codeFont, reportScreenshot, pretendBeta, betaWelcomed
  * and webWelcomed. An older or newer version installed over this one still
  * reads them from localStorage, so a rename of one of those is handled in
  * load() in prefs.svelte.ts. */

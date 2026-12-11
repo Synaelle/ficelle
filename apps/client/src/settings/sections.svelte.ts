@@ -347,6 +347,7 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
                 t(`settings.lineSpacing_${spacing}`),
               ),
             ),
+            flag('evenLines', 'list', 'settings.evenSpacing'),
           ],
         },
         {
@@ -559,13 +560,10 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
     page('testTools', 'log', __APP_DEV_TOOLS__),
     // what is still being tried, only where it applies and for those who
     // follow the nightlies
-    page('experimental', 'flask', experimenting(), {
+    page('experimental', 'flask', experimenting() && LINUX, {
       groups: [
         {
-          items: [
-            flag('evenSpacing', 'list', 'settings.evenSpacing'),
-            flag('windowsText', 'textStyle', 'settings.windowsText', { here: LINUX }),
-          ],
+          items: [flag('windowsText', 'textStyle', 'settings.windowsText')],
         },
       ],
     }),

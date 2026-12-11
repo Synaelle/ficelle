@@ -24,7 +24,7 @@
 .prose blockquote > * + * {
   margin-top: calc((var(--leading) - 1) * 1.15em);
 }
-/* Even line spacing (Settings, Experimental, Editor.svelte): every line the
+/* Even line spacing (Settings, Editor, Editor.svelte): every line the
    same distance apart, like a notepad. Paragraphs, list items, quotes and
    headings get no room of their own. A block drawn in a box or across the
    note keeps the room between two lines on each side, its edge would touch

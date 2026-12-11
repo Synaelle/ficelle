@@ -101,8 +101,10 @@ export interface Prefs {
   /** Linux: text drawn as thick as on Windows (App.svelte), experimental. */
   windowsText: boolean
   /** Every line of a note the same distance apart, like a notepad: no more
-   * room between paragraphs and blocks than between lines. Experimental. */
-  evenSpacing: boolean
+   * room between paragraphs and blocks than between lines. The nightlies
+   * tried it as evenSpacing, off: that name is left behind, every install
+   * saved its off without anyone choosing it. */
+  evenLines: boolean
   /** The font of the interface and the notes. */
   font: TextFont
   /** The font of code. */
@@ -154,7 +156,7 @@ export const DEFAULT_PREFS: Prefs = {
   feedbackInstall: '',
   reportFolder: null,
   windowsText: false,
-  evenSpacing: false,
+  evenLines: true,
   font: 'default',
   codeFont: 'default',
   reportScreenshot: true,
