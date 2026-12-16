@@ -265,10 +265,15 @@
   .launcher.capturing {
     visibility: hidden;
   }
+  /* beside the new note button, at the right end of a phone's list */
+  :global(:root:has(.list.narrow)) .launcher {
+    right: calc(var(--space-3) + 44px);
+    bottom: 10px;
+  }
   /* above the formatting bar, which sits at the bottom on touch screens */
   @media (pointer: coarse) {
     :global(:root:has(.toolbar)) .launcher {
-      bottom: 72px;
+      bottom: 62px;
     }
   }
   .launcher:focus-visible {

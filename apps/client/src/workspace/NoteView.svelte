@@ -631,6 +631,13 @@
     border-bottom: 0;
     background: inherit;
   }
+  /* the arrow and the last icon on the page's margins, as in the list */
+  .narrow > header {
+    padding-inline: 0 var(--space-1);
+  }
+  .narrow > header > .icon-btn:first-child {
+    margin-left: calc(-1 * var(--space-1));
+  }
   .where {
     flex: 1;
     overflow: hidden;
@@ -726,13 +733,18 @@
   .narrow .files-bar {
     padding: var(--space-3) var(--space-4);
   }
+  /* a finger's row has its own room above and below the words */
+  @media (pointer: coarse) {
+    .files-bar,
+    .narrow .files-bar {
+      padding-top: 0;
+    }
+  }
   /* clear of the editor's bar, fixed at the bottom of a touch screen */
   @media (pointer: coarse) {
     .files-bar,
     .narrow .files-bar {
-      padding-bottom: calc(
-        var(--space-2) + 44px + 2 * var(--space-1) + env(safe-area-inset-bottom)
-      );
+      padding-bottom: calc(44px + 2 * var(--space-1) + env(safe-area-inset-bottom));
     }
     /* while typing, the keyboard and the editor's bar take the room: the
        files come back once the text is left */
@@ -759,8 +771,9 @@
     min-height: 100%;
     padding: var(--space-6) var(--space-6) 120px;
   }
+  /* on a phone the text starts as high as it can */
   .narrow article {
-    padding: var(--space-4) var(--space-4) 120px;
+    padding: var(--space-1) var(--space-4) 120px;
   }
   /* the editor's bar sits at the bottom of a touch screen, above the
      system's gesture bar: the note ends clear of both */
@@ -780,6 +793,11 @@
     font-weight: 700;
     line-height: 1.2;
   }
+  .narrow .title {
+    font-size: 26px;
+  }
+  /* plain words on the page, never boxes: what a note is filed under reads as
+     part of it, not as a row of fields */
   .tags {
     display: flex;
     flex-wrap: wrap;

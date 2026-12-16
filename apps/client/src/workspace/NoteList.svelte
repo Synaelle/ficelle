@@ -308,6 +308,12 @@
   }
 </script>
 
+{#snippet newNote()}
+  <button class="icon-btn new" aria-label={t('list.newNote')} onclick={() => workspace.create()}>
+    <Icon name="newNote" />
+  </button>
+{/snippet}
+
 <section
   class="list"
   class:narrow
@@ -326,10 +332,9 @@
         aria-haspopup="dialog"
         aria-expanded={picking}
         onclick={() => (picking = true)}
-        ><span class="dim">{titleParent}</span><span class="leaf">{title}</span><Icon
-          name="down"
-          size={18}
-        /></button
+        >{#if titleParent}<span class="dim">{titleParent}</span>{/if}<span class="leaf"
+          >{title}</span
+        ><Icon name="down" size={18} /></button
       >
     {:else}
       <h1><span class="dim">{titleParent}</span>{title}</h1>
@@ -405,13 +410,7 @@
             onchange={(e) => importPicked(e.currentTarget)}
           />
         {/if}
-        <button
-          class="icon-btn new"
-          aria-label={t('list.newNote')}
-          onclick={() => workspace.create()}
-        >
-          <Icon name="newNote" />
-        </button>
+        {#if !narrow}{@render newNote()}{/if}
       {/if}
     </div>
   </header>
@@ -647,9 +646,14 @@
   </div>
 
   <footer class="muted">
-    {workspace.hits && workspace.moreHits
-      ? t('list.countMore', { count: workspace.hits.length })
-      : t('list.count', { count: workspace.hits?.length ?? workspace.notes.length })}
+    <span
+      >{workspace.hits && workspace.moreHits
+        ? t('list.countMore', { count: workspace.hits.length })
+        : t('list.count', { count: workspace.hits?.length ?? workspace.notes.length })}</span
+    >
+    <!-- on a phone the thumb is down here, the top corner is the hardest
+         place to reach -->
+    {#if narrow && !trash}{@render newNote()}{/if}
   </footer>
   {#if picking}
     <TagSheet close={() => (picking = false)} />
@@ -1007,5 +1011,13 @@
     /* at this size the UI font's space nearly vanishes after digits */
     word-spacing: 0.15em;
     border-top: 1px solid var(--color-border);
+  }
+  .narrow footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 48px;
+    padding-block: 0;
+    padding-right: var(--space-1);
   }
 </style>
