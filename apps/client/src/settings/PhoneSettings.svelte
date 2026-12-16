@@ -269,35 +269,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-4) 0 var(--space-3) var(--space-1);
+    margin-right: calc(var(--space-1) - var(--space-4));
+    padding: var(--space-3) 0 var(--space-2);
   }
   h1 {
     margin: 0;
-    font-size: 32px;
-    font-weight: 700;
-  }
-  .search {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: 44px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-popover);
-    background: var(--color-surface-2);
-    color: var(--color-text-muted);
-  }
-  /* the field has no box of its own, the bar around it shows the focus */
-  .search:focus-within {
-    outline: 2px solid var(--color-accent);
-    outline-offset: -2px;
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--color-text);
+    font-size: var(--title-screen);
   }
   /* the app's name and state on the page itself, beside its mark */
   .hero {
@@ -317,7 +294,7 @@
     display: grid;
   }
   .hero b {
-    font-size: 18px;
+    font-size: var(--title-dialog);
   }
   .hero span span {
     color: var(--color-text-muted);
@@ -460,7 +437,7 @@
     background: var(--color-bg);
   }
   .bar b {
-    font-size: 17px;
+    font-size: var(--title-dialog);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

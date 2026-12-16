@@ -131,8 +131,8 @@
       use:modal={{ onclose: close }}
     >
       <div class="grab" aria-hidden="true"></div>
-      <label class="find">
-        <Icon name="search" size={18} />
+      <label class="search">
+        <Icon name="search" size={16} />
         <input
           type="search"
           placeholder={t('tags.find')}
@@ -197,7 +197,7 @@
     z-index: 45;
     display: flex;
     align-items: flex-end;
-    background: rgb(8 6 6 / 0.72);
+    background: var(--backdrop);
     animation: dim var(--dur-base) var(--ease-out);
   }
   /* a sheet from the bottom, as the app's other phone prompts */
@@ -219,30 +219,9 @@
     border-radius: 2px;
     background: var(--color-border-strong);
   }
-  .find {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 44px;
+  .search {
+    flex: none;
     margin: var(--space-2) var(--space-4);
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-control);
-    background: var(--color-bg);
-    color: var(--color-text-muted);
-  }
-  .find:focus-within {
-    border-color: var(--color-accent);
-  }
-  .find input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--color-text);
-    font: inherit;
-    font-size: 16px;
   }
   .rows {
     overflow-y: auto;
@@ -251,7 +230,7 @@
   }
   .label {
     margin: 0;
-    padding: 14px var(--space-3) 6px;
+    padding: var(--space-3) var(--space-3) var(--space-2);
     color: var(--color-text-muted);
     font-size: 13px;
     font-weight: 600;
@@ -274,7 +253,7 @@
     background: none;
     color: var(--color-text);
     font: inherit;
-    font-size: 15px;
+    font-size: 16px;
     text-align: left;
   }
   .row :global(svg) {
@@ -325,7 +304,7 @@
     font-variant-numeric: tabular-nums;
   }
   hr {
-    margin: 6px var(--space-3);
+    margin: var(--space-2) var(--space-3);
     border: 0;
     border-top: 1px solid var(--color-border);
   }

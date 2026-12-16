@@ -120,7 +120,7 @@
   }
   .toggle {
     width: 16px;
-    height: 30px;
+    height: 32px;
     flex: none;
     display: grid;
     place-items: center;

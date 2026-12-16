@@ -22,17 +22,17 @@
   .choices {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-1);
   }
   .choice {
     display: grid;
     place-items: center;
     min-width: 48px;
-    height: 40px;
+    height: 32px;
     padding: 0 var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-popover);
-    background: none;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
     color: var(--color-text);
     cursor: pointer;
     font-family: var(--font-editor);

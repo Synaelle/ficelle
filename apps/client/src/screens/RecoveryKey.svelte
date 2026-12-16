@@ -111,7 +111,7 @@
     margin: 0;
   }
   .heading {
-    font-size: 18px;
+    font-size: var(--title-dialog);
   }
   code {
     padding: var(--space-3);
@@ -120,7 +120,7 @@
     background: var(--color-bg);
     /* copied by hand: a code font keeps 0 and 1 apart from letters */
     font-family: var(--font-mono);
-    font-size: 17px;
+    font-size: 16px;
     text-align: center;
     overflow-wrap: anywhere;
     user-select: all;

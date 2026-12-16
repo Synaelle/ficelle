@@ -396,8 +396,7 @@
     flex: 1;
     min-width: 0;
     margin: 0;
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

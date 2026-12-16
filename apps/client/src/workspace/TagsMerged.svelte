@@ -90,7 +90,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: rgb(0 0 0 / 0.5);
+    background: var(--backdrop);
   }
   .dialog {
     width: min(520px, 100%);
@@ -137,13 +137,13 @@
   }
   .cap {
     padding-bottom: var(--space-1);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-text-muted);
   }
   .item {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--space-2);
     min-width: 0;
     height: 24px;
     overflow: hidden;
@@ -151,7 +151,7 @@
     text-overflow: ellipsis;
   }
   .item.inner {
-    padding-left: 18px;
+    padding-left: var(--space-4);
   }
   .item :global(.icon),
   .hash {

@@ -61,7 +61,6 @@
     line-height: 1.4;
   }
   strong {
-    font-weight: 500;
     overflow-wrap: anywhere;
   }
   .use {
@@ -82,7 +81,7 @@
      group's, hairlines between rows */
   .phone {
     gap: 0;
-    font-size: 15px;
+    font-size: 16px;
   }
   .phone .intro {
     margin: var(--space-2) 0 0;

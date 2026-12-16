@@ -164,7 +164,7 @@
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    height: 30px;
+    height: 32px;
     padding: 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-control);

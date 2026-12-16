@@ -785,6 +785,8 @@
   }
   .title {
     width: 100%;
+    /* the engine's own 2 px would set it off the text below */
+    padding: 0;
     border: 0;
     outline: 0;
     background: transparent;
@@ -931,7 +933,7 @@
   }
   .placeholder kbd {
     color: var(--color-text-muted);
-    font-size: 11px;
+    font-size: 12px;
   }
   .sheet {
     position: absolute;
@@ -968,7 +970,7 @@
   .sheet h2 {
     flex: 1;
     margin: 0;
-    font-size: 15px;
+    font-size: 16px;
   }
   /* entries start where the heading does */
   .sheet ul {

@@ -1017,7 +1017,7 @@
   .in-use {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-1);
     margin-left: var(--space-2);
     font-size: 12px;
     color: var(--color-success);
@@ -1082,7 +1082,7 @@
     gap: var(--space-2);
     width: 100%;
     max-width: 640px;
-    min-height: 40px;
+    min-height: 48px;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-control);

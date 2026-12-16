@@ -44,7 +44,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: rgb(0 0 0 / 0.5);
+    background: var(--backdrop);
   }
   .dialog {
     width: min(420px, 100%);
@@ -52,11 +52,10 @@
     overflow: auto;
     display: grid;
     gap: var(--space-3);
-    padding: var(--space-4);
+    padding: var(--space-5);
     border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-popover);
-    background: var(--color-surface-2);
-    box-shadow: var(--shadow-dialog);
+    border-radius: var(--radius-window);
+    background: var(--color-surface);
   }
   .text {
     display: grid;

@@ -395,7 +395,7 @@
     z-index: 60;
   }
   .menu-catcher.dim {
-    background: rgb(0 0 0 / 0.35);
+    background: var(--backdrop);
   }
   /* a long touch: the same items along the bottom, with room for a finger */
   .menu.sheet {
@@ -499,7 +499,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: rgb(0 0 0 / 0.5);
+    background: var(--backdrop);
   }
   [role='alertdialog'] {
     width: min(420px, 100%);

@@ -62,7 +62,7 @@
 .prose h6 {
   margin: 1.4em 0 0.4em;
   line-height: 1.25;
-  font-weight: 650;
+  font-weight: 700;
 }
 .prose h1 {
   font-size: 1.6em;
@@ -327,7 +327,7 @@
   display: block;
   margin-bottom: var(--space-1);
   color: var(--callout);
-  font-weight: 650;
+  font-weight: 700;
   text-transform: capitalize;
 }
 .prose .callout[data-title]:not([data-title=''])::before {

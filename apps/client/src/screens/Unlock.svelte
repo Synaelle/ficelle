@@ -381,7 +381,7 @@
     font-size: 13px;
   }
   .big {
-    height: 50px;
+    height: 48px;
     justify-content: center;
     gap: var(--space-2);
     font-size: 16px;
@@ -391,12 +391,12 @@
     gap: var(--space-2);
   }
   .password :global(input.field) {
-    height: 46px;
+    height: 48px;
     font-size: 16px;
   }
   .go {
-    width: 46px;
-    height: 46px;
+    width: 48px;
+    height: 48px;
     justify-content: center;
     padding: 0;
   }

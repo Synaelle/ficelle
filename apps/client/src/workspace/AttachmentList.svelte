@@ -192,14 +192,18 @@
     gap: var(--space-2);
     /* the note list's buttons set its height, this one has none on a desktop */
     min-height: 52px;
-    padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-2) var(--space-2) var(--space-4);
+  }
+  /* a finger's room around an icon runs past the page's margin, so the icon
+     itself ends on it, like the search box under it */
+  .narrow header {
+    padding-right: var(--space-1);
   }
   h1 {
     flex: 1;
     min-width: 0;
     margin: 0;
     font-size: var(--title-screen);
-    font-weight: 650;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -208,14 +212,14 @@
     min-width: 0;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     min-height: 44px;
     padding: 0;
     border: 0;
     background: transparent;
     color: var(--color-text);
-    font-size: 18px;
-    font-weight: 650;
+    font-size: var(--title-screen);
+    font-weight: 600;
   }
   .scope :global(svg) {
     flex: none;
@@ -229,54 +233,13 @@
   }
   .search {
     flex: 1;
+    /* without this the input keeps its default width and pushes the sort menu out */
     min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: 32px;
-    padding: 0 var(--space-2);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-control);
-    background: var(--color-surface);
-    color: var(--color-text-muted);
-  }
-  .search:focus-within {
-    border-color: var(--color-accent);
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--color-text);
-  }
-  .search input::-webkit-search-cancel-button {
-    display: none;
-  }
-  .search .icon-btn {
-    width: 24px;
-    height: 24px;
-    margin-right: -4px;
   }
   .sort {
     flex: none;
-    max-width: 120px;
-    font-size: 12px;
+    max-width: 140px;
     color: var(--color-text-muted);
-  }
-  @media (pointer: coarse) {
-    .search {
-      height: 44px;
-    }
-    .search .icon-btn {
-      width: 44px;
-      height: 42px;
-      margin-right: calc(-1 * var(--space-2));
-    }
-    .sort {
-      font-size: 14px;
-    }
   }
   ul {
     flex: 1;

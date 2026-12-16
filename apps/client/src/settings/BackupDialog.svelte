@@ -289,7 +289,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: rgb(0 0 0 / 0.5);
+    background: var(--backdrop);
   }
   .dialog {
     width: min(480px, 100%);
@@ -341,6 +341,7 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: var(--space-2);
   }
   .grow {

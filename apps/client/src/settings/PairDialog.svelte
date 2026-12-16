@@ -307,7 +307,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: rgb(0 0 0 / 0.5);
+    background: var(--backdrop);
   }
   /* the dialog itself takes the focus as it opens, its close button not */
   .dialog:focus {
@@ -351,7 +351,7 @@
   }
   h3.ask {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--title-dialog);
     line-height: 1.3;
   }
   p {
@@ -363,7 +363,7 @@
   }
   .label {
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .muted {
     color: var(--color-text-muted);
@@ -391,7 +391,7 @@
     background: var(--color-bg);
     font-family: var(--font-ui);
     font-size: 44px;
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0.08em;
     text-align: center;
   }

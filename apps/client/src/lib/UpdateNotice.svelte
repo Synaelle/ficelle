@@ -164,7 +164,7 @@
     align-self: flex-start;
   }
   strong {
-    font-size: 15px;
+    font-size: 16px;
     overflow-wrap: anywhere;
   }
   .sub {

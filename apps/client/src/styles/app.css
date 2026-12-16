@@ -23,6 +23,8 @@
   /* one size per kind of title: a list or a screen, a dialog */
   --title-screen: 20px;
   --title-dialog: 18px;
+  /* behind every dialog and sheet */
+  --backdrop: rgb(0 0 0 / 0.5);
   /* Lucide's chevron in --color-text-muted, which a data url cannot read */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239A918A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
@@ -56,6 +58,13 @@ body {
   body {
     caret-color: var(--color-accent);
   }
+}
+
+/* one weight for every title and stressed word of the interface, a note's
+   own text keeps its bold */
+:where(h1, h2, h3, h4, h5),
+:where(b, strong):not(:where(.prose *)) {
+  font-weight: 600;
 }
 
 #app {
@@ -308,7 +317,7 @@ select {
 
 .field {
   width: 100%;
-  height: 34px;
+  height: 32px;
   padding: 0 var(--space-3);
   /* the edge that shows where to type, 3:1 against the page */
   border: 1px solid var(--color-border-strong);
@@ -322,6 +331,48 @@ select.field {
 .field:focus {
   border-color: var(--color-accent);
   outline: none;
+}
+
+/* a search box: the icon, the field without a box of its own, a button that
+   clears it */
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+:root[data-black='true'] .search {
+  border-color: transparent;
+  background: var(--control-fill);
+}
+.search:focus-within,
+:root[data-black='true'] .search:focus-within {
+  border-color: var(--color-accent);
+}
+.search svg {
+  flex: none;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-text);
+}
+/* the engine's own clear glyph, a close icon in its place */
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+.search .icon-btn {
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
 }
 
 .muted {
@@ -493,9 +544,13 @@ details.settings-group:not([open]) {
   opacity: 0;
 }
 .segmented label {
-  padding: var(--space-1) var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-control);
+  background: var(--color-surface);
   cursor: pointer;
 }
 .segmented label.checked {
@@ -527,7 +582,7 @@ details.settings-group:not([open]) {
   .btn {
     height: 44px;
     padding: 0 var(--space-4);
-    font-size: 15px;
+    font-size: 16px;
   }
   .icon-btn {
     width: 44px;
@@ -541,6 +596,18 @@ details.settings-group:not([open]) {
   input,
   textarea {
     font-size: 16px;
+  }
+  .segmented label,
+  .search {
+    height: 44px;
+  }
+  .search {
+    padding: 0 var(--space-3);
+  }
+  .search .icon-btn {
+    width: 44px;
+    height: 42px;
+    margin-right: calc(-1 * var(--space-3));
   }
   input[type='checkbox'],
   input[type='radio'] {

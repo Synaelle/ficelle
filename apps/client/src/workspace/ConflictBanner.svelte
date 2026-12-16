@@ -162,7 +162,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+    background: var(--backdrop);
   }
   .dialog {
     display: flex;
@@ -185,7 +185,7 @@
   h2 {
     flex: 1;
     margin: 0;
-    font-size: 17px;
+    font-size: var(--title-dialog);
   }
   .dialog > p {
     margin: 0;

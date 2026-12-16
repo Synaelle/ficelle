@@ -121,7 +121,7 @@
   .title {
     border: 0;
     background: none;
-    font-size: 18px;
+    font-size: var(--title-dialog);
     font-weight: 600;
     outline: none;
   }

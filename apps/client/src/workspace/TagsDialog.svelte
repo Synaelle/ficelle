@@ -88,13 +88,15 @@
     </header>
     <p class="muted">{t('tags.lead')}</p>
     <div class="tools">
-      <input
-        class="field"
-        type="search"
-        placeholder={t('tags.find')}
-        aria-label={t('tags.find')}
-        bind:value={find}
-      />
+      <label class="search">
+        <Icon name="search" size={16} />
+        <input
+          type="search"
+          placeholder={t('tags.find')}
+          aria-label={t('tags.find')}
+          bind:value={find}
+        />
+      </label>
       <button class="btn primary" onclick={create}
         ><Icon name="plus" size={16} />{t('tags.new')}</button
       >
@@ -153,7 +155,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: rgb(0 0 0 / 0.5);
+    background: var(--backdrop);
   }
   .dialog {
     width: min(620px, 100%);
@@ -184,13 +186,9 @@
     display: flex;
     gap: var(--space-2);
   }
-  .tools .field {
+  .tools .search {
     flex: 1;
     min-width: 0;
-  }
-  /* as tall as the field beside it */
-  .tools .btn {
-    height: auto;
   }
   .error {
     color: var(--color-danger);

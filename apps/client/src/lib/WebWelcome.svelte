@@ -68,7 +68,7 @@
     place-items: center;
     padding: var(--space-4);
     /* the room dims, the notes stay faintly behind */
-    background: rgb(8 6 6 / 0.72);
+    background: var(--backdrop);
     animation: dim 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   .welcome {
@@ -96,7 +96,6 @@
     font-family: var(--font-editor);
     font-size: 30px;
     line-height: 1.2;
-    font-weight: 700;
     color: var(--color-text);
   }
   #welcome-text {

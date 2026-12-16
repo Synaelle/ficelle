@@ -370,7 +370,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: rgb(0 0 0 / 0.5);
+    background: var(--backdrop);
   }
   .dialog {
     width: min(520px, 100%);
@@ -416,7 +416,7 @@
   .apps label {
     display: flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 var(--space-3);
     cursor: pointer;
   }
@@ -475,6 +475,7 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: var(--space-2);
   }
   .grow {

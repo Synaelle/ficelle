@@ -576,9 +576,9 @@
               ondragstart={(e) => startNoteDrag(e, note.id)}
             >
               <span class="title">
-                {#if note.pinned}<Icon name="pin" size={13} label={t('note.pinned')} />{/if}
+                {#if note.pinned}<Icon name="pin" size={14} label={t('note.pinned')} />{/if}
                 {#if workspace.conflicted.includes(note.id)}<span class="conflicted"
-                    ><Icon name="syncError" size={13} label={t('conflict.conflicted')} /></span
+                    ><Icon name="syncError" size={14} label={t('conflict.conflicted')} /></span
                   >{/if}
                 <span class="name">{note.title || t('note.untitled')}</span>
               </span>
@@ -678,35 +678,35 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-2) var(--space-2) var(--space-4);
+  }
+  /* a finger's room around an icon runs past the page's margin, so the icon
+     itself ends on it, like the search box under it */
+  .narrow header {
+    padding-right: var(--space-1);
   }
   h1 {
     flex: 1;
     min-width: 0;
     margin: 0;
     font-size: var(--title-screen);
-    font-weight: 650;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  /* as large as the tag button it stands in for */
-  .narrow h1 {
-    font-size: 18px;
   }
   .scope {
     min-width: 0;
     max-width: 70%;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     min-height: 44px;
     padding: 0;
     border: 0;
     background: transparent;
     color: var(--color-text);
-    font-size: 18px;
-    font-weight: 650;
+    font-size: var(--title-screen);
+    font-weight: 600;
   }
   .scope .dim {
     flex: none;
@@ -715,7 +715,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 400;
   }
   .scope .leaf {
     min-width: 0;
@@ -746,53 +746,10 @@
     flex: 1;
     /* without this the input keeps its default width and pushes the sort menu out */
     min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: 32px;
-    padding: 0 var(--space-2);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-control);
-    background: var(--color-surface);
-    color: var(--color-text-muted);
-  }
-  .search:focus-within {
-    border-color: var(--color-accent);
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--color-text);
-  }
-  /* the engine's own clear glyph, a close icon in its place */
-  .search input::-webkit-search-cancel-button {
-    display: none;
-  }
-  .search .icon-btn {
-    width: 24px;
-    height: 24px;
-    margin-right: -4px;
-  }
-  @media (pointer: coarse) {
-    .search {
-      height: 44px;
-    }
-    .search .icon-btn {
-      width: 44px;
-      height: 42px;
-      margin-right: calc(-1 * var(--space-2));
-    }
-    .sort {
-      font-size: 14px;
-    }
   }
   .sort {
     flex: none;
-    max-width: 120px;
-    font-size: 12px;
+    max-width: 140px;
     color: var(--color-text-muted);
   }
   .row {
@@ -855,7 +812,7 @@
     gap: 2px;
     padding: 0 var(--space-1);
     border: 0;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-text);
     background: var(--color-surface-2);
   }

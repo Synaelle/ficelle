@@ -93,16 +93,18 @@
       use:modal={{ onclose: close }}
     >
       <nav>
-        <input
-          class="field"
-          type="search"
-          placeholder={t('settings.search')}
-          bind:value={filter}
-          onkeydown={(e) => e.key === 'Enter' && visible[0] && open(visible[0].id)}
-        />
+        <label class="search">
+          <Icon name="search" size={16} />
+          <input
+            type="search"
+            placeholder={t('settings.search')}
+            bind:value={filter}
+            onkeydown={(e) => e.key === 'Enter' && visible[0] && open(visible[0].id)}
+          />
+        </label>
         {#each visible as s (s.id)}
           <button class:active={section === s.id} onclick={() => open(s.id)}
-            ><span class="tile"><Icon name={s.icon} size={14} /></span>{t(
+            ><span class="tile"><Icon name={s.icon} size={16} /></span>{t(
               sectionLabel(s.id),
             )}</button
           >
@@ -153,7 +155,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+    background: var(--backdrop);
   }
   .dialog {
     width: min(820px, 100%);
@@ -172,13 +174,14 @@
   }
   nav {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 2px;
     padding: var(--space-3);
     background: var(--color-bg);
     border-right: 1px solid var(--color-border);
   }
-  nav input {
+  nav .search {
     margin-bottom: var(--space-2);
   }
   nav button {
@@ -228,7 +231,6 @@
   .content :global(.field.compact) {
     width: auto;
     min-width: 160px;
-    height: 30px;
   }
   .message {
     margin: var(--space-5) 0 0;

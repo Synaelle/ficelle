@@ -24,7 +24,7 @@ if (WEB && !(isScoped(localStorage) && isScoped(sessionStorage)))
 document.title = brand.displayName
 // for styles that only some systems need (the scrollbars on a computer)
 document.documentElement.dataset.platform = PLATFORM
-if (LINUX) followScrollbars()
+if (DESKTOP) followScrollbars()
 if (PLATFORM === 'web' && HANDHELD) followVisibleHeight()
 
 // the language's texts are here before the first screen, never English first

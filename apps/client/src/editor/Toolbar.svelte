@@ -190,7 +190,7 @@
       onpointerdown={(e) => e.pointerType === 'touch' && e.preventDefault()}
       onclick={tool.run}
     >
-      <Icon name={tool.icon} size={17} />
+      <Icon name={tool.icon} size={18} />
     </button>
   {/each}
   {#if TOUCH}
@@ -211,7 +211,7 @@
       onmousedown={(e) => e.preventDefault()}
       onclick={(e) => more(e.currentTarget)}
     >
-      <Icon name="more" size={17} />
+      <Icon name="more" size={18} />
     </button>
   {/if}
 </div>
