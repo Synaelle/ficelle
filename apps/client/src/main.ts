@@ -7,7 +7,7 @@ import { brand } from '@app/brand'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { mount } from 'svelte'
 import { setLocale, systemLocale } from './lib/i18n.svelte'
-import { DESKTOP, HANDHELD, LINUX, PLATFORM, WEB } from './lib/platform'
+import { DESKTOP, HANDHELD, PLATFORM, WEB } from './lib/platform'
 import { prefs } from './lib/prefs.svelte'
 import { followScrollbars } from './lib/scrollbars'
 import { followVisibleHeight } from './lib/uiSize'
@@ -22,7 +22,7 @@ if (WEB && !(isScoped(localStorage) && isScoped(sessionStorage)))
   throw new Error('the web version started without its own storage')
 
 document.title = brand.displayName
-// for styles that only one system needs (the scrollbars on Linux)
+// for styles that only some systems need (the scrollbars on a computer)
 document.documentElement.dataset.platform = PLATFORM
 if (LINUX) followScrollbars()
 if (PLATFORM === 'web' && HANDHELD) followVisibleHeight()

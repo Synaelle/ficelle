@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Linux: WebKitGTK draws the page's scrollbars (styles/app.css) without
-// :hover or :active on their parts, and repaints them only when their element
-// lays out again. So the scrollbar under the pointer is marked on its element,
+// Windows and Linux: the page draws its own scrollbars (styles/app.css).
+// WebKitGTK gives their parts no :hover or :active, and repaints them only when
+// their element lays out again. So the scrollbar under the pointer is marked on its element,
 // data-bar="hover", or "held" while pressed, and made to repaint; the styles
 // read that mark instead.
 
