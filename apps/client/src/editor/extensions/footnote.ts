@@ -29,6 +29,7 @@ export const FootnoteRef = Node.create({
     mergeAttributes(HTMLAttributes, { 'data-footnote': node.attrs.label, class: 'footnote-ref' }),
     `[${node.attrs.label}]`,
   ],
+  renderText: ({ node }) => `[${node.attrs.label}]`,
   markdownTokenizer: {
     name: 'footnoteRef',
     level: 'inline',

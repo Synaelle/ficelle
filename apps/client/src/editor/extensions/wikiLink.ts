@@ -31,6 +31,15 @@ export const wikiSuggestKey = new PluginKey('wikiSuggest')
 /** Set while the caret is right after the space put behind a picked link. */
 const pickedSpaceKey = new PluginKey<boolean>('wikiPickedSpace')
 
+interface WikiAttrs {
+  target: string
+  heading: string | null
+  alias: string | null
+}
+
+const shownText = ({ target, heading, alias }: WikiAttrs) =>
+  alias ?? (heading ? `${target} › ${heading}` : target)
+
 export const WikiLink = Node.create<WikiLinkOptions>({
   name: 'wikiLink',
   group: 'inline',
@@ -58,12 +67,7 @@ export const WikiLink = Node.create<WikiLinkOptions>({
   ],
 
   renderHTML({ node }) {
-    const { target, heading, alias } = node.attrs as {
-      target: string
-      heading: string | null
-      alias: string | null
-    }
-    const text = alias ?? (heading ? `${target} › ${heading}` : target)
+    const { target, heading, alias } = node.attrs as WikiAttrs
     return [
       'a',
       {
@@ -74,9 +78,11 @@ export const WikiLink = Node.create<WikiLinkOptions>({
         class: 'wiki-link',
         href: '#',
       },
-      text,
+      shownText(node.attrs as WikiAttrs),
     ]
   },
+
+  renderText: ({ node }) => shownText(node.attrs as WikiAttrs),
 
   markdownTokenizer: {
     name: 'wikiLink',

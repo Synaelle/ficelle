@@ -32,7 +32,8 @@
   import { savedMarkdown } from './savedMarkdown'
   import { linkAddress } from './linkAddress'
   import { patchMarkdown, REMOTE } from './patch'
-  import { looksLikeMarkdown } from './pasteMarkdown'
+  import { keepBlankLines, looksLikeMarkdown } from './pasteMarkdown'
+  import { copiedText, evenSerializer, pastedText, withBlankLines } from './clipboardText'
   import { ATTACHMENTS_CHANGED, setImageLayout, WRAPS, type Wrap } from './extensions/image'
   import { findKey, setFindCurrent, setFindQuery, type FindState } from './extensions/find'
   import type { SuggestEvent } from './extensions/wikiLink'
@@ -588,7 +589,7 @@
   async function pasteFromSystem(text: string) {
     const found = loose ? [] : await backend.clipboardImages().catch(() => [])
     if (found.length === 0) {
-      if (text) editor?.chain().focus().insertContent(text).run()
+      if (text) editor?.view.pasteText(text)
       return
     }
     const files: File[] = []
@@ -718,6 +719,8 @@
       toasts.push(t('editor.link'), linkRefused())
   }
 
+  /** The plain text of the paste being read. */
+  let pastedPlain = ''
   let stopDrops: (() => void) | null = null
   // the table and image bars are placed from the page's boxes: a narrower
   // or wider note (the window, the pane divider) moves them without a
@@ -778,6 +781,11 @@
         handleDOMEvents: {
           copy: (view, event) => copySelectedImage(view.state.selection, event, false),
           cut: (view, event) => copySelectedImage(view.state.selection, event, true),
+          // kept for transformPastedHTML, which is given the HTML alone
+          paste: (_view, event) => {
+            pastedPlain = event.clipboardData?.getData('text/plain') ?? ''
+            return false
+          },
           // a wiki link opens its note (handleClickOn), its `#` address
           // would also be followed and change the page's own
           click: (_view, event) => {
@@ -785,6 +793,9 @@
             return false
           },
         },
+        clipboardTextParser: (text, at) => pastedText(text, at, prefs.evenLines),
+        clipboardTextSerializer: (slice) => copiedText(slice, prefs.evenLines),
+        transformPastedHTML: (html) => (prefs.evenLines ? withBlankLines(html, pastedPlain) : html),
         handlePaste: (view, event) => {
           const data = event.clipboardData
           const files = filesOf(data)
@@ -809,7 +820,9 @@
           if (event.clipboardData?.getData('text/html').includes('data-pm-slice')) return false
           if (view.state.selection.$from.parent.type.spec.code) return false
           if (!editor || !looksLikeMarkdown(text)) return false
-          editor.commands.insertContent(text, { contentType: 'markdown' })
+          const written =
+            prefs.evenLines && editor.markdown ? keepBlankLines(text, editor.markdown) : text
+          editor.commands.insertContent(written, { contentType: 'markdown' })
           return true
         },
         handleDrop: (view, event) => {
@@ -910,6 +923,10 @@
         queueMicrotask(() => {
           if (!destroyed) save()
         }),
+    })
+    // needs the schema, which the editor's own options are read before
+    editor.view.setProps({
+      clipboardSerializer: evenSerializer(editor.schema, () => prefs.evenLines),
     })
     // plugins such as the trailing paragraph adjust the document on its first
     // transaction, run that now so a click is not taken for an edit

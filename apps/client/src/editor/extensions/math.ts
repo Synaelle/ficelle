@@ -24,6 +24,7 @@ export const MathInline = Node.create({
     { 'data-math-inline': '', class: 'math' },
     `$${node.attrs.latex}$`,
   ],
+  renderText: ({ node }) => `$${node.attrs.latex}$`,
   markdownTokenizer: {
     name: 'mathInline',
     level: 'inline',
@@ -50,6 +51,7 @@ export const MathBlock = Node.create({
     { 'data-math-block': '', class: 'math' },
     `$$\n${node.attrs.latex}\n$$`,
   ],
+  renderText: ({ node }) => `$$\n${node.attrs.latex}\n$$`,
   markdownTokenizer: {
     name: 'mathBlock',
     level: 'block',
