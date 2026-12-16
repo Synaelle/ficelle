@@ -16,5 +16,11 @@ fn main() {
     if std::env::var("APP_STORE").as_deref() == Ok("1") {
         println!("cargo:rustc-cfg=app_store");
     }
+    // crates/webkit-rate answers this call in libdrm's place: the linker has to
+    // keep it and show it to the libraries
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-arg-bins=-Wl,--undefined=drmWaitVBlank");
+        println!("cargo:rustc-link-arg-bins=-Wl,--export-dynamic-symbol=drmWaitVBlank");
+    }
     tauri_build::build();
 }

@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use gtk::prelude::GtkSettingsExt;
 use tauri::Emitter;
 use tauri::image::Image;
 
@@ -24,11 +25,73 @@ pub fn set_app_id() {
 /// which shows KDE's own dialog instead of GTK's. GTK falls back to its own
 /// when no portal answers.
 pub fn use_kde_file_dialogs() {
-    let kde = std::env::var("XDG_CURRENT_DESKTOP")
-        .is_ok_and(|desktops| desktops.split(':').any(|d| d.eq_ignore_ascii_case("KDE")));
-    if kde {
+    if on_kde() {
         let _ = gtk::glib::setenv("GTK_USE_PORTAL", "1", false);
     }
+}
+
+fn on_kde() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP")
+        .is_ok_and(|desktops| desktops.split(':').any(|d| d.eq_ignore_ascii_case("KDE")))
+}
+
+/// Before GTK starts: with NVIDIA's driver on Wayland, GTK 3 gets no word of
+/// the frames shown and paints at 60 a second on any screen. Frames handed
+/// over in shared memory follow the screen. To drop once the app is on GTK 4.
+pub fn paint_at_screen_rate() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && Path::new("/sys/module/nvidia").exists() {
+        let _ = gtk::glib::setenv("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1", false);
+    }
+}
+
+/// Once GTK has started: text is drawn the way KDE's font settings say. On
+/// Wayland, GTK (and so the page) takes smoothing and hinting from GNOME's
+/// settings, which KDE leaves alone. Read once, a change shows at the next
+/// start.
+pub fn follow_kde_fonts() {
+    let file = config_home().map(|dir| dir.join("kdeglobals"));
+    let (true, Some(settings), Some(Ok(text))) = (
+        on_kde(),
+        gtk::Settings::default(),
+        file.map(fs::read_to_string),
+    ) else {
+        return;
+    };
+    // what KDE does not say stays as GTK has it, both name the styles the same
+    if let Some(smooth) = kde_general(&text, "XftAntialias") {
+        settings.set_gtk_xft_antialias((smooth != "false").into());
+    }
+    if let Some(style) = kde_general(&text, "XftHintStyle") {
+        settings.set_gtk_xft_hinting((style != "hintnone").into());
+        settings.set_gtk_xft_hintstyle(Some(style));
+    }
+    if let Some(order) = kde_general(&text, "XftSubPixel") {
+        settings.set_gtk_xft_rgba(Some(order));
+    }
+}
+
+/// A value of the `[General]` group of a KDE settings file.
+fn kde_general<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[General]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .find_map(|(name, value)| (name.trim() == key).then(|| value.trim()))
+        .filter(|value| !value.is_empty())
+}
+
+/// Every window's page is drawn as often as the screen shows a picture.
+/// `WebKit` otherwise keeps near 60 a second on a faster one.
+pub fn screen_rate<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("screen-rate")
+        .on_webview_ready(|webview| {
+            let _ = webview.with_webview(|platform| {
+                app_webkit_rate::follow_screen(&platform.inner());
+            });
+        })
+        .build()
 }
 
 /// A logout or a shutdown ends the app with SIGTERM: the window saves the
@@ -106,10 +169,19 @@ fn copy_bundled_icons(appdir: &Path, data: &Path) -> usize {
 }
 
 fn data_home() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME")
+    home_folder("XDG_DATA_HOME", ".local/share")
+}
+
+fn config_home() -> Option<PathBuf> {
+    home_folder("XDG_CONFIG_HOME", ".config")
+}
+
+/// The folder `variable` names, `usual` in the home folder without it.
+fn home_folder(variable: &str, usual: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(usual)))
 }
 
 fn desktop_entry(appimage: &Path) -> String {
@@ -219,6 +291,15 @@ mod tests {
         remove_appimage_entry(&data);
         assert!(!entry.exists() && !icon.exists() && other.exists());
         let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn kde_fonts_are_read_from_their_group_only() {
+        let file = "[KDE]\nXftSubPixel=none\n\n[General]\nXftAntialias=true\nXftHintStyle=\nXftSubPixel=rgb\n\n[WM]\nXftHintStyle=hintfull\n";
+        assert_eq!(kde_general(file, "XftAntialias"), Some("true"));
+        assert_eq!(kde_general(file, "XftSubPixel"), Some("rgb"));
+        assert_eq!(kde_general(file, "XftHintStyle"), None);
+        assert_eq!(kde_general("", "XftAntialias"), None);
     }
 
     #[test]

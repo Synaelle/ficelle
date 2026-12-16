@@ -1,0 +1,17 @@
+[package]
+name = "app-webkit-rate"
+version.workspace = true
+description = "Draws the page as often as the screen refreshes in WebKitGTK, with the unsafe calls that takes"
+license = "AGPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# not the workspace's lints: they forbid unsafe code, and every call to a C
+# library is. Everything here is in src/lib.rs
+[lints.cargo]
+missing_lints_inheritance = "allow"
+
+# the type of the view tauri hands over, at the version tauri uses
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0.2"

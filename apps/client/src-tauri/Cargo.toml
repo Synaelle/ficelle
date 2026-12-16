@@ -58,6 +58,7 @@ png = "0.18.1"
 # Linux: GTK's program name is the app id Wayland compositors match a window's
 # icon by
 [target.'cfg(target_os = "linux")'.dependencies]
+app-webkit-rate = { path = "../../../crates/webkit-rate" }
 gtk = "0.18.2"
 
 # Windows Hello unlock goes through WinRT, the official bindings with only

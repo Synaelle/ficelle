@@ -245,6 +245,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-webkit-rate"
+version = "0.8.8"
+dependencies = [
+ "webkit2gtk",
+]
+
+[[package]]
 name = "app-webview-memory"
 version = "0.8.8"
 dependencies = [
@@ -1026,6 +1033,7 @@ dependencies = [
  "app-e2ee",
  "app-peer",
  "app-protocol",
+ "app-webkit-rate",
  "app-webview-memory",
  "base64 0.23.1",
  "gtk",

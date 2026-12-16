@@ -86,6 +86,7 @@ pub fn run() {
     {
         linux_desktop::set_app_id();
         linux_desktop::use_kde_file_dialogs();
+        linux_desktop::paint_at_screen_rate();
         linux_desktop::integrate(context.default_window_icon());
     }
     let builder = tauri::Builder::default();
@@ -109,6 +110,8 @@ pub fn run() {
     let builder = builder.manage(commands::updates::Pending::default());
     #[cfg(windows)]
     let builder = builder.on_window_event(webview_memory);
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(linux_desktop::screen_rate());
     #[cfg(desktop)]
     let builder = builder
         .manage(commands::images::Dropped::default())
@@ -124,6 +127,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            linux_desktop::follow_kde_fonts();
             #[cfg(target_os = "android")]
             android_keystore::init(app.handle(), app.path().app_data_dir()?.join("keys"));
             let mut dir = portable::data_dir(app.handle())?.join("vault");

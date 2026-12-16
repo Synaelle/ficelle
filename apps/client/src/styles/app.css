@@ -42,7 +42,6 @@ body {
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   /* in a phone's browser: no pull to reload the page, no zoom on a double tap */
   overscroll-behavior: none;
