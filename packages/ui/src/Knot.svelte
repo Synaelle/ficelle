@@ -16,20 +16,27 @@
   // the thread's second pass, from the bottom of the loop on, drawn again
   // over the cut thread
   const SECOND = 'M205 175C215 230 280 300 340 325C382 342 411 340 440 340'
-  // the part of it that crosses the first pass, where the gap is cut
-  const CROSSING = 'M218.9 212.8C234.3 241.7 259.8 271 288.3 293.6'
+  // the part of it that crosses the first pass, where the gap is cut. It
+  // starts a little before the strands meet: begun right there, an engine
+  // that rounds the start of a dash left a barb inside the loop
+  const CROSSING = 'M213.6 202C228 234.2 256.3 268.2 288.3 293.6'
   const gap = $props.id()
+  let tied = $state(false)
+  const settled = $derived(motion === 'still' || (motion === 'tie' && tied))
 </script>
 
 <svg
   class="knot {motion}"
+  class:settled
   width={size}
   height={size}
   viewBox="27 -4 458 458"
   aria-hidden="true"
   onanimationend={(e) => {
     // the last of each motion's animations says it is over
-    if (e.animationName.endsWith('-done')) onend?.()
+    if (!e.animationName.endsWith('-done')) return
+    tied = motion === 'tie'
+    onend?.()
   }}
 >
   <mask id={gap} maskUnits="userSpaceOnUse" x="-40" y="-70" width="592" height="592">
@@ -68,7 +75,7 @@
   /* One drawn length drives every piece: --head is how far the thread is
      drawn, --tail how much has let go at the start. The second pass starts
      at 0.6181 of the thread's length and follows it, the crossing runs from
-     0.6679 to 0.7998. The gap is cut behind the thread's end as it crosses,
+     0.6531 to 0.7998. The gap is cut behind the thread's end as it crosses,
      with a round end around its tip, so it opens as an even margin around
      the strand and the first pass stays whole until the strand reaches it. */
   @property --head {
@@ -102,15 +109,24 @@
     );
   }
   .cut {
-    stroke-dashoffset: calc((1 - clamp(0, (var(--head) - 0.6679) / 0.1319, 1)) * 1px);
+    stroke-dashoffset: calc((1 - clamp(0, (var(--head) - 0.6531) / 0.1467, 1)) * 1px);
   }
   /* a dot at the thread's end, there only while it crosses */
   .cut-end {
     stroke-dasharray: 0 2;
-    stroke-dashoffset: calc(-1px * clamp(0, (var(--head) - 0.6679) / 0.1319, 1));
+    stroke-dashoffset: calc(-1px * clamp(0, (var(--head) - 0.6531) / 0.1467, 1));
     stroke-opacity: calc(
-      clamp(0, (var(--head) - 0.6679) * 10000, 1) * clamp(0, (0.7998 - var(--head)) * 10000, 1)
+      clamp(0, (var(--head) - 0.6531) * 10000, 1) * clamp(0, (0.7998 - var(--head)) * 10000, 1)
     );
+  }
+
+  /* at rest nothing is dashed, so the knot never depends on how an engine
+     measures dashes */
+  .settled :is(.thread, .over, .cut) {
+    stroke-dasharray: none;
+  }
+  .settled .cut-end {
+    display: none;
   }
 
   /* tying: the thread draws itself over and under, then a pull */
