@@ -1199,6 +1199,9 @@
     border-radius: var(--radius-window);
     background: var(--color-surface-2);
   }
+  :global(:root[data-black='true']) :is(.aside, .unprotected, .firewall) {
+    border-color: var(--color-border);
+  }
   .firewall p {
     margin: 0;
   }

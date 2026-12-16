@@ -60,7 +60,7 @@ export function applyTheme(systemClock24h?: () => Promise<boolean | null>) {
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value)
     root.dataset.phoneDark = String(phoneDark)
     root.dataset.mode = mode
-    // for what stays a shade of grey otherwise: phone settings go outlined
+    // pure black has styles of its own (styles/app.css)
     root.dataset.black = String(mode === 'dark' && prefs.pureBlack)
     window.AppSystem?.setBars?.(vars['--color-bg'] ?? '', mode === 'light')
     root.style.colorScheme = mode

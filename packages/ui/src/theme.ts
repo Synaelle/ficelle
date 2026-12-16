@@ -91,9 +91,9 @@ export function readabilityProblems(palette: Palette): string[] {
 
 /** A dark palette on pure black, for OLED screens: the background turns
  * black and the surfaces and hairlines come closer to it, in the same order,
- * so panels still stand apart. Text only gains contrast. The surfaces nearly
- * vanish on black, so the edges of controls carry them: the strong border
- * goes a step lighter instead, toward the muted text. */
+ * so panels still stand apart. Text only gains contrast. The strong border
+ * goes a step lighter, toward the muted text: it draws checkboxes, switches
+ * and what floats over the page, which the faint surfaces cannot carry. */
 export function pureBlack(palette: Palette): Palette {
   const black = '#000000'
   return {

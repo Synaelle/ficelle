@@ -56,7 +56,8 @@
     font-size: 13px;
   }
   :global(:root[data-black='true']) .choice:not([aria-checked='true']) {
-    border-color: var(--color-border-strong);
+    border-color: transparent;
+    background: var(--control-fill);
   }
   .choice[aria-checked='true'] {
     border-color: var(--color-accent);

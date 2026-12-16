@@ -323,11 +323,6 @@
     color: var(--color-text-muted);
     font-size: 14px;
   }
-  /* pure black means black: what would be a shade of grey is an outline */
-  :global(:root[data-black='true']) .search {
-    border: 1px solid var(--color-border-strong);
-    background: transparent;
-  }
   /* every page the same: groups one under the other, the same gap between */
   .groups {
     display: grid;
@@ -399,12 +394,13 @@
     right: var(--space-4);
   }
   /* on pure black a field among the flat rows is lost in the black: it
-     takes its own edge, and the hairlines beside it would only double it */
+     takes its own fill, and the hairlines beside it would only double it */
   :global(:root[data-black='true']) .screen :global(.field-row > .field),
   :global(:root[data-black='true']) .screen :global(.field-row > * > .field) {
     padding: 0 var(--space-3);
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
+    background-color: var(--control-fill);
   }
   :global(:root[data-black='true']) .screen :global(.field-row textarea.field) {
     padding: var(--space-2) var(--space-3);
