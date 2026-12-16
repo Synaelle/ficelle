@@ -241,6 +241,18 @@
     tagDraft = ''
   }
 
+  function tagMenu(button: HTMLElement, tag: string) {
+    const items: MenuItem[] = [
+      {
+        label: t('note.removeTag', { tag }),
+        icon: 'close',
+        run: () => note && void workspace.setTags(note.tags.filter((x) => x !== tag)),
+      },
+    ]
+    if (overlay.byTouch) overlay.openSheet(items)
+    else overlay.openMenuBelow(button, items)
+  }
+
   async function showHistory() {
     // a version with neither title nor text, as a note is the moment it is
     // made, is nothing to go back to
@@ -437,19 +449,21 @@
           }}
         />
         <div class="tags">
+          <span class="tags-icon"><Icon name="tag" size={14} /></span>
           {#each note.tags as tag (tag)}
             {@const color = workspace.tags.find((o) => o.name === tag)?.color}
             <!-- named as the list's chips are, the whole path on hover -->
-            <span class="tag" title={tagLabel(tag)}>
-              <Icon name="folder" size={12} />
-              {tagShort(tag, note.tags)}
-              {#if color}<span class="tag-mark" data-color={color}></span>{/if}
-              <button
-                aria-label={t('note.removeTag', { tag })}
-                onclick={() => note && workspace.setTags(note.tags.filter((x) => x !== tag))}
-                ><Icon name="close" size={12} /></button
-              >
-            </span>
+            <button
+              class="tag"
+              title={tagLabel(tag)}
+              aria-haspopup="menu"
+              onclick={(e) => tagMenu(e.currentTarget, tag)}
+            >
+              {#if color}<span class="tag-mark" data-color={color}></span>{/if}{tagShort(
+                tag,
+                note.tags,
+              )}
+            </button>
           {/each}
           <form onsubmit={addTag}>
             <!-- as wide as its placeholder in every language, a little more -->
@@ -770,8 +784,15 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
-    margin: var(--space-2) 0 var(--space-3);
+    gap: 0 var(--space-3);
+    margin: var(--space-1) 0 var(--space-2);
+    font-family: var(--font-ui);
+    font-size: 13px;
+  }
+  .tags-icon {
+    display: grid;
+    margin-right: calc(-1 * var(--space-1));
+    color: var(--color-text-muted);
   }
   .views {
     display: flex;
@@ -807,67 +828,51 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 1px var(--space-2);
-    border-radius: var(--radius-chip);
-    background: var(--color-surface-2);
-    color: var(--color-text-muted);
-    font-family: var(--font-ui);
-    font-size: 12px;
-  }
-  .tag button {
-    display: inline-grid;
-    place-items: center;
-    /* 24px, the smallest target a pointer should have to hit */
-    min-width: 24px;
-    min-height: 24px;
+    min-height: 28px;
+    max-width: 100%;
+    padding: 0;
     border: 0;
     background: none;
-    color: inherit;
-    padding: 0;
+    color: var(--color-text);
+    font: inherit;
+    overflow-wrap: anywhere;
+    text-align: left;
+    cursor: pointer;
+  }
+  @media (hover: hover) {
+    .tag:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
   }
   .tag-input {
     width: auto;
-    min-width: 120px;
+    min-width: 80px;
     max-width: 100%;
+    min-height: 28px;
+    padding: 0;
     border: 0;
     outline: 0;
     background: transparent;
-    /* the chips' size */
-    font-size: 12px;
+    font-size: inherit;
     color: var(--color-text-muted);
   }
   @media (pointer: coarse) {
-    .tag {
-      min-height: 36px;
+    .tags {
+      margin: 0 0 var(--space-1);
       font-size: 14px;
     }
-    .tag button {
-      position: relative;
-      min-width: 32px;
-      min-height: 36px;
-    }
-    /* a finger gets 44 px, the chip keeps its size */
-    .tag button::before {
-      content: '';
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 44px;
-      height: 44px;
-      transform: translate(-50%, -50%);
+    .tag {
+      min-width: 44px;
+      min-height: 44px;
     }
     .tag-input {
       min-height: 44px;
-      font-size: 14px;
     }
   }
   /* no box around it: a line under it while the keyboard is in it */
   .tag-input:focus-visible {
     box-shadow: inset 0 -2px 0 var(--color-accent);
-  }
-  /* on pure black the chips' grey is lost: an edge instead */
-  :global(:root[data-black='true']) .tag {
-    box-shadow: inset 0 0 0 1px var(--color-border-strong);
   }
   .backlinks {
     margin-top: var(--space-7);
