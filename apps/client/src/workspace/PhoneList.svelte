@@ -1,21 +1,26 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The notes in the phone's Simple mode: a search, the tags in a row that
-     slides, the notes with the pinned ones first, and one wide New note
-     button where either thumb reaches it. -->
+<!-- The notes on a phone: a search, the tags in a row that slides, the
+     notes with the pinned ones first, and one wide New note button where
+     either thumb reaches it. What is used less, every tag, the sort, the
+     attachments, the trash and the import, is behind the three dots. -->
 <script lang="ts">
   import { tick } from 'svelte'
-  import type { NoteSummary, Tag } from '../lib/backend'
+  import type { NoteSort, NoteSummary, Tag } from '../lib/backend'
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import { localSync } from '../lib/localSync.svelte'
   import { tagItems } from '../lib/noteMenu'
   import { noteLine, noteName, parts, when } from '../lib/noteRow'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
+  import { prefs } from '../lib/prefs.svelte'
   import { sync } from '../lib/sync.svelte'
   import { tagLabel, tagLeaf, tagParent } from '../lib/tagMark.svelte'
   import UpdateMark from '../lib/UpdateMark.svelte'
   import { tagKey, workspace } from '../lib/workspace.svelte'
+  import type { SettingsStart } from '../settings/sections.svelte'
   import SyncIcon from './SyncIcon.svelte'
+  import SwipeRow, { swipeClosed } from './SwipeRow.svelte'
+  import TagSheet from './TagSheet.svelte'
   import VirtualList from './VirtualList.svelte'
 
   let {
@@ -23,7 +28,7 @@
     onsettings,
   }: {
     searchFocus: number
-    onsettings: (section?: 'sync' | 'updates') => void
+    onsettings: (section?: SettingsStart) => void
   } = $props()
 
   let searchInput: HTMLInputElement | undefined = $state()
@@ -56,6 +61,46 @@
         ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
     )
   })
+
+  const searchLabel = $derived.by(() => {
+    if (!workspace.searchScoped) return t('list.search')
+    return shown ? t('list.searchIn', { name: tagLeaf(shown.name) }) : t('list.searchUntagged')
+  })
+
+  /** Every tag as a tree, from the three dots. */
+  let picking = $state(false)
+  const SORTS: Record<NoteSort, string> = {
+    updatedDesc: 'list.sortUpdated',
+    createdDesc: 'list.sortCreated',
+    titleAsc: 'list.sortTitle',
+    folderAsc: 'list.sortFolder',
+  }
+  function listMenu() {
+    overlay.openSheet([
+      { label: t('list.everyTag'), icon: 'tag', run: () => (picking = true) },
+      {
+        label: t('list.sort'),
+        icon: 'list',
+        items: (Object.keys(SORTS) as NoteSort[]).map((sort) => ({
+          label: t(SORTS[sort]),
+          checked: prefs.sort === sort,
+          run: () => {
+            prefs.sort = sort
+            void workspace.refreshNotes()
+          },
+        })),
+      },
+      SEPARATOR,
+      { label: t('sidebar.files'), icon: 'attachment', run: () => (workspace.files = true) },
+      {
+        label: t('sidebar.trash'),
+        icon: 'trash',
+        run: () => void workspace.setScope({ kind: 'trash' }),
+      },
+      SEPARATOR,
+      { label: t('list.importNotes'), icon: 'import', run: () => onsettings('data') },
+    ])
+  }
 
   let menuFor: string | null = $state(null)
   $effect(() => {
@@ -111,6 +156,15 @@
     <UpdateMark onopen={() => onsettings('updates')} />
     <button
       class="icon-btn"
+      aria-label={t('list.options')}
+      title={t('list.options')}
+      aria-haspopup="menu"
+      onclick={listMenu}
+    >
+      <Icon name="more" />
+    </button>
+    <button
+      class="icon-btn"
       aria-label={t('sidebar.settings')}
       title={t('sidebar.settings')}
       onclick={() => onsettings()}
@@ -121,11 +175,11 @@
 
   <label class="search">
     <Icon name="search" size={18} />
-    <span class="visually-hidden">{t('list.search')}</span>
+    <span class="visually-hidden">{searchLabel}</span>
     <input
       bind:this={searchInput}
       type="search"
-      placeholder={t('list.search')}
+      placeholder={searchLabel}
       value={workspace.query}
       oninput={(e) => workspace.search(e.currentTarget.value)}
     />
@@ -148,9 +202,12 @@
   {#if !workspace.hits && workspace.tags.length}
     <div class="tags" role="group" aria-label={t('sidebar.tags')} bind:this={row}>
       <button
-        aria-pressed={workspace.scope.kind !== 'tag'}
+        aria-pressed={workspace.scope.kind === 'all'}
         onclick={() => void workspace.setScope({ kind: 'all' })}>{t('list.allTags')}</button
       >
+      {#if workspace.scope.kind === 'untagged'}
+        <button aria-pressed="true">{t('sidebar.untagged')}</button>
+      {/if}
       {#each tags as tag (tag.id)}
         <button
           aria-pressed={shown?.id === tag.id}
@@ -188,31 +245,35 @@
     {:else}
       <VirtualList items={workspace.notes} key={(note) => note.id} label={t('list.label')}>
         {#snippet row(note, tabbable)}
-          <button
-            class="row"
-            class:pressed={menuFor === note.id}
-            tabindex={tabbable ? 0 : -1}
-            data-note={note.id}
-            onclick={() => void workspace.open(note.id)}
-            oncontextmenu={(e) => noteMenu(e, note)}
-          >
-            <span class="title">
-              {#if note.pinned}<Icon name="pin" size={14} label={t('note.pinned')} />{/if}
-              {#if workspace.conflicted.includes(note.id)}<Icon
-                  name="syncError"
-                  size={14}
-                  label={t('conflict.conflicted')}
-                />{/if}
-              <span class="name">{noteName(note)}</span>
-            </span>
-            <span class="date">{when(note.updatedAt)}</span>
-            <span class="snippet" class:blank={!note.snippet.trim() && !note.firstLine}
-              >{noteLine(note)}</span
+          <SwipeRow {note}>
+            <button
+              class="row swipe-content"
+              class:pressed={menuFor === note.id}
+              tabindex={tabbable ? 0 : -1}
+              data-note={note.id}
+              onclick={() => !swipeClosed() && void workspace.open(note.id)}
+              oncontextmenu={(e) => noteMenu(e, note)}
             >
-          </button>
+              <span class="title">
+                {#if note.pinned}<Icon name="pin" size={14} label={t('note.pinned')} />{/if}
+                {#if workspace.conflicted.includes(note.id)}<Icon
+                    name="syncError"
+                    size={14}
+                    label={t('conflict.conflicted')}
+                  />{/if}
+                <span class="name">{noteName(note)}</span>
+              </span>
+              <span class="date">{when(note.updatedAt)}</span>
+              <span class="snippet" class:blank={!note.snippet.trim() && !note.firstLine}
+                >{noteLine(note)}</span
+              >
+            </button>
+          </SwipeRow>
         {/snippet}
         {#snippet empty()}
-          <li class="empty">{t('list.empty')}</li>
+          <li class="empty">
+            {workspace.scope.kind === 'untagged' ? t('list.untaggedEmpty') : t('list.empty')}
+          </li>
         {/snippet}
       </VirtualList>
     {/if}
@@ -223,6 +284,9 @@
       <Icon name="newNote" />{t('list.newNote')}
     </button>
   </footer>
+  {#if picking}
+    <TagSheet close={() => (picking = false)} />
+  {/if}
 </section>
 
 <style>
@@ -294,6 +358,9 @@
   .notes > :global(.rows) {
     padding: 0;
   }
+  .notes :global(.swipe) {
+    border-radius: 0;
+  }
   .row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -303,7 +370,8 @@
     padding: var(--space-3) var(--space-4);
     border: 0;
     border-bottom: 1px solid var(--color-border);
-    background: none;
+    /* covers what a swipe shows behind it */
+    background: var(--color-bg);
     text-align: left;
     /* a long press opens the note's menu, not the system's text selection */
     user-select: none;

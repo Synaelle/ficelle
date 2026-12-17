@@ -41,6 +41,8 @@
 
   let files: AttachmentFile[] = $state([])
   let picker: HTMLInputElement | undefined = $state()
+  /** Asks for files to add, from the note's menu on a phone. */
+  export const pick = () => picker?.click()
 
   async function load(id: string) {
     try {

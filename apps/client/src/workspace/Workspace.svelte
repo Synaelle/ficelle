@@ -10,11 +10,11 @@
   import { saveShare, takeInbox } from '../lib/inbox'
   import { updateWidget } from '../lib/widget'
   import { onQuickNoteSaved, quickNoteSupported } from '../lib/quickNote'
-  import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
+  import { prefs, shortcutFor } from '../lib/prefs.svelte'
   import { bindingOf, type ActionId } from '../lib/shortcuts'
   import { workspace } from '../lib/workspace.svelte'
   import { backups } from '../lib/backups.svelte'
-  import { onMount, tick, untrack } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { pageZoom } from '../lib/uiSize'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { listen } from '@tauri-apps/api/event'
@@ -24,6 +24,7 @@
   import { toasts } from '../lib/toast.svelte'
   import { loadPart } from '../lib/pageParts'
   import type SettingsScreen from '../settings/Settings.svelte'
+  import type { SettingsStart } from '../settings/sections.svelte'
   import { sendSyncedPrefs, takeSyncedPrefs } from '../lib/syncedPrefs.svelte'
   import ErrorText from '../lib/ErrorText.svelte'
   import Icon from '../lib/icons/Icon.svelte'
@@ -31,8 +32,8 @@
   import AttachmentList from './AttachmentList.svelte'
   import NoteList from './NoteList.svelte'
   import NoteView from './NoteView.svelte'
+  import PhoneList from './PhoneList.svelte'
   import Sidebar from './Sidebar.svelte'
-  import SimpleList from './SimpleList.svelte'
   import Splitter from './Splitter.svelte'
 
   /** Only an encrypted vault has anything to lock. */
@@ -40,10 +41,10 @@
 
   let width = $state(window.innerWidth)
   let settingsOpen = $state(false)
-  let settingsSection: 'sync' | 'updates' | undefined = $state()
+  let settingsSection: SettingsStart | undefined = $state()
   /** Loaded when first opened. */
   let Settings = $state<typeof SettingsScreen | null>(null)
-  async function openSettings(section?: 'sync' | 'updates') {
+  async function openSettings(section?: SettingsStart) {
     settingsSection = section
     Settings ??= (await loadPart(() => import('../settings/Settings.svelte')))?.default ?? null
     settingsOpen = !!Settings
@@ -107,18 +108,13 @@
   $effect(() => {
     if (noteShown) return onBack(() => void workspace.open(null))
   })
-  const trashShown = $derived(simpleMode() && workspace.scope.kind === 'trash')
+  const filesShown = $derived(PHONE && workspace.files)
+  $effect(() => {
+    if (filesShown) return onBack(() => (workspace.files = false))
+  })
+  const trashShown = $derived(PHONE && workspace.scope.kind === 'trash')
   $effect(() => {
     if (trashShown) return onBack(() => void workspace.setScope({ kind: 'all' }))
-  })
-  // a list the Simple mode has no name for (the notes with no tag) is all
-  // the notes there, and either mode sorts its own way
-  const simple = $derived(simpleMode())
-  let simpleWas = untrack(() => simple)
-  $effect(() => {
-    if (simple && workspace.scope.kind === 'untagged') void workspace.setScope({ kind: 'all' })
-    else if (simple !== simpleWas) void workspace.refreshNotes()
-    simpleWas = simple
   })
   $effect(() => {
     if (settingsOpen) return onBack(() => (settingsOpen = false))
@@ -276,10 +272,10 @@
     />
   {/if}
   {#if !alone && (!narrow || !workspace.current)}
-    {#if simpleMode() && workspace.scope.kind !== 'trash'}
-      <SimpleList {searchFocus} onsettings={openSettings} />
-    {:else if workspace.files}
+    {#if workspace.files}
       <AttachmentList {narrow} onsettings={openSettings} />
+    {:else if PHONE && workspace.scope.kind !== 'trash'}
+      <PhoneList {searchFocus} onsettings={openSettings} />
     {:else}
       <NoteList {narrow} width={listShown} {searchFocus} onsettings={openSettings} />
     {/if}

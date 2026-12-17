@@ -11,19 +11,19 @@
   import { backend, type NoteSort } from '../lib/backend'
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
-  import { pullDown, swipeRow } from '../lib/gestures'
-  import { thud } from '../lib/haptics'
+  import { pullDown } from '../lib/gestures'
   import { startNoteDrag } from '../lib/noteDrag'
   import { tagItems } from '../lib/noteMenu'
   import { noteLine, noteName, parts, when } from '../lib/noteRow'
   import { tagLabel, tagLeaf, tagParent, tagShort } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
-  import { prefs, simpleMode } from '../lib/prefs.svelte'
+  import { prefs } from '../lib/prefs.svelte'
   import { UNFILED, workspace } from '../lib/workspace.svelte'
   import { noteWindowsSupported } from '../lib/windows'
   import { PHONE, WEB } from '../lib/platform'
   import UpdateMark from '../lib/UpdateMark.svelte'
   import TagSheet from './TagSheet.svelte'
+  import SwipeRow, { swipeClosed } from './SwipeRow.svelte'
   import VirtualList from './VirtualList.svelte'
 
   let {
@@ -183,37 +183,6 @@
     if (yes) await workspace.purge(id)
   }
 
-  /** The row whose swipe actions are showing, one at a time. */
-  let swiped: string | null = $state(null)
-  let closingTap = false
-  /** Two actions of 56 px, a comfortable touch size. */
-  const REVEAL = 112
-
-  // a touch anywhere outside the open row puts it back
-  $effect(() => {
-    if (!swiped) return
-    const id = swiped
-    const close = (event: PointerEvent) => {
-      const row = (event.target as Element).closest('.swipe')
-      if (row?.querySelector(`[data-note="${id}"]`)) return
-      swiped = null
-      // the tap only closes, it does not also open the row it landed on
-      closingTap = row !== null
-    }
-    window.addEventListener('pointerdown', close, true)
-    return () => window.removeEventListener('pointerdown', close, true)
-  })
-
-  function swipedAction(run: () => void) {
-    swiped = null
-    run()
-  }
-
-  function tagsFromSwipe(event: MouseEvent, note: { id: string; tags: string[] }) {
-    overlay.openMenuBelow(event.currentTarget as HTMLElement, tagItems(note.id, note.tags))
-    swiped = null
-  }
-
   /** The row a menu was opened on, marked while the menu stays open. */
   let menuFor: string | null = $state(null)
   $effect(() => {
@@ -317,8 +286,8 @@
          phone's tag button comes back once the search is cleared -->
     {#if searching && !workspace.searchScoped}
       <h1>{t('list.found')}</h1>
-    {:else if simpleMode()}
-      <!-- the Simple mode comes here for its trash only, from the settings -->
+    {:else if PHONE}
+      <!-- a phone has its own list (PhoneList), only its trash is here -->
       <button
         class="icon-btn leave"
         aria-label={t('common.back')}
@@ -427,7 +396,7 @@
     <p class="inner">{t('list.trashKept')}</p>
   {/if}
 
-  {#if !simpleMode()}
+  {#if !PHONE}
     <div class="tools">
       <label class="search">
         <Icon name="search" size={16} />
@@ -520,48 +489,7 @@
         active={selected ?? undefined}
       >
         {#snippet row(note, tabbable)}
-          <div
-            class="swipe"
-            use:swipeRow={{
-              disabled: trash,
-              revealWidth: REVEAL,
-              open: swiped === note.id,
-              onOpen: () => (swiped = note.id),
-              onClose: () => swiped === note.id && (swiped = null),
-              onFull: () => {
-                thud()
-                swipedAction(() => void workspace.trash(note.id))
-              },
-              onRight: () => {
-                thud()
-                swipedAction(() => void workspace.togglePin(note.id, !note.pinned))
-              },
-            }}
-          >
-            {#if !trash}
-              <div class="swipe-pin" aria-hidden="true"><Icon name="pin" /></div>
-              <!-- pinning is the swipe the other way -->
-              <div class="swipe-actions">
-                <button
-                  class="move"
-                  tabindex={swiped === note.id ? 0 : -1}
-                  aria-label={t('note.tags')}
-                  title={t('note.tags')}
-                  onclick={(e) => tagsFromSwipe(e, note)}
-                >
-                  <Icon name="tag" />
-                </button>
-                <button
-                  class="trash"
-                  tabindex={swiped === note.id ? 0 : -1}
-                  aria-label={t('note.trash')}
-                  title={t('note.trash')}
-                  onclick={() => swipedAction(() => void workspace.trash(note.id))}
-                >
-                  <Icon name="trash" />
-                </button>
-              </div>
-            {/if}
+          <SwipeRow {note} disabled={trash}>
             <button
               class="row swipe-content"
               tabindex={tabbable ? 0 : -1}
@@ -570,9 +498,8 @@
               class:pressed={menuFor === note.id}
               aria-current={selected === note.id ? 'true' : undefined}
               onclick={(e) => {
-                if (closingTap) closingTap = false
-                else if (swiped) swiped = null
-                else if (noteWindowsSupported && (e.ctrlKey || e.metaKey))
+                if (swipeClosed()) return
+                if (noteWindowsSupported && (e.ctrlKey || e.metaKey))
                   void workspace.openInWindow(note.id)
                 else void workspace.open(note.id)
               }}
@@ -620,7 +547,7 @@
                 >
               </div>
             {/if}
-          </div>
+          </SwipeRow>
         {/snippet}
         {#snippet empty()}
           <li class="empty">
@@ -773,57 +700,6 @@
     .row:hover {
       background: var(--color-hover);
     }
-  }
-  .swipe {
-    position: relative;
-    overflow: hidden;
-    border-radius: var(--radius-control);
-    /* sideways moves reach the swipe, up and down still scroll */
-    touch-action: pan-y;
-  }
-  .swipe-content {
-    position: relative;
-    /* the wrapper rounds and clips both layers, a rounded row alone let the
-       pin colour behind it show at the corners */
-    border-radius: 0;
-  }
-  .swipe-pin,
-  .swipe-actions {
-    position: absolute;
-    inset: 0;
-    display: flex;
-  }
-  .swipe:not(:global(.revealed)) > .swipe-pin,
-  .swipe:not(:global(.revealed)) > .swipe-actions {
-    visibility: hidden;
-  }
-  .swipe-pin {
-    align-items: center;
-    padding-left: var(--space-5);
-    background: var(--color-accent);
-    color: var(--color-accent-on);
-  }
-  .swipe-actions {
-    justify-content: flex-end;
-  }
-  .swipe-actions button {
-    touch-action: pan-y;
-  }
-  .swipe-actions button {
-    width: 56px;
-    display: grid;
-    place-items: center;
-    align-content: center;
-    gap: 2px;
-    padding: 0 var(--space-1);
-    border: 0;
-    font-size: 12px;
-    color: var(--color-text);
-    background: var(--color-surface-2);
-  }
-  .swipe-actions .trash {
-    background: var(--color-danger);
-    color: var(--color-bg);
   }
   .pull {
     position: relative;
@@ -982,7 +858,7 @@
   .row-actions .purge {
     color: var(--color-danger);
   }
-  .swipe:has(.row-actions) .row {
+  .row:has(+ .row-actions) {
     padding-right: 96px;
   }
   .empty {

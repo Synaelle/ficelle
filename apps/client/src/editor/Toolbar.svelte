@@ -3,17 +3,18 @@
      menu behind the dots. They sit in the bar over the note, or stick to the
      top of a file while scrolling. On touch screens they sit at the bottom
      instead, which is just above the keyboard since the page shrinks when the
-     keyboard opens, and show Undo and the five most used: Redo and the rest
-     are in a sheet behind More, with their names. -->
+     keyboard opens, and show the most used: the rest are in a sheet, with
+     their names. A tablet's bar starts with Undo, a phone has that over the
+     note and the name of each tool under it. -->
 <script lang="ts">
   import type { ChainedCommands, Editor } from '@tiptap/core'
   import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
-  import { overlay } from '../lib/overlay.svelte'
+  import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import type { IconName } from '../lib/icons/sets'
-  import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
+  import { prefs, shortcutFor } from '../lib/prefs.svelte'
   import { displayBinding, type ActionId } from '../lib/shortcuts'
-  import { TOUCH } from '../lib/platform'
+  import { PHONE, TOUCH } from '../lib/platform'
 
   let {
     editor,
@@ -161,38 +162,47 @@
   /** How many buttons the row has room for, all until it is measured. */
   const fits = $derived(width ? Math.floor(width / BUTTON) : Infinity)
   const row = $derived(kept.length <= fits ? kept : kept.slice(0, Math.max(0, fits - 1)))
-  /** The Simple mode's few tools, each with its name under it. */
-  const SIMPLE: Partial<Record<IconName, string>> = {
+  /** A phone's few tools, each with its name under it. */
+  const NAMED: Partial<Record<IconName, string>> = {
     tasks: 'editor.checklist',
     bold: 'editor.bold',
     heading: 'editor.heading',
     list: 'editor.list',
     image: 'editor.image',
   }
-  const simple = $derived(simpleMode())
-  const simpleTools = $derived([
-    ...(Object.keys(SIMPLE) as IconName[]).flatMap((icon) =>
-      tools.filter((tool) => tool.icon === icon && (icon !== 'image' || onimage)),
-    ),
-    undo,
-  ])
-  const shown = $derived(
-    simple ? simpleTools : TOUCH ? [undo, ...kept.filter((tool) => tool.quick)] : row,
+  const named = $derived(
+    (Object.keys(NAMED) as IconName[]).flatMap((icon) => kept.filter((tool) => tool.icon === icon)),
   )
+  const shown = $derived(PHONE ? named : TOUCH ? [undo, ...kept.filter((tool) => tool.quick)] : row)
   const rest = $derived(
-    TOUCH ? [redo, ...kept.filter((tool) => !tool.quick)] : kept.slice(row.length),
+    PHONE
+      ? [...kept.filter((tool) => !named.includes(tool)), redo]
+      : TOUCH
+        ? [redo, ...kept.filter((tool) => !tool.quick)]
+        : kept.slice(row.length),
   )
+  /** The phone's sheet, what goes together between lines. */
+  const GROUPS: IconName[][] = [
+    ['italic', 'strike', 'link'],
+    ['listOrdered', 'quote', 'table'],
+    ['inlineCode', 'code'],
+    ['redo'],
+  ]
 
   function more(button: HTMLElement) {
-    const items = rest.map((tool) => ({
+    const item = (tool: Tool) => ({
       label: tool.label(),
       icon: tool.icon,
       disabled: tool.disabled?.(),
       checked: tool.active?.() || undefined,
       run: tool.run,
-    }))
-    if (TOUCH) overlay.openSheet(items)
-    else overlay.openMenuBelow(button, items)
+    })
+    if (PHONE) {
+      const groups = GROUPS.map((icons) => rest.filter((tool) => icons.includes(tool.icon)))
+      const items = groups.filter((group) => group.length > 0).map((group) => group.map(item))
+      overlay.openSheet(items.flatMap((group, i) => (i ? [SEPARATOR, ...group] : group)))
+    } else if (TOUCH) overlay.openSheet(rest.map(item))
+    else overlay.openMenuBelow(button, rest.map(item))
   }
 
   function title(tool: Tool) {
@@ -203,7 +213,7 @@
 
 <div
   class="toolbar"
-  class:named={simple}
+  class:named={PHONE}
   class:in-bar={inBar}
   role="toolbar"
   aria-label={t('editor.toolbar')}
@@ -220,11 +230,21 @@
       onpointerdown={(e) => e.pointerType === 'touch' && e.preventDefault()}
       onclick={tool.run}
     >
-      <Icon name={tool.icon} size={simple ? 20 : 18} />
-      {#if simple}<span>{t(SIMPLE[tool.icon] ?? 'editor.undo')}</span>{/if}
+      <Icon name={tool.icon} size={PHONE ? 20 : 18} />
+      {#if PHONE}<span>{t(NAMED[tool.icon] ?? '')}</span>{/if}
     </button>
   {/each}
-  {#if TOUCH && !simple}
+  {#if PHONE}
+    <button
+      class="icon-btn"
+      aria-haspopup="menu"
+      onpointerdown={(e) => e.pointerType === 'touch' && e.preventDefault()}
+      onclick={(e) => more(e.currentTarget)}
+    >
+      <Icon name="more" size={20} />
+      <span>{t('editor.allTools')}</span>
+    </button>
+  {:else if TOUCH}
     <span class="divider" aria-hidden="true"></span>
     <button
       class="more"
@@ -233,7 +253,7 @@
       onpointerdown={(e) => e.pointerType === 'touch' && e.preventDefault()}
       onclick={(e) => more(e.currentTarget)}>{t('editor.more')}</button
     >
-  {:else if rest.length && !simple}
+  {:else if rest.length}
     <button
       class="icon-btn"
       aria-label={t('editor.moreLabel')}

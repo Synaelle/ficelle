@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Every attachment, in place of the note list when Attachments is chosen
-     in the sidebar or, on a phone, in the sheet under the title: name, type,
+     in the sidebar, on a phone in the list's menu: name, type,
      size, its note and when it was added, newest first, with a filter by
      name and a sort. A file opens its note, its button opens the file
      itself, a file on its way shows how far it got. Notes in the trash are
@@ -12,6 +12,7 @@
   import { bytes } from '../lib/format'
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
+  import { PHONE } from '../lib/platform'
   import { prefs } from '../lib/prefs.svelte'
   import { FILES_CHANGED, sync } from '../lib/sync.svelte'
   import { movingOf } from '../lib/transfers'
@@ -78,7 +79,15 @@
   style:width={narrow ? undefined : `${prefs.listWidth}px`}
 >
   <header>
-    {#if narrow}
+    {#if PHONE}
+      <button
+        class="icon-btn leave"
+        aria-label={t('common.back')}
+        title={t('common.back')}
+        onclick={() => (workspace.files = false)}><Icon name="back" /></button
+      >
+      <h1>{t('files.allTitle')}</h1>
+    {:else if narrow}
       <h1 class="visually-hidden">{t('files.allTitle')}</h1>
       <button
         class="scope"
@@ -90,7 +99,7 @@
     {:else}
       <h1>{t('files.allTitle')}</h1>
     {/if}
-    {#if narrow}
+    {#if narrow && !PHONE}
       <button
         class="icon-btn"
         aria-label={t('sidebar.settings')}
@@ -212,6 +221,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* the arrow on the page's margin, as in a note */
+  .leave {
+    margin-left: calc(-1 * var(--space-4));
   }
   .scope {
     min-width: 0;

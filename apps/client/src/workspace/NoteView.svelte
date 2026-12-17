@@ -21,24 +21,20 @@
   import { tagLabel, tagShort } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import Knot from '@app/ui/Knot.svelte'
-  import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
+  import { prefs, shortcutFor } from '../lib/prefs.svelte'
   import { bindingOf, displayBinding } from '../lib/shortcuts'
   import type { MenuItem } from '../lib/overlay.svelte'
-  import { HANDHELD, TOUCH } from '../lib/platform'
+  import { HANDHELD, PHONE, TOUCH } from '../lib/platform'
   import { noteWindowsSupported, windowKind } from '../lib/windows'
   import { workspace } from '../lib/workspace.svelte'
 
   let { narrow }: { narrow: boolean } = $props()
 
-  /** The phone's Simple mode: the title, the tags and the text, the tools
-   * while writing. */
-  const simple = $derived(simpleMode())
-
   const note = $derived(workspace.current)
 
   /** On a computer the tools and the note's own buttons share one bar, so
-   * the text starts higher. A finger has the tools by its keyboard, and the
-   * two views as tabs. */
+   * the text starts higher. A finger has the tools by its keyboard, a tablet
+   * the two views as tabs, a phone the Markdown in the note's menu. */
   const oneBar = !TOUCH
   /** The main window beside its tags and list, which can be put away. */
   const hasSides = $derived(!narrow && windowKind().kind === 'main')
@@ -152,6 +148,14 @@
   /** The open editor, for the attachments list to add, mention and remove files. */
   let editorRef: Editor | undefined = $state()
   const formatting = $derived(editorRef?.formatting())
+  /** A phone keyboard has no undo key: there is a button while there is
+   * something to undo. */
+  const undoable = $derived.by(() => {
+    if (!PHONE || source || !formatting?.editor) return false
+    void formatting.tick
+    return formatting.editor.can().undo()
+  })
+  let filesRef: NoteFiles | undefined = $state()
   let sourceArea: HTMLTextAreaElement | undefined = $state()
   let tagDraft = $state('')
   /** Tags offered while typing one, less those the note has. */
@@ -169,8 +173,8 @@
   // takes typing again
   $effect(() => {
     if (!note || !titleInput || workspace.making || workspace.fresh !== note.id) return
-    // the Simple mode writes the text first, its editor takes the caret
-    if (simple) return
+    // a phone writes the text first, its editor takes the caret
+    if (PHONE) return
     workspace.fresh = null
     titleInput.focus()
   })
@@ -300,7 +304,17 @@
       disabled: workspace.tags.length === 0,
       items: tagItems(id, note.tags),
     }
-    if (simple) {
+    const find: MenuItem = { label: t('find.label'), icon: 'search', run: openFind }
+    const history: MenuItem = {
+      label: t('note.history'),
+      icon: 'history',
+      run: () => void showHistory(),
+    }
+    const copies: MenuItem[] = [
+      { label: t('note.duplicate'), icon: 'copy', run: () => void workspace.duplicate(id) },
+      { label: t('note.exportMarkdown'), icon: 'export', run: () => void workspace.exportNote(id) },
+    ]
+    if (PHONE) {
       const { pinned } = note
       overlay.openSheet([
         {
@@ -309,6 +323,13 @@
           run: () => void workspace.togglePin(id, !pinned),
         },
         tags,
+        { label: t('files.attach'), icon: 'attachment', run: () => filesRef?.pick() },
+        SEPARATOR,
+        find,
+        history,
+        { label: t('note.raw'), icon: 'code', checked: source, run: () => (source = !source) },
+        SEPARATOR,
+        ...copies,
         SEPARATOR,
         trash,
       ])
@@ -326,10 +347,9 @@
             SEPARATOR,
           ]
         : []),
-      { label: t('find.label'), icon: 'search', run: openFind },
-      { label: t('note.history'), icon: 'history', run: () => void showHistory() },
-      { label: t('note.duplicate'), icon: 'copy', run: () => void workspace.duplicate(id) },
-      { label: t('note.exportMarkdown'), icon: 'export', run: () => void workspace.exportNote(id) },
+      find,
+      history,
+      ...copies,
       tags,
       SEPARATOR,
       trash,
@@ -377,7 +397,7 @@
 <section
   class="view"
   class:narrow
-  class:simple
+  class:phone={PHONE}
   class:full={prefs.fullWidth}
   aria-label={t('note.label')}
   inert={workspace.making}
@@ -447,7 +467,18 @@
           {t('note.raw')}
         </button>
       {/if}
-      {#if !simple}
+      {#if undoable}
+        <button
+          class="icon-btn"
+          aria-label={t('editor.undo')}
+          title={t('editor.undo')}
+          onpointerdown={(e) => e.preventDefault()}
+          onclick={() => formatting?.editor?.chain().focus().undo().run()}
+        >
+          <Icon name="undo" />
+        </button>
+      {/if}
+      {#if !PHONE}
         <button
           class="icon-btn"
           aria-label={note.pinned ? t('note.unpin') : t('note.pin')}
@@ -558,7 +589,7 @@
         </div>
 
         <!-- the formatted note, or its Markdown to edit as text -->
-        {#if !simple && !oneBar}<div class="views" role="tablist" aria-label={t('note.view')}>
+        {#if !PHONE && !oneBar}<div class="views" role="tablist" aria-label={t('note.view')}>
             {#each [false, true] as raw (raw)}
               <button
                 class="view-tab"
@@ -597,7 +628,7 @@
               noteId={note.id}
               markdown={note.body}
               toolbar={!oneBar}
-              start={simple && workspace.fresh === note.id}
+              start={PHONE && workspace.fresh === note.id}
               onstart={() => (workspace.fresh = null)}
               onchange={(body) => ((typing = false), workspace.edit({ body }))}
               onpending={(pending) => (typing = pending)}
@@ -608,7 +639,7 @@
           {/key}
         {/if}
 
-        {#if backlinks.length && !simple}
+        {#if backlinks.length}
           <aside class="backlinks">
             <h2>{t('note.backlinks', { count: backlinks.length })}</h2>
             <ul>
@@ -626,10 +657,11 @@
     <!-- under the note, not after its text, so attaching never needs a scroll -->
     <footer class="files-bar">
       <NoteFiles
+        bind:this={filesRef}
         noteId={note.id}
         body={note.body}
         editor={source ? undefined : editorRef}
-        attach={!simple}
+        attach={!PHONE}
       />
     </footer>
 
@@ -844,7 +876,7 @@
     border-top: 1px solid var(--color-border);
   }
   .files-bar:empty,
-  .simple .files-bar:not(:has(:global(.files))) {
+  .phone .files-bar:not(:has(:global(.files))) {
     display: none;
   }
   .narrow .files-bar {
@@ -883,7 +915,7 @@
     }
   }
   /* a note opens to be read: the tools come with the caret */
-  .simple:not(:has(.scroll :global([contenteditable='true']:focus))) :global(.toolbar) {
+  .phone:not(:has(.scroll :global([contenteditable='true']:focus))) :global(.toolbar) {
     display: none;
   }
   article {

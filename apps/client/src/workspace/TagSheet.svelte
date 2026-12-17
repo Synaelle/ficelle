@@ -10,6 +10,7 @@
   import Icon from '../lib/icons/Icon.svelte'
   import type { IconName } from '../lib/icons/sets'
   import { modal } from '../lib/modal'
+  import { PHONE } from '../lib/platform'
   import { tagLabel, tagLeaf, tagParent } from '../lib/tagMark.svelte'
   import { tagKey, UNFILED, workspace } from '../lib/workspace.svelte'
   import TagsDialog from './TagsDialog.svelte'
@@ -174,16 +175,19 @@
           <button class="row" onclick={() => (managing = true)}>
             <Icon name="tag" size={20} /><span class="name">{t('tags.manage')}</span>
           </button>
-          <hr />
-          <button
-            class="row"
-            class:here={workspace.files}
-            aria-current={workspace.files ? 'true' : undefined}
-            onclick={() => ((workspace.files = true), close())}
-          >
-            <Icon name="attachment" size={20} /><span class="name">{t('sidebar.files')}</span>
-          </button>
-          {@render place({ kind: 'trash' }, 'trash', t('sidebar.trash'))}
+          <!-- a phone has these in its list's menu -->
+          {#if !PHONE}
+            <hr />
+            <button
+              class="row"
+              class:here={workspace.files}
+              aria-current={workspace.files ? 'true' : undefined}
+              onclick={() => ((workspace.files = true), close())}
+            >
+              <Icon name="attachment" size={20} /><span class="name">{t('sidebar.files')}</span>
+            </button>
+            {@render place({ kind: 'trash' }, 'trash', t('sidebar.trash'))}
+          {/if}
         {/if}
       </div>
     </div>

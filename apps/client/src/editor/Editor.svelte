@@ -22,7 +22,7 @@
   import Icon from '../lib/icons/Icon.svelte'
   import { overlay, SEPARATOR, textItems, type Around, type MenuItem } from '../lib/overlay.svelte'
   import type { IconName } from '../lib/icons/sets'
-  import { LEADING, prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
+  import { LEADING, prefs, shortcutFor } from '../lib/prefs.svelte'
   import type { ActionId } from '../lib/shortcuts'
   import { workspace } from '../lib/workspace.svelte'
   import { isMarkdownFile } from '../lib/importing'
@@ -1006,34 +1006,6 @@
     )
   }
 
-  /** What the Simple mode has no tools for: shown, and edited in Advanced. */
-  const ADVANCED =
-    'pre, .code-block, table, .callout, [data-details], .math, [data-footnote-def], [data-footnote]'
-  /** A touch on one of these in the Simple mode: the link or the box under
-   * the finger keeps working, the rest offers Advanced. */
-  function advancedBlock(event: Event): boolean {
-    if (!simpleMode()) return false
-    const target = event.target as HTMLElement
-    return !target.closest('a, input, label, .image-view') && !!target.closest(ADVANCED)
-  }
-  function keepOut(event: MouseEvent) {
-    if (!advancedBlock(event)) return
-    event.preventDefault()
-    event.stopPropagation()
-  }
-  function offerAdvanced(event: MouseEvent) {
-    if (!advancedBlock(event)) return
-    event.preventDefault()
-    event.stopPropagation()
-    overlay.openSheet([
-      {
-        label: t('editor.editAdvanced'),
-        icon: 'pencil',
-        run: () => (prefs.phoneMode = 'advanced'),
-      },
-    ])
-  }
-
   /** Text editing items plus formatting, in place of the webview menu. */
   function editorMenu(event: MouseEvent) {
     const field = (event.target as HTMLElement).closest<HTMLElement>('[contenteditable=true]')
@@ -1124,8 +1096,6 @@
     style:--leading={LEADING[prefs.lineSpacing]}
     data-even-spacing={prefs.evenLines ? '' : undefined}
     oncontextmenu={editorMenu}
-    onmousedowncapture={keepOut}
-    onclickcapture={offerAdvanced}
     onscrollcapture={() => (tick += 1)}
     role="presentation"
   >
