@@ -26,7 +26,18 @@
     attachFiles(files: File[]): Promise<void>
   }
 
-  let { noteId, body, editor }: { noteId: string; body: string; editor?: EditorFiles } = $props()
+  let {
+    noteId,
+    body,
+    editor,
+    attach = true,
+  }: {
+    noteId: string
+    body: string
+    editor?: EditorFiles
+    /** A note with no files shows a button to add some. */
+    attach?: boolean
+  } = $props()
 
   let files: AttachmentFile[] = $state([])
   let picker: HTMLInputElement | undefined = $state()
@@ -145,7 +156,7 @@
       ><Icon name="plus" size={14} />{t('files.attach')}</button
     >
   </details>
-{:else}
+{:else if attach}
   <button class="attach" data-note-attach onclick={() => picker?.click()}
     ><Icon name="attachment" size={14} />{t('files.attach')}</button
   >

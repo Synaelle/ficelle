@@ -4,7 +4,7 @@
 // phone screen (PhoneSettings.svelte) lay the same list out their own way,
 // SettingsSection.svelte draws a section's rows for either.
 
-import { HANDHELD, LINUX, MOBILE, WEB } from '../lib/platform'
+import { HANDHELD, LINUX, MOBILE, PHONE, WEB } from '../lib/platform'
 import { channelChoice, updatesHere } from '../lib/appUpdate.svelte'
 import { biometricMethod } from '../lib/biometric'
 import {
@@ -24,6 +24,7 @@ import {
   CODE_FONTS,
   experimenting,
   LINE_SPACINGS,
+  PHONE_MODES,
   prefs,
   showTool,
   TEXT_FONTS,
@@ -263,6 +264,14 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
         {
           split: true,
           items: [
+            choice(
+              'layoutFull',
+              'settings.phone.mode',
+              'segmented',
+              'list',
+              stored('phoneMode', PHONE_MODES, (mode) => t(`settings.phone.mode_${mode}`)),
+              { here: PHONE },
+            ),
             choice(
               'eye',
               'settings.theme',

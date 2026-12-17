@@ -11,7 +11,7 @@
   import Icon from '../lib/icons/Icon.svelte'
   import { overlay } from '../lib/overlay.svelte'
   import type { IconName } from '../lib/icons/sets'
-  import { prefs, shortcutFor } from '../lib/prefs.svelte'
+  import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
   import { displayBinding, type ActionId } from '../lib/shortcuts'
 
   let {
@@ -155,7 +155,24 @@
   /** How many buttons the row has room for, all until it is measured. */
   const fits = $derived(width ? Math.floor(width / BUTTON) : Infinity)
   const row = $derived(kept.length <= fits ? kept : kept.slice(0, Math.max(0, fits - 1)))
-  const shown = $derived(TOUCH ? [undo, ...kept.filter((tool) => tool.quick)] : row)
+  /** The Simple mode's few tools, each with its name under it. */
+  const SIMPLE: Partial<Record<IconName, string>> = {
+    tasks: 'editor.checklist',
+    bold: 'editor.bold',
+    heading: 'editor.heading',
+    list: 'editor.list',
+    image: 'editor.image',
+  }
+  const simple = $derived(simpleMode())
+  const simpleTools = $derived([
+    ...(Object.keys(SIMPLE) as IconName[]).flatMap((icon) =>
+      tools.filter((tool) => tool.icon === icon && (icon !== 'image' || onimage)),
+    ),
+    undo,
+  ])
+  const shown = $derived(
+    simple ? simpleTools : TOUCH ? [undo, ...kept.filter((tool) => tool.quick)] : row,
+  )
   const rest = $derived(
     TOUCH ? [redo, ...kept.filter((tool) => !tool.quick)] : kept.slice(row.length),
   )
@@ -178,7 +195,13 @@
   }
 </script>
 
-<div class="toolbar" role="toolbar" aria-label={t('editor.toolbar')} bind:clientWidth={width}>
+<div
+  class="toolbar"
+  class:named={simple}
+  role="toolbar"
+  aria-label={t('editor.toolbar')}
+  bind:clientWidth={width}
+>
   {#each shown as tool (tool.icon)}
     <button
       class="icon-btn"
@@ -190,10 +213,11 @@
       onpointerdown={(e) => e.pointerType === 'touch' && e.preventDefault()}
       onclick={tool.run}
     >
-      <Icon name={tool.icon} size={18} />
+      <Icon name={tool.icon} size={simple ? 20 : 18} />
+      {#if simple}<span>{t(SIMPLE[tool.icon] ?? 'editor.undo')}</span>{/if}
     </button>
   {/each}
-  {#if TOUCH}
+  {#if TOUCH && !simple}
     <span class="divider" aria-hidden="true"></span>
     <button
       class="more"
@@ -202,7 +226,7 @@
       onpointerdown={(e) => e.pointerType === 'touch' && e.preventDefault()}
       onclick={(e) => more(e.currentTarget)}>{t('editor.more')}</button
     >
-  {:else if rest.length}
+  {:else if rest.length && !simple}
     <button
       class="icon-btn"
       aria-label={t('editor.moreLabel')}
@@ -264,6 +288,23 @@
       flex: 1 1 44px;
       max-width: 64px;
       height: 44px;
+    }
+    /* a name under each tool: the width is shared out evenly */
+    .toolbar.named {
+      padding-inline: 0;
+    }
+    .toolbar.named .icon-btn {
+      display: flex;
+      flex: 1 1 0;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-width: 0;
+      max-width: none;
+      height: 52px;
+      padding: 0;
+      font-size: 12px;
     }
     .divider {
       flex: none;

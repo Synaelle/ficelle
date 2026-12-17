@@ -4,21 +4,21 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import type { Action } from 'svelte/action'
-  import { hour12 } from '../lib/clock.svelte'
   import { MARKDOWN_ACCEPT } from '../lib/importing'
   import { localSync } from '../lib/localSync.svelte'
   import { sync } from '../lib/sync.svelte'
   import SyncIcon from './SyncIcon.svelte'
-  import { backend, MATCH_END, MATCH_START, type NoteSort } from '../lib/backend'
+  import { backend, type NoteSort } from '../lib/backend'
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import { pullDown, swipeRow } from '../lib/gestures'
   import { thud } from '../lib/haptics'
   import { startNoteDrag } from '../lib/noteDrag'
   import { tagItems } from '../lib/noteMenu'
+  import { parts, when } from '../lib/noteRow'
   import { tagLabel, tagLeaf, tagParent, tagShort } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
-  import { prefs } from '../lib/prefs.svelte'
+  import { prefs, simpleMode } from '../lib/prefs.svelte'
   import { UNFILED, workspace } from '../lib/workspace.svelte'
   import { noteWindowsSupported } from '../lib/windows'
   import { PHONE, WEB } from '../lib/platform'
@@ -163,34 +163,6 @@
     await workspace.refreshNotes()
   }
 
-  function when(at: number): string {
-    const date = new Date(at)
-    const now = new Date()
-    const locale = currentLocale()
-    if (date.toDateString() === now.toDateString())
-      // 13:42 and 09:05, but 1:42 PM: a 12-hour clock writes no leading zero
-      return date.toLocaleTimeString(locale, {
-        hour: hour12() ? 'numeric' : '2-digit',
-        minute: '2-digit',
-        hour12: hour12(),
-      })
-    if (now.getTime() - at < 6 * 86_400_000)
-      return date.toLocaleDateString(locale, { weekday: 'short' })
-    return date.toLocaleDateString(locale, { day: 'numeric', month: 'short' })
-  }
-
-  /** Splits a search snippet into plain and matched parts. */
-  function parts(snippet: string) {
-    return snippet.split(MATCH_START).flatMap((chunk, i) => {
-      if (i === 0) return [{ text: chunk, hit: false }]
-      const [hit = '', rest = ''] = chunk.split(MATCH_END)
-      return [
-        { text: hit, hit: true },
-        { text: rest, hit: false },
-      ]
-    })
-  }
-
   async function emptyTrash() {
     const yes = await overlay.ask(t('list.confirmEmptyTrash'), {
       confirmLabel: t('list.emptyTrash'),
@@ -330,6 +302,15 @@
          phone's tag button comes back once the search is cleared -->
     {#if searching && !workspace.searchScoped}
       <h1>{t('list.found')}</h1>
+    {:else if simpleMode()}
+      <!-- the Simple mode comes here for its trash only, from the settings -->
+      <button
+        class="icon-btn leave"
+        aria-label={t('common.back')}
+        title={t('common.back')}
+        onclick={() => void workspace.setScope({ kind: 'all' })}><Icon name="back" /></button
+      >
+      <h1>{title}</h1>
     {:else if narrow}
       <h1 class="visually-hidden">{title}</h1>
       <button
@@ -431,59 +412,61 @@
     <p class="inner">{t('list.trashKept')}</p>
   {/if}
 
-  <div class="tools">
-    <label class="search">
-      <Icon name="search" size={16} />
-      <span class="visually-hidden">{searchLabel}</span>
-      <input
-        bind:this={searchInput}
-        type="search"
-        placeholder={searchLabel}
-        value={workspace.query}
-        oninput={(e) => workspace.search(e.currentTarget.value)}
-        onfocus={(e) => {
-          beforeSearch = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null
-          fromList = !!beforeSearch?.closest('.rows')
-        }}
-        onkeydown={async (e) => {
-          const back = beforeSearch
-          if (e.key !== 'Escape' || !back) return
-          e.preventDefault()
-          await workspace.search('')
-          await tick()
-          if (back.isConnected) back.focus()
-          else if (fromList) rows?.focusStop()
-        }}
-      />
-      {#if workspace.query}
-        <button
-          type="button"
-          class="icon-btn"
-          aria-label={t('list.clearSearch')}
-          title={t('list.clearSearch')}
-          onclick={() => {
-            void workspace.search('')
-            searchInput?.focus()
+  {#if !simpleMode()}
+    <div class="tools">
+      <label class="search">
+        <Icon name="search" size={16} />
+        <span class="visually-hidden">{searchLabel}</span>
+        <input
+          bind:this={searchInput}
+          type="search"
+          placeholder={searchLabel}
+          value={workspace.query}
+          oninput={(e) => workspace.search(e.currentTarget.value)}
+          onfocus={(e) => {
+            beforeSearch = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null
+            fromList = !!beforeSearch?.closest('.rows')
           }}
+          onkeydown={async (e) => {
+            const back = beforeSearch
+            if (e.key !== 'Escape' || !back) return
+            e.preventDefault()
+            await workspace.search('')
+            await tick()
+            if (back.isConnected) back.focus()
+            else if (fromList) rows?.focusStop()
+          }}
+        />
+        {#if workspace.query}
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label={t('list.clearSearch')}
+            title={t('list.clearSearch')}
+            onclick={() => {
+              void workspace.search('')
+              searchInput?.focus()
+            }}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        {/if}
+      </label>
+      {#if !searching}
+        <select
+          class="sort"
+          aria-label={t('list.sort')}
+          value={prefs.sort}
+          onchange={(e) => changeSort(e.currentTarget.value as NoteSort)}
         >
-          <Icon name="close" size={14} />
-        </button>
+          <option value="folderAsc">{t('list.sortFolder')}</option>
+          <option value="updatedDesc">{t('list.sortUpdated')}</option>
+          <option value="createdDesc">{t('list.sortCreated')}</option>
+          <option value="titleAsc">{t('list.sortTitle')}</option>
+        </select>
       {/if}
-    </label>
-    {#if !searching}
-      <select
-        class="sort"
-        aria-label={t('list.sort')}
-        value={prefs.sort}
-        onchange={(e) => changeSort(e.currentTarget.value as NoteSort)}
-      >
-        <option value="folderAsc">{t('list.sortFolder')}</option>
-        <option value="updatedDesc">{t('list.sortUpdated')}</option>
-        <option value="createdDesc">{t('list.sortCreated')}</option>
-        <option value="titleAsc">{t('list.sortTitle')}</option>
-      </select>
-    {/if}
-  </div>
+    </div>
+  {/if}
 
   <div class="pull" use:pullDown={{ scroller: '.rows', onPull: () => searchInput?.focus() }}>
     <p class="pull-hint" aria-hidden="true">{t('list.pullToSearch')}</p>
@@ -703,6 +686,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* the arrow on the page's margin, as in a note */
+  .leave {
+    margin-left: calc(-1 * var(--space-4));
   }
   .scope {
     min-width: 0;

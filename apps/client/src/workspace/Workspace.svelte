@@ -10,12 +10,11 @@
   import { saveShare, takeInbox } from '../lib/inbox'
   import { updateWidget } from '../lib/widget'
   import { onQuickNoteSaved, quickNoteSupported } from '../lib/quickNote'
-  import { prefs } from '../lib/prefs.svelte'
+  import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
   import { bindingOf, type ActionId } from '../lib/shortcuts'
-  import { shortcutFor } from '../lib/prefs.svelte'
   import { workspace } from '../lib/workspace.svelte'
   import { backups } from '../lib/backups.svelte'
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { pageZoom } from '../lib/uiSize'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { listen } from '@tauri-apps/api/event'
@@ -33,6 +32,7 @@
   import NoteList from './NoteList.svelte'
   import NoteView from './NoteView.svelte'
   import Sidebar from './Sidebar.svelte'
+  import SimpleList from './SimpleList.svelte'
   import Splitter from './Splitter.svelte'
 
   /** Only an encrypted vault has anything to lock. */
@@ -100,6 +100,19 @@
   })
   $effect(() => {
     if (noteShown) return onBack(() => void workspace.open(null))
+  })
+  const trashShown = $derived(simpleMode() && workspace.scope.kind === 'trash')
+  $effect(() => {
+    if (trashShown) return onBack(() => void workspace.setScope({ kind: 'all' }))
+  })
+  // a list the Simple mode has no name for (the notes with no tag) is all
+  // the notes there, and either mode sorts its own way
+  const simple = $derived(simpleMode())
+  let simpleWas = untrack(() => simple)
+  $effect(() => {
+    if (simple && workspace.scope.kind === 'untagged') void workspace.setScope({ kind: 'all' })
+    else if (simple !== simpleWas) void workspace.refreshNotes()
+    simpleWas = simple
   })
   $effect(() => {
     if (settingsOpen) return onBack(() => (settingsOpen = false))
@@ -253,7 +266,9 @@
     />
   {/if}
   {#if !narrow || !workspace.current}
-    {#if workspace.files}
+    {#if simpleMode() && workspace.scope.kind !== 'trash'}
+      <SimpleList {searchFocus} onsettings={openSettings} />
+    {:else if workspace.files}
       <AttachmentList {narrow} onsettings={openSettings} />
     {:else}
       <NoteList {narrow} width={listShown} {searchFocus} onsettings={openSettings} />

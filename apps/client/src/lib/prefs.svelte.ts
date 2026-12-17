@@ -7,11 +7,16 @@ import type { Mode } from '@app/ui/theme'
 import type { NoteSort, Scope, UpdateChannel } from './backend'
 import { isLocale, type Locale } from './i18n.svelte'
 import { DEFAULT_SHORTCUTS, type ActionId } from './shortcuts'
-import { NIGHTLY, WEB } from './platform'
+import { HANDHELD, NIGHTLY, PHONE, WEB } from './platform'
 import type { UiSize } from './uiSize'
 
 /** What a typed -> may become, the first leaves it as typed. */
 export const ARROW_CHOICES = ['', '→', '➔', '➞']
+
+/** On a phone: Simple, a short list and a note with a few tools, or Advanced,
+ * the whole app. */
+export type PhoneMode = 'simple' | 'advanced'
+export const PHONE_MODES: PhoneMode[] = ['simple', 'advanced']
 
 export type LineSpacing = 'compact' | 'normal' | 'relaxed'
 export const LINE_SPACINGS: LineSpacing[] = ['compact', 'normal', 'relaxed']
@@ -40,6 +45,7 @@ export interface Prefs {
   shortcuts: Partial<Record<ActionId, string>>
   /** Size of text, buttons and spacing everywhere. */
   uiSize: UiSize
+  phoneMode: PhoneMode
   /** OpenDyslexic everywhere, whatever the theme's fonts. */
   dyslexicFont: boolean
   /** Desktop shortcut that opens the quick note window from any app, null is off. */
@@ -128,6 +134,7 @@ export const DEFAULT_PREFS: Prefs = {
   sort: 'folderAsc',
   shortcuts: {},
   uiSize: 'medium',
+  phoneMode: 'advanced',
   dyslexicFont: false,
   quickNoteShortcut: null,
   autoLists: true,
@@ -188,6 +195,9 @@ function load(): Prefs {
     if (loaded.mode !== 'light') loaded.mode = 'dark'
     if (!ARROW_CHOICES.includes(loaded.arrow)) loaded.arrow = DEFAULT_PREFS.arrow
     if (!LINE_SPACINGS.includes(loaded.lineSpacing)) loaded.lineSpacing = DEFAULT_PREFS.lineSpacing
+    // the small size phones had before
+    if (HANDHELD && loaded.uiSize === 'small') loaded.uiSize = 'medium'
+    if (!PHONE_MODES.includes(loaded.phoneMode)) loaded.phoneMode = DEFAULT_PREFS.phoneMode
     // a font removed since it was picked is the default again
     if (!TEXT_FONTS.includes(loaded.font)) loaded.font = DEFAULT_PREFS.font
     if (!CODE_FONTS.includes(loaded.codeFont)) loaded.codeFont = DEFAULT_PREFS.codeFont
@@ -226,6 +236,9 @@ export function persistPrefs() {
  * shows. The channel chosen does not count: a stable build following Nightly
  * stays stable until a nightly is installed. */
 export const experimenting = () => !WEB && (NIGHTLY.test(__APP_VERSION__) || __APP_DEV_TOOLS__)
+
+/** The phone shows the Simple mode. */
+export const simpleMode = () => PHONE && prefs.phoneMode === 'simple'
 
 export function shortcutFor(action: ActionId): string {
   return prefs.shortcuts[action] ?? DEFAULT_SHORTCUTS[action]

@@ -16,6 +16,8 @@
   import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import type { IconName } from '../lib/icons/sets'
+  import { simpleMode } from '../lib/prefs.svelte'
+  import { workspace } from '../lib/workspace.svelte'
   import RecoveryKey from '../screens/RecoveryKey.svelte'
   import SettingsSection from './SettingsSection.svelte'
   import {
@@ -29,7 +31,7 @@
   import type { DataActions, SettingsState } from './settingsState.svelte'
 
   let {
-    sections,
+    sections: every,
     settings,
     close,
     data,
@@ -41,6 +43,10 @@
     data: DataActions
     start?: 'sync' | 'updates'
   } = $props()
+
+  /** The Simple mode leaves out how the editor works: it has few tools and
+   * nothing to set about them. */
+  const sections = $derived(every.filter((s) => !simpleMode() || s.id !== 'editor'))
 
   /** The first screen, a section or a choice's own page, by its label. */
   // svelte-ignore state_referenced_locally
@@ -122,6 +128,12 @@
     return { before, inline, after, none: !before.length && !inline.length && !after.length }
   })
   const security = $derived(sections.find((s) => s.home === 'inline'))
+
+  function openTrash() {
+    void workspace.open(null)
+    void workspace.setScope({ kind: 'trash' })
+    close()
+  }
 
   function open(to: string) {
     if (to === 'security') back()
@@ -217,6 +229,10 @@
             {@const title = HOME_TITLES[block.home ?? 'more']}
             <Group title={title ? t(title) : undefined}>
               {#each block.sections as s (s.id)}{@render row(sectionRow(s))}{/each}
+              <!-- Advanced has the trash among its tags -->
+              {#if block.home === 'data' && simpleMode()}
+                <ListRow icon="trash" label={t('sidebar.trash')} onclick={openTrash} />
+              {/if}
             </Group>
           {/if}
         {/each}

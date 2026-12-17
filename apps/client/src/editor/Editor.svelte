@@ -22,7 +22,7 @@
   import Icon from '../lib/icons/Icon.svelte'
   import { overlay, SEPARATOR, textItems, type Around, type MenuItem } from '../lib/overlay.svelte'
   import type { IconName } from '../lib/icons/sets'
-  import { LEADING, prefs, shortcutFor } from '../lib/prefs.svelte'
+  import { LEADING, prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
   import type { ActionId } from '../lib/shortcuts'
   import { workspace } from '../lib/workspace.svelte'
   import { isMarkdownFile } from '../lib/importing'
@@ -51,6 +51,8 @@
     onpending,
     onopenlink,
     loose = false,
+    start = false,
+    onstart,
     find = '',
     onfound,
   }: {
@@ -64,6 +66,9 @@
     /** A file opened with the app, outside the notes: nothing here reads or
      * writes the notes (no attachments, no links to notes). */
     loose?: boolean
+    /** The caret goes in the text once it is there, a new note's. */
+    start?: boolean
+    onstart?: () => void
     /** Words to find in the note, every match marked; empty finds nothing. */
     find?: string
     /** The number of matches and the one shown (from 0, -1 for none),
@@ -938,6 +943,10 @@
       workspace.pendingHeading = null
     }
     workspace.serializeEditor = save
+    if (start) {
+      focusStart()
+      onstart?.()
+    }
   })
 
   /** A right click outside the selection takes the word under the pointer,
@@ -962,6 +971,34 @@
         TextSelection.create(current.state.doc, base + start, base + end),
       ),
     )
+  }
+
+  /** What the Simple mode has no tools for: shown, and edited in Advanced. */
+  const ADVANCED =
+    'pre, .code-block, table, .callout, [data-details], .math, [data-footnote-def], [data-footnote]'
+  /** A touch on one of these in the Simple mode: the link or the box under
+   * the finger keeps working, the rest offers Advanced. */
+  function advancedBlock(event: Event): boolean {
+    if (!simpleMode()) return false
+    const target = event.target as HTMLElement
+    return !target.closest('a, input, label, .image-view') && !!target.closest(ADVANCED)
+  }
+  function keepOut(event: MouseEvent) {
+    if (!advancedBlock(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  function offerAdvanced(event: MouseEvent) {
+    if (!advancedBlock(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    overlay.openSheet([
+      {
+        label: t('editor.editAdvanced'),
+        icon: 'pencil',
+        run: () => (prefs.phoneMode = 'advanced'),
+      },
+    ])
   }
 
   /** Text editing items plus formatting, in place of the webview menu. */
@@ -1054,6 +1091,8 @@
     style:--leading={LEADING[prefs.lineSpacing]}
     data-even-spacing={prefs.evenLines ? '' : undefined}
     oncontextmenu={editorMenu}
+    onmousedowncapture={keepOut}
+    onclickcapture={offerAdvanced}
     onscrollcapture={() => (tick += 1)}
     role="presentation"
   >

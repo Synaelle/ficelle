@@ -21,6 +21,15 @@ describe('prefs', () => {
     }
   })
 
+  it('is Advanced on a phone that had no mode or an unknown one', () => {
+    storedElsewhere({})
+    expect(prefs.phoneMode).toBe('advanced')
+    storedElsewhere({ phoneMode: 'expert' })
+    expect(prefs.phoneMode).toBe('advanced')
+    storedElsewhere({ phoneMode: 'simple' })
+    expect(prefs.phoneMode).toBe('simple')
+  })
+
   it('uses the default font again for one the app no longer offers', () => {
     storedElsewhere({ font: 'roboto', codeFont: 'firaMono' })
     expect(prefs.font).toBe('default')

@@ -23,7 +23,7 @@ import { t } from './i18n.svelte'
 import { isMarkdownFile, parseMarkdownFile } from './importing'
 import { pickToSave } from './pick'
 import { WEB } from './platform'
-import { prefs } from './prefs.svelte'
+import { prefs, simpleMode } from './prefs.svelte'
 import { toasts } from './toast.svelte'
 import { focusNoteWindow, openNoteWindow, showingNote } from './windows'
 
@@ -185,11 +185,13 @@ class Workspace {
     // a tag goes with its last note: viewing it, the list goes back to the
     // notes with no tag
     const scope = this.scope
-    if (scope.kind === 'tag' && !this.tags.some((tag) => tag.id === scope.id)) this.scope = UNFILED
+    if (scope.kind === 'tag' && !this.tags.some((tag) => tag.id === scope.id))
+      this.scope = simpleMode() ? { kind: 'all' } : UNFILED
   }
 
   async refreshNotes() {
-    this.notes = await backend.listNotes(this.scope, prefs.sort)
+    // the Simple mode has no sort to choose
+    this.notes = await backend.listNotes(this.scope, simpleMode() ? 'updatedDesc' : prefs.sort)
   }
 
   async setScope(scope: Scope) {
@@ -230,6 +232,8 @@ class Workspace {
   /** A search result picked: the list moves to where the note lives, its most
    * nested tag, or the notes with no tag. */
   async openFound(id: Id) {
+    // back from the note, the Simple mode finds its search again
+    if (simpleMode()) return this.open(id)
     if ((await focusNoteWindow(id)) || !(await this.leave(id))) return
     const note = await backend.getNote(id)
     const deepest = note.tags

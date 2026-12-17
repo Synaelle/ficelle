@@ -19,7 +19,7 @@
   import { tagLabel, tagShort } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import Knot from '@app/ui/Knot.svelte'
-  import { prefs, shortcutFor } from '../lib/prefs.svelte'
+  import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
   import { bindingOf, displayBinding } from '../lib/shortcuts'
   import type { MenuItem } from '../lib/overlay.svelte'
   import { HANDHELD } from '../lib/platform'
@@ -27,6 +27,10 @@
   import { workspace } from '../lib/workspace.svelte'
 
   let { narrow }: { narrow: boolean } = $props()
+
+  /** The phone's Simple mode: the title, the tags and the text, the tools
+   * while writing. */
+  const simple = $derived(simpleMode())
 
   const note = $derived(workspace.current)
 
@@ -154,6 +158,8 @@
   // takes typing again
   $effect(() => {
     if (!note || !titleInput || workspace.making || workspace.fresh !== note.id) return
+    // the Simple mode writes the text first, its editor takes the caret
+    if (simple) return
     workspace.fresh = null
     titleInput.focus()
   })
@@ -271,6 +277,33 @@
   function noteMenu(button: HTMLElement) {
     if (!note) return
     const id = note.id
+    const trash: MenuItem = {
+      label: t('note.trash'),
+      icon: 'trash',
+      danger: true,
+      run: () => void workspace.trash(id),
+    }
+    const tags: MenuItem = {
+      label: t('note.tags'),
+      icon: 'tag',
+      disabled: workspace.tags.length === 0,
+      items: tagItems(id, note.tags),
+    }
+    if (simple) {
+      const { pinned } = note
+      overlay.openSheet([
+        {
+          label: pinned ? t('note.unpin') : t('note.pin'),
+          icon: 'pin',
+          run: () => void workspace.togglePin(id, !pinned),
+        },
+        tags,
+        SEPARATOR,
+        trash,
+      ])
+      menuOpen = true
+      return
+    }
     const items: MenuItem[] = [
       ...(noteWindowsSupported && windowKind().kind === 'main'
         ? [
@@ -286,19 +319,9 @@
       { label: t('note.history'), icon: 'history', run: () => void showHistory() },
       { label: t('note.duplicate'), icon: 'copy', run: () => void workspace.duplicate(id) },
       { label: t('note.exportMarkdown'), icon: 'export', run: () => void workspace.exportNote(id) },
-      {
-        label: t('note.tags'),
-        icon: 'tag',
-        disabled: workspace.tags.length === 0,
-        items: tagItems(id, note.tags),
-      },
+      tags,
       SEPARATOR,
-      {
-        label: t('note.trash'),
-        icon: 'trash',
-        danger: true,
-        run: () => void workspace.trash(id),
-      },
+      trash,
     ]
     // a finger gets the sheet a long touch opens, a mouse the menu under ⋯
     if (overlay.byTouch) overlay.openSheet(items)
@@ -340,7 +363,13 @@
 
 <svelte:window onkeydown={findShortcut} />
 
-<section class="view" class:narrow aria-label={t('note.label')} inert={workspace.making}>
+<section
+  class="view"
+  class:narrow
+  class:simple
+  aria-label={t('note.label')}
+  inert={workspace.making}
+>
   {#if note}
     <header>
       {#if narrow}
@@ -380,14 +409,17 @@
           </span>
         {/if}
       </span>
-      <button
-        class="icon-btn"
-        aria-label={note.pinned ? t('note.unpin') : t('note.pin')}
-        aria-pressed={note.pinned}
-        onclick={() => note && workspace.togglePin(note.id, !note.pinned)}
-      >
-        <Icon name="pin" />
-      </button>
+      {#if !simple}
+        <button
+          class="icon-btn"
+          aria-label={note.pinned ? t('note.unpin') : t('note.pin')}
+          title={note.pinned ? t('note.unpin') : t('note.pin')}
+          aria-pressed={note.pinned}
+          onclick={() => note && workspace.togglePin(note.id, !note.pinned)}
+        >
+          <Icon name="pin" />
+        </button>
+      {/if}
       <button
         class="icon-btn"
         aria-label={t('note.options')}
@@ -488,28 +520,28 @@
         </div>
 
         <!-- the formatted note, or its Markdown to edit as text -->
-        <div class="views" role="tablist" aria-label={t('note.view')}>
-          {#each [false, true] as raw (raw)}
-            <button
-              class="view-tab"
-              class:on={source === raw}
-              role="tab"
-              aria-selected={source === raw}
-              tabindex={source === raw ? 0 : -1}
-              onclick={() => (source = raw)}
-              onkeydown={(e) => {
-                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-                e.preventDefault()
-                source = !source
-                const tabs = e.currentTarget.parentElement?.querySelectorAll('button')
-                tabs?.[source ? 1 : 0]?.focus()
-              }}
-            >
-              <Icon name={raw ? 'code' : 'pencil'} size={16} />
-              {raw ? t('note.raw') : t('note.preview')}
-            </button>
-          {/each}
-        </div>
+        {#if !simple}<div class="views" role="tablist" aria-label={t('note.view')}>
+            {#each [false, true] as raw (raw)}
+              <button
+                class="view-tab"
+                class:on={source === raw}
+                role="tab"
+                aria-selected={source === raw}
+                tabindex={source === raw ? 0 : -1}
+                onclick={() => (source = raw)}
+                onkeydown={(e) => {
+                  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                  e.preventDefault()
+                  source = !source
+                  const tabs = e.currentTarget.parentElement?.querySelectorAll('button')
+                  tabs?.[source ? 1 : 0]?.focus()
+                }}
+              >
+                <Icon name={raw ? 'code' : 'pencil'} size={16} />
+                {raw ? t('note.raw') : t('note.preview')}
+              </button>
+            {/each}
+          </div>{/if}
 
         {#if source}
           <RawView
@@ -526,6 +558,8 @@
               bind:this={editorRef}
               noteId={note.id}
               markdown={note.body}
+              start={simple && workspace.fresh === note.id}
+              onstart={() => (workspace.fresh = null)}
               onchange={(body) => ((typing = false), workspace.edit({ body }))}
               onpending={(pending) => (typing = pending)}
               onopenlink={(title, heading) => workspace.openByTitle(title, heading)}
@@ -535,7 +569,7 @@
           {/key}
         {/if}
 
-        {#if backlinks.length}
+        {#if backlinks.length && !simple}
           <aside class="backlinks">
             <h2>{t('note.backlinks', { count: backlinks.length })}</h2>
             <ul>
@@ -554,7 +588,12 @@
 
     <!-- under the note, not after its text, so attaching never needs a scroll -->
     <footer class="files-bar">
-      <NoteFiles noteId={note.id} body={note.body} editor={source ? undefined : editorRef} />
+      <NoteFiles
+        noteId={note.id}
+        body={note.body}
+        editor={source ? undefined : editorRef}
+        attach={!simple}
+      />
     </footer>
 
     {#if versions}
@@ -736,7 +775,8 @@
     padding: var(--space-3) var(--space-6);
     border-top: 1px solid var(--color-border);
   }
-  .files-bar:empty {
+  .files-bar:empty,
+  .simple .files-bar:not(:has(:global(.files))) {
     display: none;
   }
   .narrow .files-bar {
@@ -773,6 +813,10 @@
       :global(.toolbar) {
       display: none;
     }
+  }
+  /* a note opens to be read: the tools come with the caret */
+  .simple:not(:has(.scroll :global([contenteditable='true']:focus))) :global(.toolbar) {
+    display: none;
   }
   article {
     /* the note takes the whole pane, as wide as the window makes it, and at
