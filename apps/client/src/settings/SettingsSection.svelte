@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- One section of the settings (sections.svelte.ts), in either layout: on
      the desktop (`narrow` false) rows with their control on the right, on
-     the phone rows that fold their choices under them or open a page. -->
+     the phone rows with their value there, which fold their choices under
+     them or open a page. -->
 <script lang="ts">
   import { tick, type ComponentProps } from 'svelte'
   import { brand } from '@app/brand'
@@ -40,15 +41,12 @@
   let {
     section,
     narrow = false,
-    rows,
     settings,
     onopen,
     data,
   }: {
     section: Section
     narrow?: boolean
-    /** Only these of its rows, found by a search on the phone. */
-    rows?: Item[]
     settings: SettingsState
     /** Opens another section, or on the phone a choice's own page by its
      * label. */
@@ -68,8 +66,7 @@
   }
   const look = (item: ChoiceItem) => (narrow ? item.narrow : item.wide)
 
-  /** A group as it shows: a choice listed under its own title stands apart,
-   * on the phone a `split` group is a group for each row. */
+  /** A group as it shows: a choice listed under its own title stands apart. */
   function parts(group: ItemGroup): Part[] {
     const out: Part[] = []
     let rows: Item[] = []
@@ -81,10 +78,7 @@
       if (item.kind === 'choice' && look(item) === 'list') {
         flush()
         out.push({ items: [item], list: item })
-      } else {
-        rows.push(item)
-        if (narrow && group.split) flush()
-      }
+      } else rows.push(item)
     }
     flush()
     const title = narrow ? (group.narrowTitle ?? group.title) : group.title
@@ -220,9 +214,28 @@
   </Row>
 {/snippet}
 
+{#snippet segments(item: ChoiceItem)}
+  <Row label={t(item.label)}>
+    <div class="segmented" role="radiogroup" aria-label={t(item.label)}>
+      {#each item.options() as option (option.label)}
+        <label class:checked={option.picked}>
+          <input
+            type="radio"
+            name={item.label}
+            checked={option.picked}
+            onchange={option.pick}
+          />{option.label}
+        </label>
+      {/each}
+    </div>
+  </Row>
+{/snippet}
+
 {#snippet narrowItem(item: Item)}
   {#if item.kind === 'quickNote'}
     {@render quickNoteRow(item)}
+  {:else if item.kind === 'choice' && item.narrow === 'segmented'}
+    {@render segments(item)}
   {:else}
     <ListRow {...narrowRow(item)} />
   {/if}
@@ -273,20 +286,7 @@
       </select>
     </Row>
   {:else if item.kind === 'choice'}
-    <Row label={t(item.label)}>
-      <div class="segmented" role="radiogroup" aria-label={t(item.label)}>
-        {#each item.options() as option (option.label)}
-          <label class:checked={option.picked}>
-            <input
-              type="radio"
-              name={item.label}
-              checked={option.picked}
-              onchange={option.pick}
-            />{option.label}
-          </label>
-        {/each}
-      </div>
-    </Row>
+    {@render segments(item)}
   {:else if item.kind === 'action'}
     <Row label={t(item.wideLabel ?? item.label)}>
       <button class="btn" class:primary={item.primary} onclick={item.run}
@@ -369,94 +369,90 @@
   {/if}
 {/snippet}
 
-{#if rows}
-  {#each rows as item (item.label)}{@render narrowItem(item)}{/each}
-{:else}
-  {#each section.groups as group, g (g)}
-    {#each parts(group) as part, p (p)}
-      {#if part.list}
-        {@const item = part.list}
-        {#snippet choices()}
-          {#each item.options() as option (option.label)}
-            <Row
-              label={option.label}
-              help={option.help}
-              checked={option.picked}
-              onclick={option.pick}
-            />
-          {/each}
-          {#if item.extra?.shown()}
-            {#if narrow}
-              <Row label={t(item.extra.label)} opens onclick={item.extra.run} />
-            {:else}
-              <Row label={t(item.extra.label)}>
-                <button class="btn" onclick={item.extra.run}>{t(item.extra.label)}</button>
-              </Row>
-            {/if}
+{#each section.groups as group, g (g)}
+  {#each parts(group) as part, p (p)}
+    {#if part.list}
+      {@const item = part.list}
+      {#snippet choices()}
+        {#each item.options() as option (option.label)}
+          <Row
+            label={option.label}
+            help={option.help}
+            checked={option.picked}
+            onclick={option.pick}
+          />
+        {/each}
+        {#if item.extra?.shown()}
+          {#if narrow}
+            <Row label={t(item.extra.label)} opens onclick={item.extra.run} />
+          {:else}
+            <Row label={t(item.extra.label)}>
+              <button class="btn" onclick={item.extra.run}>{t(item.extra.label)}</button>
+            </Row>
           {/if}
-        {/snippet}
-        {#if narrow}
-          <Group title={t(item.label)}>{@render choices()}</Group>
-        {:else}
-          <div role="radiogroup" aria-label={t(item.label)}>
-            <Group title={t(item.label)}>{@render choices()}</Group>
-          </div>
         {/if}
+      {/snippet}
+      {#if narrow}
+        <Group title={t(item.label)}>{@render choices()}</Group>
       {:else}
-        <Group title={part.title} note={part.note}>
-          {#each part.items as item (item.label)}
-            {#if narrow}{@render narrowItem(item)}{:else}{@render wideItem(item)}{/if}
-          {/each}
-        </Group>
-        {#if !narrow}
-          {#each part.items as item (item.label)}
-            {@const load = item.load?.()}
-            {#if load}{@render fontLoad(load)}{/if}
-          {/each}
-        {/if}
+        <div role="radiogroup" aria-label={t(item.label)}>
+          <Group title={t(item.label)}>{@render choices()}</Group>
+        </div>
       {/if}
-    {/each}
-  {/each}
-
-  {#if section.id === 'shortcuts'}
-    <Group>
-      {#each ACTIONS as action (action)}
-        <Row label={t(`shortcuts.${action}`)}>
-          <button
-            class="btn key"
-            aria-label={`${t(`shortcuts.${action}`)}, ${displayBinding(shortcutFor(action))}`}
-            onclick={() => (recording = action)}
-          >
-            {recording === action ? t('settings.pressKeys') : displayBinding(shortcutFor(action))}
-          </button>
-        </Row>
-      {/each}
-    </Group>
-    <!-- only once something was changed -->
-    {#if Object.keys(prefs.shortcuts).length}
-      <div class="settings-actions">
-        <button class="btn" onclick={() => (prefs.shortcuts = {})}
-          >{t('settings.resetShortcuts')}</button
-        >
-      </div>
+    {:else}
+      <Group title={part.title} note={part.note}>
+        {#each part.items as item (item.label)}
+          {#if narrow}{@render narrowItem(item)}{:else}{@render wideItem(item)}{/if}
+        {/each}
+      </Group>
+      {#if !narrow}
+        {#each part.items as item (item.label)}
+          {@const load = item.load?.()}
+          {#if load}{@render fontLoad(load)}{/if}
+        {/each}
+      {/if}
     {/if}
-  {:else if section.id === 'sync'}
-    <SyncSettings
-      phone={narrow}
-      unencrypted={!!vault && !vault.encrypted}
-      onsecurity={() => onopen('security')}
-    />
-  {:else if section.id === 'data'}
-    <DataSettings {settings} {...data} />
-  {:else if section.id === 'feedback'}
-    <FeedbackSettings />
-  {:else if section.id === 'testTools'}
-    <TestTools />
-  {:else if section.id === 'updates'}
-    <UpdateCheck />
-  {:else if section.id === 'about'}
-    <AboutSettings phone={narrow} />
+  {/each}
+{/each}
+
+{#if section.id === 'shortcuts'}
+  <Group>
+    {#each ACTIONS as action (action)}
+      <Row label={t(`shortcuts.${action}`)}>
+        <button
+          class="btn key"
+          aria-label={`${t(`shortcuts.${action}`)}, ${displayBinding(shortcutFor(action))}`}
+          onclick={() => (recording = action)}
+        >
+          {recording === action ? t('settings.pressKeys') : displayBinding(shortcutFor(action))}
+        </button>
+      </Row>
+    {/each}
+  </Group>
+  <!-- only once something was changed -->
+  {#if Object.keys(prefs.shortcuts).length}
+    <div class="settings-actions">
+      <button class="btn" onclick={() => (prefs.shortcuts = {})}
+        >{t('settings.resetShortcuts')}</button
+      >
+    </div>
   {/if}
+{:else if section.id === 'sync'}
+  <SyncSettings
+    phone={narrow}
+    unencrypted={!!vault && !vault.encrypted}
+    onsecurity={() => onopen('security')}
+  />
+{:else if section.id === 'data'}
+  <DataSettings {settings} {...data} />
+{:else if section.id === 'feedback'}
+  <FeedbackSettings />
+{:else if section.id === 'testTools'}
+  <TestTools />
+{:else if section.id === 'updates'}
+  <UpdateCheck />
+{:else if section.id === 'about'}
+  <AboutSettings phone={narrow} />
 {/if}
 
 <style>

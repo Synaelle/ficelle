@@ -79,7 +79,7 @@
   }
   /* hairlines between rows start after the icon, like a phone's own lists,
      also under choices or a download line folded in between */
-  :global(:is(.list-row, .choices, .under) + .list-row)::before {
+  :global(:is(.list-row, .settings-row, .choices, .under) + .list-row)::before {
     content: '';
     position: absolute;
     top: 0;

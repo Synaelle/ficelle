@@ -99,6 +99,8 @@ export interface Prefs {
   /** Pane widths in px, set by dragging the dividers. */
   sidebarWidth: number
   listWidth: number
+  /** The settings section last looked at on a computer, where they open. */
+  settingsPage: string
   /** The tags and the list put away beside an open note. */
   sidesHidden: boolean
   /** A note's lines run the whole pane instead of stopping where they are
@@ -165,6 +167,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoLockMinutes: 15,
   sidebarWidth: 220,
   listWidth: 320,
+  settingsPage: 'appearance',
   sidesHidden: false,
   fullWidth: false,
   feedbackInstall: '',

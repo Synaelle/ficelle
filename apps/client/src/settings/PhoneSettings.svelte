@@ -1,12 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Settings on phones, grouped lists like a phone's own settings: rows flat
-     on the page with hairlines between, a title over each group, icons,
-     the current value on the right, a short note under groups.
-     Every row is one tap from the first screen, details open a page. -->
+<!-- Settings on phones, like a phone's own: a first screen of few rows, each
+     with what is set under its name, and pages of small titled groups, the
+     rows flat with hairlines between and their control on the right. -->
 <script lang="ts">
   import ErrorText from '../lib/ErrorText.svelte'
-  import { brand } from '@app/brand'
-  import Knot from '@app/ui/Knot.svelte'
   import Group from './ui/Group.svelte'
   import ListRow from './ui/ListRow.svelte'
   import Row from './ui/Row.svelte'
@@ -16,17 +13,15 @@
   import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import type { IconName } from '../lib/icons/sets'
-  import { simpleMode } from '../lib/prefs.svelte'
-  import { workspace } from '../lib/workspace.svelte'
   import RecoveryKey from '../screens/RecoveryKey.svelte'
   import SettingsSection from './SettingsSection.svelte'
   import {
+    phoneSections,
     sectionLabel,
     settingsInside,
-    showing,
     type ChoiceItem,
-    type Item,
     type Section,
+    type SettingsStart,
   } from './sections.svelte'
   import type { DataActions, SettingsState } from './settingsState.svelte'
 
@@ -41,19 +36,17 @@
     settings: SettingsState
     close: () => void
     data: DataActions
-    start?: 'sync' | 'updates'
+    start?: SettingsStart
   } = $props()
 
-  /** The Simple mode leaves out how the editor works: it has few tools and
-   * nothing to set about them. */
-  const sections = $derived(every.filter((s) => !simpleMode() || s.id !== 'editor'))
+  const encrypted = $derived(settings.vault?.encrypted === true)
+  const sections = $derived(phoneSections(every, encrypted))
 
   /** The first screen, a section or a choice's own page, by its label. */
   // svelte-ignore state_referenced_locally
   let page: string = $state(start ?? 'home')
   let query = $state('')
 
-  const encrypted = $derived(settings.vault?.encrypted === true)
   const section = $derived(sections.find((s) => s.id === page))
   const choice = $derived(
     sections
@@ -61,91 +54,69 @@
       .find((item): item is ChoiceItem => item.kind === 'choice' && item.label === page),
   )
 
-  /** The first screen's groups: rows opening the sections, and the rows of
-   * those that show their own there. */
-  const blocks = $derived.by(() => {
-    const out: { home: Section['home']; sections: Section[] }[] = []
-    for (const s of sections.filter((s) => s.home)) {
-      const last = out.at(-1)
-      if (last && last.home === s.home) last.sections.push(s)
-      else out.push({ home: s.home, sections: [s] })
-    }
-    return out
-  })
-  const HOME_TITLES: Partial<Record<NonNullable<Section['home']>, string>> = {
-    look: 'settings.phone.groupLook',
-    sync: 'settings.sync',
-  }
+  /** The first screen's rows, in their groups. */
+  const HOME = ['notes', 'device', 'app'] as const
+  /** The pages About opens. */
+  const more = $derived(sections.filter((s) => s.home === 'more'))
 
   interface Found {
     icon: IconName
     label: string
     value?: string
-    keywords?: string
     run: () => void
   }
   const sectionRow = (s: Section): Found => ({
     icon: s.narrowIcon?.() ?? s.icon,
     label: t(sectionLabel(s.id)),
     value: s.value?.(),
-    keywords: t(`settings.${s.id}Keywords`),
     run: () => (page = s.id),
   })
 
-  /** What a search finds: the first screen's rows, the security rows
-   * among them, then the settings inside the pages, whose page shows as the
-   * value. A row reached two ways shows once. */
+  /** What a search finds: the sections, by their name or their words, then
+   * the settings inside them, whose page shows as the value. A row reached
+   * two ways shows once. */
   const matches = $derived.by(() => {
     const q = query.trim().toLowerCase()
-    const found = (label: string, keywords?: string) =>
-      label.toLowerCase().includes(q) || !!keywords?.toLowerCase().includes(q)
-    const seen: string[] = []
-    const once = (label: string) => !seen.includes(label) && !!seen.push(label)
-    const rows = (list: typeof blocks) =>
-      list
-        .flatMap((block) => block.sections.map(sectionRow))
-        .filter((r) => found(r.label, r.keywords) && once(r.label))
-    const at = blocks.findIndex((block) => block.home === 'inline')
-    const before = rows(blocks.slice(0, at))
-    // the desktop's Security section, found by its words
-    const inline = (blocks[at]?.sections ?? []).flatMap((s) =>
-      s.groups
-        .flatMap((g) => g.items.filter(showing))
-        .filter(
-          (item) => found(t(item.label), t(`settings.${s.id}Keywords`)) && once(t(item.label)),
-        ),
-    )
-    const after = rows(blocks.slice(at + 1)).concat(
-      settingsInside(sections.filter((s) => s.home))
-        .map(([icon, label, id]) => ({
+    const words = (s: Section) =>
+      [sectionLabel(s.id), ...(s.words ?? [s.id]).map((id) => `settings.${id}Keywords`)].map(
+        (key) => t(key),
+      )
+    const rows = [
+      ...sections
+        .filter((s) => words(s).some((text) => text.toLowerCase().includes(q)))
+        .map(sectionRow),
+      ...settingsInside(sections)
+        .map(([icon, label, id]): Found => ({
           icon,
           label: t(label),
           value: t(sectionLabel(id)),
           run: () => (page = id),
         }))
-        .filter((r) => found(r.label) && once(r.label)),
-    )
-    return { before, inline, after, none: !before.length && !inline.length && !after.length }
+        .filter((r) => r.label.toLowerCase().includes(q)),
+    ]
+    return rows.filter((r, i) => rows.findIndex((o) => o.label === r.label) === i)
   })
-  const security = $derived(sections.find((s) => s.home === 'inline'))
 
-  function openTrash() {
-    void workspace.open(null)
-    void workspace.setScope({ kind: 'trash' })
-    close()
-  }
-
-  function open(to: string) {
-    if (to === 'security') back()
-    else page = to
-  }
+  /** The page a page was opened from. */
+  const parent = $derived(
+    choice
+      ? (sections.find((s) => s.groups.some((g) => g.items.includes(choice)))?.id ?? 'home')
+      : section?.home === 'more'
+        ? 'about'
+        : 'home',
+  )
   function back() {
-    page = 'home'
+    page = parent
     settings.message = ''
   }
+  // a step for each page in between, as they were opened
   const onPage = $derived(page !== 'home')
+  const deeper = $derived(onPage && parent !== 'home')
   $effect(() => {
     if (onPage) return onBack(back)
+  })
+  $effect(() => {
+    if (deeper) return onBack(back)
   })
 
   // each page keeps its place: going back finds the list where it was left,
@@ -159,7 +130,7 @@
     if (!screen || next === shown) return
     const box = screen
     places[shown] = box.scrollTop
-    const returning = next === 'home'
+    const returning = next in places
     shown = next
     void tick().then(() => (box.scrollTop = returning ? (places[next] ?? 0) : 0))
   })
@@ -167,10 +138,6 @@
 
 {#snippet row(r: Found)}
   <ListRow icon={r.icon} label={r.label} value={r.value} onclick={r.run} />
-{/snippet}
-
-{#snippet sectionRows(s: Section, rows?: Item[])}
-  <SettingsSection section={s} narrow {rows} {settings} onopen={open} {data} />
 {/snippet}
 
 <div
@@ -202,46 +169,31 @@
 
     <div class="groups">
       {#if query.trim()}
-        {#if matches.none}
-          <p class="empty">{t('list.noResults')}</p>
-        {:else}
+        {#if matches.length}
           <Group>
-            {#each matches.before as r (r.label)}{@render row(r)}{/each}
-            {#if security && matches.inline.length}{@render sectionRows(
-                security,
-                matches.inline,
-              )}{/if}
-            {#each matches.after as r (r.label)}{@render row(r)}{/each}
+            {#each matches as r (r.label)}{@render row(r)}{/each}
           </Group>
+        {:else}
+          <p class="empty">{t('list.noResults')}</p>
         {/if}
       {:else}
-        <div class="hero">
-          <span class="mark"><Knot size={32} /></span>
-          <span>
-            <b>{brand.displayName}</b>
-            <span>{encrypted ? t('settings.phone.encrypted') : t('settings.phone.plain')}</span>
-          </span>
-        </div>
-        {#each blocks as block, b (b)}
-          {#if block.home === 'inline'}
-            {#each block.sections as s (s.id)}{@render sectionRows(s)}{/each}
-          {:else}
-            {@const title = HOME_TITLES[block.home ?? 'more']}
-            <Group title={title ? t(title) : undefined}>
-              {#each block.sections as s (s.id)}{@render row(sectionRow(s))}{/each}
-              <!-- Advanced has the trash among its tags -->
-              {#if block.home === 'data' && simpleMode()}
-                <ListRow icon="trash" label={t('sidebar.trash')} onclick={openTrash} />
-              {/if}
-            </Group>
-          {/if}
+        {#each HOME as home (home)}
+          <Group>
+            {#each sections.filter((s) => s.home === home) as s (s.id)}{@render row(
+                sectionRow(s),
+              )}{/each}
+          </Group>
         {/each}
       {/if}
     </div>
   {:else}
     <header class="bar">
       <button class="back" onclick={back}
-        ><Icon name="back" size={20} /><span>{t('settings.title')}</span></button
+        ><Icon name="back" size={20} /><span
+          >{parent === 'home'
+            ? t('settings.title')
+            : t(sectionLabel(parent as Section['id']))}</span
+        ></button
       >
       <b>{t(section ? sectionLabel(section.id) : page)}</b>
       <span></span>
@@ -249,7 +201,12 @@
 
     <div class="groups page">
       {#if section}
-        {@render sectionRows(section)}
+        <SettingsSection {section} narrow {settings} onopen={(to) => (page = to)} {data} />
+        {#if section.id === 'about' && more.length}
+          <Group>
+            {#each more as s (s.id)}{@render row(sectionRow(s))}{/each}
+          </Group>
+        {/if}
       {:else if choice}
         <Group>
           {#each choice.options() as option (option.label)}
@@ -295,30 +252,6 @@
     margin: 0;
     font-size: var(--title-screen);
   }
-  /* the app's name and state on the page itself, beside its mark */
-  .hero {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-1) 0;
-  }
-  .hero .mark {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-  }
-  .hero > span {
-    display: grid;
-  }
-  .hero b {
-    font-size: var(--title-dialog);
-  }
-  .hero span span {
-    color: var(--color-text-muted);
-    font-size: 14px;
-  }
   /* every page the same: groups one under the other, the same gap between */
   .groups {
     display: grid;
@@ -335,6 +268,34 @@
   }
   .page {
     padding-top: var(--space-1);
+  }
+  /* inside a page the names alone lead the rows: an icon on each said
+     nothing more, and what is set stands on the right, under the name only
+     when both do not fit */
+  .screen .groups.page :global(.tile) {
+    display: none;
+  }
+  .screen
+    .groups.page
+    :global(
+      :is(.list-row, .settings-row, .choices, .under) + :is(.list-row, .settings-row)
+    )::before {
+    content: '';
+    position: absolute;
+    inset: 0 var(--space-4) auto;
+    border-top: 1px solid var(--color-border);
+  }
+  .groups.page :global(.list-row .text) {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-3);
+  }
+  .groups.page :global(.settings-row .main) {
+    justify-content: space-between;
+  }
+  .groups.page :global(.settings-row .text) {
+    flex: 0 1 auto;
   }
   .empty {
     margin: 0 var(--space-4);

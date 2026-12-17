@@ -6,6 +6,7 @@
 
 import { HANDHELD, LINUX, MOBILE, PHONE, WEB } from '../lib/platform'
 import { channelChoice, updatesHere } from '../lib/appUpdate.svelte'
+import { backups } from '../lib/backups.svelte'
 import { biometricMethod } from '../lib/biometric'
 import {
   applyFont,
@@ -24,7 +25,6 @@ import {
   CODE_FONTS,
   experimenting,
   LINE_SPACINGS,
-  PHONE_MODES,
   prefs,
   showTool,
   TEXT_FONTS,
@@ -46,7 +46,6 @@ import {
 
 export type SectionId =
   | 'appearance'
-  | 'accessibility'
   | 'editor'
   | 'language'
   | 'shortcuts'
@@ -58,6 +57,12 @@ export type SectionId =
   | 'experimental'
   | 'updates'
   | 'about'
+  // the phone's own, see phoneSections
+  | 'writing'
+  | 'noteList'
+
+/** The sections something outside the settings opens them on. */
+export type SettingsStart = 'sync' | 'updates' | 'data'
 
 interface Base {
   icon: IconName
@@ -144,8 +149,6 @@ export interface ItemGroup {
   /** The phone's title, when the desktop has none. */
   narrowTitle?: string
   note?: () => string | undefined
-  /** On the phone each row is a group of its own. */
-  split?: boolean
   items: Item[]
 }
 
@@ -155,11 +158,13 @@ export interface Section {
   /** The phone's icon, when it says more than the section. */
   narrowIcon?: () => IconName
   here: boolean
-  /** Where its row sits on the phone's first screen, `inline` for its own
-   * rows there instead of a page; none for a desktop section only. */
-  home?: 'look' | 'inline' | 'sync' | 'data' | 'more'
+  /** Which group of rows it is in on the phone's first screen, or `more`
+   * for a page opened from About. */
+  home?: 'notes' | 'device' | 'app' | 'more'
   /** What its row on the phone's first screen says. */
   value?: () => string
+  /** The sections whose search words find it, when not its own. */
+  words?: SectionId[]
   groups: ItemGroup[]
 }
 
@@ -232,7 +237,6 @@ const page = (
   id,
   icon,
   here,
-  home: 'more',
   groups: [],
   ...more,
 })
@@ -254,29 +258,16 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
     {
       id: 'appearance',
       icon: 'palette',
-      home: 'look',
       here: true,
-      value: () =>
-        prefs.mode === 'dark' && prefs.pureBlack
-          ? t('settings.pureBlack')
-          : t(`settings.theme_${prefs.mode}`),
       groups: [
         {
-          split: true,
+          title: 'settings.group.colours',
           items: [
-            choice(
-              'layoutFull',
-              'settings.phone.mode',
-              'segmented',
-              'list',
-              stored('phoneMode', PHONE_MODES, (mode) => t(`settings.phone.mode_${mode}`)),
-              { here: PHONE },
-            ),
             choice(
               'eye',
               'settings.theme',
               'segmented',
-              'list',
+              'segmented',
               stored('mode', MODES, (mode) => t(`settings.theme_${mode}`)),
             ),
             // only dark has a black to make deeper
@@ -285,26 +276,16 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
             }),
           ],
         },
-      ],
-    },
-    {
-      id: 'accessibility',
-      icon: 'textSize',
-      home: 'look',
-      here: true,
-      value: () => t(`settings.uiSize_${prefs.uiSize}`),
-      groups: [
         {
-          split: true,
+          title: 'settings.group.text',
           items: [
             choice(
               'textSize',
               'settings.uiSize',
               'segmented',
-              'list',
+              'segmented',
               stored('uiSize', UI_SIZES, (size) => t(`settings.uiSize_${size}`)),
             ),
-            flag('haptics', 'vibrate', 'settings.haptics', { here: MOBILE }),
             flag('dyslexicFont', 'font', 'settings.dyslexicFont', {
               load: () =>
                 prefs.dyslexicFont
@@ -317,12 +298,12 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
             }),
           ],
         },
+        { items: [flag('haptics', 'vibrate', 'settings.haptics', { here: MOBILE })] },
       ],
     },
     {
       id: 'editor',
       icon: 'textStyle',
-      home: 'look',
       here: true,
       groups: [
         {
@@ -416,13 +397,9 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
     {
       id: 'language',
       icon: 'language',
-      home: 'look',
       here: true,
-      value: () =>
-        LOCALES.find((l) => l.code === prefs.language)?.name ?? t('settings.languageSystem'),
       groups: [
         {
-          split: true,
           items: [
             choice(
               'language',
@@ -457,11 +434,10 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
       ],
     },
     // keys to press: the desktop's alone
-    page('shortcuts', 'keyboard', true, { home: undefined }),
+    page('shortcuts', 'keyboard'),
     {
       id: 'security',
       icon: 'lock',
-      home: 'inline',
       here: true,
       groups: [
         {
@@ -556,7 +532,6 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
     },
     // the web version cannot reach other devices or a server
     page('sync', 'synced', !WEB, {
-      home: 'sync',
       narrowIcon: () => (sync.status.state === 'off' && !localSync.summary ? 'offline' : 'synced'),
       // a device syncs with a server or with its paired devices
       value: () =>
@@ -564,7 +539,7 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
           ? t(`local.status.${localSync.summary.key}`, { name: localSync.summary.name })
           : t(`sync.state.${sync.status.state}`),
     }),
-    page('data', 'backup', true, { home: 'data' }),
+    page('data', 'backup'),
     // the web version has no place to send feedback yet
     page('feedback', 'feedback', !WEB),
     // dev and preview builds only
@@ -580,27 +555,104 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
     }),
     // release builds only, the web version is always the one served
     page('updates', 'export', updatesHere),
-    page('about', 'info', true, { value: () => __APP_VERSION__ }),
+    page('about', 'info'),
   ]
   return all.filter((section) => section.here)
+}
+
+/** The phone's own sections: the same settings in fewer pages, each page in
+ * small groups. What is seldom opened has its page behind About. */
+export function phoneSections(all: Section[], encrypted: boolean): Section[] {
+  const every = all.flatMap((s) => s.groups.flatMap((g) => g.items))
+  const group = (title: string | undefined, ...labels: string[]): ItemGroup => ({
+    title,
+    items: labels.flatMap((label) => every.filter((item) => item.label === `settings.${label}`)),
+  })
+  const same = (id: SectionId, home: Section['home'], value?: () => string) =>
+    all.filter((s) => s.id === id).map((s) => ({ ...s, home, value: value ?? s.value }))
+  const theme = () =>
+    prefs.mode === 'dark' && prefs.pureBlack
+      ? t('settings.pureBlack')
+      : t(`settings.theme_${prefs.mode}`)
+  const language = () =>
+    LOCALES.find((l) => l.code === prefs.language)?.name ?? t('settings.languageSystem')
+  return [
+    {
+      id: 'appearance',
+      icon: 'palette',
+      here: true,
+      home: 'notes',
+      words: ['appearance', 'language'],
+      value: () => [theme(), t(`settings.uiSize_${prefs.uiSize}`), language()].join(', '),
+      groups: [
+        group('settings.group.colours', 'theme', 'pureBlack'),
+        group('settings.group.text', 'uiSize', 'font', 'dyslexicFont'),
+        group('settings.phone.languageTime', 'language', 'clock'),
+      ],
+    },
+    {
+      id: 'writing',
+      icon: 'textStyle',
+      here: true,
+      home: 'notes',
+      words: ['editor'],
+      value: () => t('settings.phone.writingLine'),
+      groups: [
+        group('settings.phone.lines', 'lineSpacing', 'evenSpacing', 'fullWidth'),
+        group('settings.phone.typing', 'autoLists', 'emojiShortcodes', 'spellcheck', 'arrow'),
+        group('settings.phone.tools', 'toolbarButtons', 'codeFont', 'nameFromAttachment'),
+      ],
+    },
+    {
+      id: 'noteList',
+      icon: 'list',
+      here: true,
+      home: 'notes',
+      words: ['editor'],
+      value: () => t('settings.phone.listLine'),
+      groups: [
+        {
+          ...group(
+            undefined,
+            'openNoteFirst',
+            'scopedSearch',
+            'openLastNote',
+            'haptics',
+            'quickNote',
+          ),
+          note: () => (quickNote.taken ? t('settings.quickNoteTaken') : undefined),
+        },
+      ],
+    },
+    ...same('security', 'device', () =>
+      encrypted ? t('settings.phone.encrypted') : t('settings.phone.plain'),
+    ),
+    ...same('sync', 'device'),
+    ...same('data', 'device', () => {
+      const schedule = backups.view?.config?.schedule ?? 'off'
+      return schedule === 'off' ? t('settings.phone.dataLine') : t(`backups.schedule_${schedule}`)
+    }),
+    ...same('about', 'app', () =>
+      updatesHere ? t('settings.phone.aboutLine', { version: __APP_VERSION__ }) : __APP_VERSION__,
+    ),
+    ...(['updates', 'feedback', 'testTools', 'experimental'] as const).flatMap((id) =>
+      same(id, 'more'),
+    ),
+  ]
 }
 
 /** Whether an item shows now. */
 export const showing = (item: Item) => item.here !== false && (item.shown?.() ?? true)
 
 /** The settings inside the sections a search finds by their own name, with
- * their section. The security rows are found on the phone's first screen. */
+ * their section. */
 export function settingsInside(sections: Section[]) {
   return [
-    ...sections
-      .filter((s) => s.id !== 'security')
-      .flatMap((s) =>
-        s.groups.flatMap((g) =>
-          g.items
-            .filter((item) => item.here !== false)
-            .map((item) => [item.icon, item.label, s.id] as const),
-        ),
+    ...sections.flatMap((s) =>
+      s.groups.flatMap((g) =>
+        g.items.filter(showing).map((item) => [item.icon, item.label, s.id] as const),
       ),
+    ),
     ...FOUND_INSIDE.filter(([, , id]) => sections.some((s) => s.id === id)),
   ]
 }

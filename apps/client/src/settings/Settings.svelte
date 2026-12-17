@@ -12,16 +12,20 @@
   import ResetDialog from './ResetDialog.svelte'
   import PhoneSettings from './PhoneSettings.svelte'
   import SettingsSection from './SettingsSection.svelte'
-  import { sectionLabel, settingsInside, settingsSections, type SectionId } from './sections.svelte'
+  import { prefs } from '../lib/prefs.svelte'
+  import {
+    sectionLabel,
+    settingsInside,
+    settingsSections,
+    type SectionId,
+    type SettingsStart,
+  } from './sections.svelte'
   import { SettingsState } from './settingsState.svelte'
   import type ImportScreen from './ImportDialog.svelte'
   import { loadPart } from '../lib/pageParts'
 
-  let {
-    close,
-    onlock,
-    start,
-  }: { close: () => void; onlock: () => void; start?: 'sync' | 'updates' } = $props()
+  let { close, onlock, start }: { close: () => void; onlock: () => void; start?: SettingsStart } =
+    $props()
 
   const settings = new SettingsState()
   onMount(() => void settings.refresh())
@@ -31,8 +35,11 @@
   const PHONE = 640
   let width = $state(window.innerWidth)
   const phone = $derived(width <= PHONE)
+  // they open where they were left: what is changed once is often changed again
   // svelte-ignore state_referenced_locally
-  let section: SectionId = $state(start ?? 'appearance')
+  let section: SectionId = $state(
+    start ?? sections.find((s) => s.id === prefs.settingsPage)?.id ?? 'appearance',
+  )
   const current = $derived(sections.find((s) => s.id === section))
   /** The import dialog open, for this app's own export or another app's. */
   let importing = $state<'ficelle' | 'other' | null>(null)
@@ -66,6 +73,7 @@
   })
   function open(next: string) {
     section = next as SectionId
+    prefs.settingsPage = next
     settings.message = ''
   }
   // a search shows its first match, not the page that was open before it
