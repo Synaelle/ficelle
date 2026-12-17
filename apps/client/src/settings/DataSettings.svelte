@@ -510,7 +510,7 @@
   }
   .chevron {
     display: inline-block;
-    color: var(--color-text-faint);
+    color: var(--color-text-muted);
     transition: transform var(--dur-fast) var(--ease-out);
   }
   .chevron.open {

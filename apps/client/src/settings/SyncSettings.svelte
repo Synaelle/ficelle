@@ -1105,7 +1105,7 @@
     color: var(--color-warning);
   }
   .unprotected :global(svg:last-child) {
-    color: var(--color-text-faint);
+    color: var(--color-text-muted);
   }
   @media (hover: hover) {
     .unprotected:hover {
@@ -1229,7 +1229,7 @@
   }
   .chevron {
     display: grid;
-    color: var(--color-text-faint);
+    color: var(--color-text-muted);
     transition: transform var(--dur-fast) var(--ease-out);
   }
   .chevron.open {

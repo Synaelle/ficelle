@@ -140,7 +140,8 @@ body {
   background: var(--color-surface-2);
 }
 :root:is([data-platform='linux'], [data-platform='windows']) ::-webkit-scrollbar-thumb {
-  background: var(--color-text-faint);
+  /* 3:1 against the page, a fainter one is hard to find */
+  background: var(--color-border-strong);
   background-clip: content-box;
   border: 3px solid transparent;
   border-radius: var(--radius-control);

@@ -91,7 +91,7 @@
     flex: none;
   }
   .row > :global(.icon:last-child) {
-    color: var(--color-text-faint);
+    color: var(--color-text-muted);
   }
   .tile {
     width: 30px;
@@ -108,7 +108,7 @@
   .chev {
     display: grid;
     flex: none;
-    color: var(--color-text-faint);
+    color: var(--color-text-muted);
     transition: transform var(--dur-fast) var(--ease-out);
   }
   .chev.open {

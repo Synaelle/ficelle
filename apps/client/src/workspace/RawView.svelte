@@ -187,7 +187,7 @@
     left: calc(-1 * var(--gutter));
     width: calc(var(--gutter) - 1em);
     text-align: right;
-    color: var(--color-text-faint);
+    color: var(--color-text-muted);
     user-select: none;
   }
   .mark {
