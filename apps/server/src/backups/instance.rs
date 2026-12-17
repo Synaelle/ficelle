@@ -4,9 +4,7 @@
 //!
 //! - `server.db`: the database, copied with `VACUUM INTO` (consistent,
 //!   compact), so the snapshot never catches it halfway through a write.
-//! - Never the feedback reports: they go after the keeping time, a backup
-//!   would keep them. Older snapshots' `feedback.db` is left out when
-//!   restoring.
+//! - Older snapshots may hold a `feedback.db`, left out when restoring.
 //! - `master.key`: the key that wraps the standard accounts' space keys
 //!   and seals their files at rest. Without it, a restored instance could
 //!   open none of them.

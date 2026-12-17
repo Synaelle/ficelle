@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A picture of the app as it shows now, for an error report (sent only when
-// ticked) and the dev reports: the webview's own picture on phones
+// A picture of the app as it shows now, for the dev reports: the webview's own picture on phones
 // (Screenshot.kt), drawn from the page on computers.
 
 declare global {

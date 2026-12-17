@@ -14,9 +14,6 @@ use rusqlite::Connection;
 /// File name inside `storage.data_dir`.
 pub const DB_FILE: &str = "server.db";
 
-/// The feedback reports' own file, kept apart from accounts and notes.
-pub const FEEDBACK_FILE: &str = "feedback.db";
-
 /// Applied in order, the position is the schema version.
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_init.sql"),
@@ -49,15 +46,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/028_leftovers.sql"),
     include_str!("../migrations/029_no_web_version.sql"),
     include_str!("../migrations/030_no_email.sql"),
-];
-
-/// The feedback database's migrations.
-const FEEDBACK_MIGRATIONS: &[&str] = &[
-    include_str!("../migrations/feedback/001_init.sql"),
-    include_str!("../migrations/feedback/002_about.sql"),
-    include_str!("../migrations/feedback/003_server.sql"),
-    include_str!("../migrations/feedback/004_answers.sql"),
-    include_str!("../migrations/feedback/005_no_keeping.sql"),
+    include_str!("../migrations/031_no_feedback.sql"),
 ];
 
 /// Shared handle to the database.
@@ -118,25 +107,6 @@ impl Db {
         Self::open_file(dir, DB_FILE, &MIGRATIONS[..before])
     }
 
-    /// Opens (or creates) the feedback database in `dir`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Db::open`].
-    pub fn open_feedback(dir: &Path) -> Result<Self, DbError> {
-        Self::open_file(dir, FEEDBACK_FILE, FEEDBACK_MIGRATIONS)?.zeroing_deletes()
-    }
-
-    /// Deleted rows are overwritten, not left readable in free pages: a
-    /// deleted report must be gone from the file.
-    fn zeroing_deletes(self) -> Result<Self, DbError> {
-        self.conn
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pragma_update(None, "secure_delete", "ON")?;
-        Ok(self)
-    }
-
     fn open_file(dir: &Path, file: &str, migrations: &[&str]) -> Result<Self, DbError> {
         std::fs::create_dir_all(dir).map_err(|e| DbError::Folder(dir.display().to_string(), e))?;
         let conn = Connection::open(dir.join(file))?;
@@ -151,16 +121,6 @@ impl Db {
     /// Fails only if a migration is broken.
     pub fn in_memory() -> Result<Self, DbError> {
         Self::setup(Connection::open_in_memory()?, MIGRATIONS)
-    }
-
-    /// A private feedback database in memory, for tests.
-    ///
-    /// # Errors
-    ///
-    /// Fails only if a migration is broken.
-    #[cfg(test)]
-    pub fn feedback_in_memory() -> Result<Self, DbError> {
-        Self::setup(Connection::open_in_memory()?, FEEDBACK_MIGRATIONS)?.zeroing_deletes()
     }
 
     fn setup(mut conn: Connection, migrations: &[&str]) -> Result<Self, DbError> {
@@ -197,14 +157,23 @@ impl Db {
     }
 }
 
-/// A migrated feedback connection in memory, for tests of the store.
-#[cfg(test)]
-pub fn feedback_connection() -> Connection {
-    let mut conn = Connection::open_in_memory().expect("sqlite opens in memory");
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .expect("pragmas apply");
-    migrate(&mut conn, FEEDBACK_MIGRATIONS).expect("the migrations apply");
-    conn
+/// Deletes the feedback reports an older server kept in a file of their own:
+/// nothing would delete them after their 30 days any more. Whether there was
+/// one.
+///
+/// # Errors
+///
+/// A file that cannot be deleted.
+pub fn remove_feedback(dir: &Path) -> std::io::Result<bool> {
+    let mut found = false;
+    for file in ["feedback.db", "feedback.db-wal", "feedback.db-shm"] {
+        match std::fs::remove_file(dir.join(file)) {
+            Ok(()) => found = true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(found)
 }
 
 fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<(), DbError> {
@@ -234,6 +203,44 @@ fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<(), DbError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_older_server_leaves_no_feedback_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = Db::open_before(dir.path(), "key = 'feedback'").unwrap();
+        old.call(|c| {
+            c.execute_batch(
+                "INSERT INTO settings (key, value) VALUES ('feedback', '{}'),
+                 ('feedback_caps', '{}'), ('feedback_token', 'x'), ('coediting', 'on');",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        drop(old);
+        for file in ["feedback.db", "feedback.db-wal"] {
+            std::fs::write(dir.path().join(file), "a report").unwrap();
+        }
+
+        let db = Db::open(dir.path()).unwrap();
+        let left: Vec<String> = db
+            .call(|c| {
+                let mut rows = c.prepare(
+                    "SELECT key FROM settings WHERE key LIKE 'feedback%' OR key = 'coediting'",
+                )?;
+                let keys = rows
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                Ok(keys)
+            })
+            .await
+            .unwrap();
+        assert_eq!(left, ["coediting"], "the other settings stay");
+        assert!(remove_feedback(dir.path()).unwrap());
+        assert!(!remove_feedback(dir.path()).unwrap(), "once");
+        assert!(dir.path().join(DB_FILE).exists());
+        assert!(!dir.path().join("feedback.db").exists());
+    }
 
     #[tokio::test]
     async fn a_new_database_gets_every_migration_and_an_instance_id() {

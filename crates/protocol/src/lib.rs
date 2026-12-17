@@ -17,10 +17,6 @@ pub const PROTOCOL_VERSION: u32 = 2;
 /// Oldest protocol version this build still understands.
 pub const MIN_PROTOCOL_VERSION: u32 = 2;
 
-/// Oldest protocol feedback reports still come from: their format did not
-/// change, an app too old to sync can still send one.
-pub const MIN_FEEDBACK_PROTOCOL: u32 = 1;
-
 /// Direct sync between a person's devices on the same network.
 pub mod local {
     /// Version of what two devices say to each other. Bump on any breaking
@@ -159,10 +155,6 @@ pub mod error_code {
     /// The space changed since the device last looked: it syncs, then
     /// tries again.
     pub const SPACE_MOVED_ON: &str = "spaceMovedOn";
-    /// This instance does not take feedback reports.
-    pub const FEEDBACK_OFF: &str = "feedbackOff";
-    /// The report's challenge is unknown, used, expired or not answered.
-    pub const CHALLENGE_INVALID: &str = "challengeInvalid";
     /// An app linking with a code: not approved yet, ask again later.
     pub const LINK_PENDING: &str = "linkPending";
 }
@@ -170,7 +162,6 @@ pub mod error_code {
 pub mod account;
 pub mod admin;
 pub mod e2ee;
-pub mod feedback;
 pub mod files;
 pub mod profile;
 pub mod releases;

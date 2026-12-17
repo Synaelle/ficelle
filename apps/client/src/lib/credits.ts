@@ -289,7 +289,7 @@ export const CREDIT_GROUPS: CreditGroup[] = [
       {
         name: 'reqwest',
         url: 'https://github.com/seanmonstar/reqwest',
-        use: 'update checks and feedback',
+        use: 'update checks',
         license: DUAL_MIT,
       },
       {

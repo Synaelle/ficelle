@@ -6,8 +6,7 @@
 use std::sync::Arc;
 
 use app_protocol::{
-    Compatibility, MIN_FEEDBACK_PROTOCOL, MIN_PROTOCOL_VERSION, PROTOCOL_HEADER, PROTOCOL_VERSION,
-    ServerInfo, error_code,
+    Compatibility, MIN_PROTOCOL_VERSION, PROTOCOL_HEADER, PROTOCOL_VERSION, ServerInfo, error_code,
 };
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
@@ -51,14 +50,8 @@ pub struct AppState {
     /// while the sweep deletes objects: no part lands while a file is
     /// checked, and a file being taken in again is never deleted under it.
     pub files_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Feedback bodies being read, before their proof of work is checked.
-    pub feedback_reading: Arc<tokio::sync::Semaphore>,
     /// Password hashes running at once.
     pub hashing: Arc<tokio::sync::Semaphore>,
-    /// Feedback reports, a database of their own.
-    pub feedback: Db,
-    /// Feedback challenges a minute from one address.
-    pub feedback_limit: RateLimit,
     /// The setup link and session, until setup is locked.
     pub setup: Arc<crate::setup::Setup>,
     /// The release list as last fetched.
@@ -66,14 +59,13 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// State for a loaded config, an open database, the master key, the
-    /// feedback database and where files are stored: everything that holds
-    /// data is given, never made up here.
+    /// State for a loaded config, an open database, the master key and where
+    /// files are stored: everything that holds data is given, never made up
+    /// here.
     pub fn new(
         config: Config,
         db: Db,
         master: crate::keys::MasterKey,
-        feedback: Db,
         files: Arc<dyn crate::files::Storage>,
     ) -> Self {
         Self {
@@ -84,15 +76,10 @@ impl AppState {
             live: Arc::default(),
             files,
             files_lock: Arc::default(),
-            feedback_reading: Arc::new(tokio::sync::Semaphore::new(
-                crate::feedback::READING_AT_ONCE,
-            )),
             hashing: Arc::new(tokio::sync::Semaphore::new(
                 std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8)),
             )),
             master: Arc::new(master),
-            feedback,
-            feedback_limit: RateLimit::new(FEEDBACK_CHALLENGES_PER_MINUTE),
             setup: Arc::default(),
             updates: Arc::new(crate::updates::Updates::new(config.updates.clone())),
             config: Arc::new(config),
@@ -101,26 +88,17 @@ impl AppState {
         }
     }
 
-    /// State for tests: files in memory, a new master key, feedback in
-    /// memory.
+    /// State for tests: files in memory, a new master key.
     #[cfg(test)]
     pub fn for_tests(config: Config, db: Db) -> Self {
         Self::new(
             config,
             db,
             crate::keys::MasterKey::generate(),
-            Db::feedback_in_memory().expect("the feedback migrations apply"),
             Arc::new(crate::files::Memory::default()),
         )
     }
 }
-
-/// Challenges a minute from one address: plenty for people, the work and
-/// the report limits do the rest.
-const FEEDBACK_CHALLENGES_PER_MINUTE: u32 = 10;
-
-/// Feedback routes answer any origin: another server's web app sends here.
-const FEEDBACK_PATH: &str = "/api/v1/feedback";
 
 /// The only api call that works without the protocol header.
 const INFO_PATH: &str = "/api/v1/info";
@@ -143,7 +121,6 @@ pub fn router(state: AppState) -> Router {
         .fallback(|| async { Error::not_found() })
         .layer(middleware::from_fn_with_state(state.clone(), setup_pending))
         .layer(middleware::from_fn(check_protocol))
-        .layer(middleware::from_fn(feedback_cors))
         .layer(middleware::from_fn(move |req, next| {
             security_headers(hsts, req, next)
         }))
@@ -207,15 +184,10 @@ async fn check_protocol(req: Request, next: Next) -> Response {
         )
         .into_response();
     };
-    let feedback = path.starts_with("/api/v1/feedback");
     let range = ServerInfo {
         name: String::new(),
         version: String::new(),
-        min_protocol: if feedback {
-            MIN_FEEDBACK_PROTOCOL
-        } else {
-            MIN_PROTOCOL_VERSION
-        },
+        min_protocol: MIN_PROTOCOL_VERSION,
         max_protocol: PROTOCOL_VERSION,
         sign_in_page: true,
     };
@@ -263,51 +235,6 @@ async fn setup_pending(State(state): State<AppState>, req: Request, next: Next) 
         .into_response(),
         Err(err) => Error::from(err).into_response(),
     }
-}
-
-/// Lets any origin's web app call the feedback routes, without credentials
-/// (none are read there). The preflight is answered before the protocol
-/// check, browsers send it without custom headers.
-async fn feedback_cors(req: Request, next: Next) -> Response {
-    let path = req.uri().path();
-    let ours = path == FEEDBACK_PATH || path.starts_with("/api/v1/feedback/");
-    if !ours {
-        return next.run(req).await;
-    }
-    let mut response = if req.method() == axum::http::Method::OPTIONS {
-        let mut preflight = StatusCode::NO_CONTENT.into_response();
-        let headers = preflight.headers_mut();
-        headers.insert(
-            header::ACCESS_CONTROL_ALLOW_METHODS,
-            HeaderValue::from_static("GET, POST"),
-        );
-        headers.insert(
-            header::ACCESS_CONTROL_ALLOW_HEADERS,
-            HeaderValue::from_static("content-type, x-protocol-version"),
-        );
-        headers.insert(
-            header::ACCESS_CONTROL_MAX_AGE,
-            HeaderValue::from_static("86400"),
-        );
-        preflight
-    } else {
-        next.run(req).await
-    };
-    let headers = response.headers_mut();
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("retry-after"),
-    );
-    // read from other origins, the default same-origin would block it
-    headers.insert(
-        HeaderName::from_static("cross-origin-resource-policy"),
-        HeaderValue::from_static("cross-origin"),
-    );
-    response
 }
 
 /// Headers for an api: nothing embeds it, nothing sniffs it, nothing caches
@@ -411,22 +338,11 @@ mod tests {
             "passes the check"
         );
 
-        // an app from before the nested tags syncs nothing, but its
-        // feedback still comes in
+        // an app from before the nested tags syncs nothing
         let (status, _, json) = send(app(Config::default()), get_with(path, Some("1"))).await;
         assert_eq!(
             (status, json["error"].as_str()),
             (StatusCode::UPGRADE_REQUIRED, Some("updateApp"))
-        );
-        let (status, _, json) = send(
-            app(Config::default()),
-            get_with("/api/v1/feedback/anything", Some("1")),
-        )
-        .await;
-        assert_eq!(
-            (status, json["error"].as_str()),
-            (StatusCode::NOT_FOUND, Some("notFound")),
-            "feedback passes the check"
         );
     }
 

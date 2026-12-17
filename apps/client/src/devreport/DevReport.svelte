@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- The report button and dialog of dev and preview builds, which save to this
-     machine. Releases have the feedback form (lib/BetaFeedback.svelte). -->
+     machine. Releases have only the report of an error (lib/ErrorReport.svelte). -->
 <script lang="ts">
   import { tick } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
@@ -8,7 +8,7 @@
   import Icon from '../lib/icons/Icon.svelte'
   import { modal } from '../lib/modal'
   import { t } from '../lib/i18n.svelte'
-  import { recentLogs } from '../lib/feedback'
+  import { recentLogs } from '../lib/recentLogs'
   import { prefs } from '../lib/prefs.svelte'
   import { workspace } from '../lib/workspace.svelte'
   import { phoneFolder, phoneReports, pickPhoneFolder, saveReport, screenshot } from './report'

@@ -14,7 +14,6 @@ mod clock;
 mod config;
 mod db;
 mod error;
-mod feedback;
 mod files;
 mod keys;
 mod live;
@@ -305,7 +304,7 @@ async fn main() {
         Ok(false) => {}
         Err(why) => fail(&format!("restored backup: {why}"), 1),
     }
-    let (db, feedback, master) = open_stores(&config, args.config.as_deref());
+    let (db, master) = open_stores(&config, args.config.as_deref());
     if args.check {
         println!("configuration, master key and database ok");
         return;
@@ -328,7 +327,6 @@ async fn main() {
         config,
         db,
         master,
-        feedback,
         std::sync::Arc::new(files::LocalDisk::new(files_dir)),
     );
     match state.db.call(|c| setup::is_locked(c)).await {
@@ -441,16 +439,6 @@ fn spawn_cleanup(state: AppState) {
                 Ok(n) => tracing::debug!("removed {n} expired tokens and old log entries"),
                 Err(err) => tracing::warn!("cleanup: {err}"),
             }
-            let keep_days = state.config.feedback.keep_days;
-            match state
-                .feedback
-                .call(move |c| feedback::cleanup(c, now, keep_days))
-                .await
-            {
-                Ok(0) => {}
-                Ok(n) => tracing::debug!("removed {n} old feedback rows"),
-                Err(err) => tracing::warn!("feedback cleanup: {err}"),
-            }
             match api::files::sweep(&state).await {
                 Ok(0) => {}
                 Ok(n) => tracing::debug!("deleted {n} files no longer used"),
@@ -498,15 +486,18 @@ fn load_config(file: Option<&Path>) -> Config {
 
 /// The data folder made private, the databases and the master key. Data
 /// copied from elsewhere may belong to another user, the failure says so.
-fn open_stores(config: &Config, config_file: Option<&Path>) -> (Db, Db, keys::MasterKey) {
+fn open_stores(config: &Config, config_file: Option<&Path>) -> (Db, keys::MasterKey) {
     let data = config.storage.data_dir.as_path();
     let hinted = |message: &str| secrets::with_owner_hint(message, data);
     if let Err(why) = secrets::prepare(data, config_file) {
         fail(&hinted(&why), 1);
     }
     let db = Db::open(data).unwrap_or_else(|err| fail(&hinted(&err.to_string()), 1));
-    let feedback =
-        Db::open_feedback(data).unwrap_or_else(|err| fail(&hinted(&format!("feedback: {err}")), 1));
+    match db::remove_feedback(data) {
+        Ok(true) => tracing::info!("deleted the feedback reports, this version takes none"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!("the old feedback reports could not be deleted: {err}"),
+    }
     let master = keys::MasterKey::load(config)
         .unwrap_or_else(|err| fail(&hinted(&format!("master key: {err}")), 2));
     // the files a first start just made, private inside the private folder
@@ -514,7 +505,7 @@ fn open_stores(config: &Config, config_file: Option<&Path>) -> (Db, Db, keys::Ma
     if let Err(err) = secrets::tighten(data, None) {
         fail(&format!("data folder permissions: {err}"), 1);
     }
-    (db, feedback, master)
+    (db, master)
 }
 
 fn fail(message: &str, code: i32) -> ! {

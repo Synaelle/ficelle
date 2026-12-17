@@ -19,12 +19,11 @@ const brand = JSON.parse(readFileSync(join(root, 'packages/brand/brand.json'), '
 const check = process.argv.includes('--check')
 const lockPath = join(root, 'brand.lock.json')
 
-// the feedback and release list addresses can move between hosts,
-// their keys can be replaced, and the dev identity never ships: changing them
+// the release list addresses can move between hosts, their keys can be
+// replaced, and the dev identity never ships: changing them
 // breaks no installed app
 const unfrozen = new Set([
   'contactEmail',
-  'feedbackUrl',
   'fontsUrl',
   'fontsSourceUrl',
   'makerName',
@@ -110,8 +109,6 @@ pub const CONFIG_FILE: &str = ${JSON.stringify(brand.configFile)};
 /// Extension of backup archives, the same for every build so any of them
 /// restores the others' backups.
 pub const BACKUP_EXTENSION: &str = ${JSON.stringify(brand.backupExtension)};
-/// Default instance that receives feedback reports.
-pub const FEEDBACK_URL: &str = ${JSON.stringify(brand.feedbackUrl)};
 /// Where the apps download fonts first: the project's own host, which
 /// mirrors them (tools/fonts-mirror.mjs). jsDelivr only when it fails.
 pub const FONTS_URL: &str = ${JSON.stringify(brand.fontsUrl)};
@@ -226,7 +223,6 @@ function compose(o) {
   const env = brand.envPrefix
   const gateway = `172.30.${o.subnet}.1`
   const about = `# ${brand.displayName} behind a reverse proxy on this machine.`
-  const feedback = `\${FEEDBACK_RECEIVE:-false}`
   return `# ${header}
 #
 ${about}
@@ -247,7 +243,6 @@ services:
       ${env}_SERVER__PUBLIC_URL: \${PUBLIC_URL:?set PUBLIC_URL in .env}
       # the proxy on the host arrives from this network's gateway
       ${env}_SERVER__TRUSTED_PROXIES: '["${gateway}"]'
-      ${env}_FEEDBACK__RECEIVE: ${feedback}
       ${env}_PRIVACY__OPERATOR: \${PRIVACY_OPERATOR:-}
       ${env}_PRIVACY__CONTACT: \${PRIVACY_CONTACT:-}
     volumes:

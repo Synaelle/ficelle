@@ -42,13 +42,6 @@
     'backup_locked',
     'backup_done',
     'backup_failed',
-    'feedback_settings',
-    'feedback_caps',
-    'feedback_token',
-    'feedback_sent',
-    'feedback_blocked',
-    'feedback_unblocked',
-    'feedback_deleted',
   ]
 
   let event = $state('')

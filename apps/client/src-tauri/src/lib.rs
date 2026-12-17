@@ -177,9 +177,6 @@ pub fn run() {
         .register_uri_scheme_protocol(protocol::SCHEME, protocol::handle)
         .invoke_handler(tauri::generate_handler![
             commands::qr::qr_read,
-            sync::feedback::feedback_where,
-            sync::feedback::feedback_send,
-            sync::feedback::feedback_answers,
             commands::vault::vault_status,
             commands::vault::vault_create,
             commands::vault::vault_unlock,

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What only early versions have: the feedback button and a welcome shown
-// once. A nightly looks like nightly-2026-11-16, an older beta like
+// What only early versions have: a welcome shown once. A nightly looks like nightly-2026-11-16, an older beta like
 // 0.4.0-beta.2. The browser dev server can pretend with ?beta, builds for
 // people cannot.
 

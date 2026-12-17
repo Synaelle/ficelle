@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Nightly builds: the welcome shown once. Feedback is in Settings. -->
+<!-- Nightly builds: the welcome shown once. -->
 <script lang="ts">
   import { isBeta } from './beta.svelte'
   import { WEB } from './platform'

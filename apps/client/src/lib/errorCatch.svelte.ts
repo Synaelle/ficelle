@@ -5,7 +5,6 @@
 // here. Each error shows once a run, one notice at a time.
 
 import { shownError, type ShownError } from './errors'
-import { screenshot } from './screenshot'
 
 /** Browser noise that is no bug of the app. */
 const NOISE = [/ResizeObserver loop/i, /^Script error\.?$/]
@@ -19,10 +18,6 @@ class ErrorCatch {
   where = ''
   /** The report form is open. */
   open = $state(false)
-  /** The app as it showed when Report it was pressed, sent only if ticked. */
-  shot: File | null = $state(null)
-  /** The notice hides while the picture is taken. */
-  shooting = $state(false)
   private seen = new Set<string>()
 
   catch(error: unknown) {
@@ -36,22 +31,14 @@ class ErrorCatch {
     this.where = places(error)
   }
 
-  /** Report it: the picture first, without the notice, then the form. Dev
-   * and preview builds open their own report instead, so test errors never
-   * reach the project's server. */
-  async report() {
+  /** Report it. Dev and preview builds open their own report instead. */
+  report() {
     if (__APP_DEV_TOOLS__) {
       window.dispatchEvent(new Event('app-dev-report'))
       this.caught = null
       this.shown = null
       return
     }
-    this.shooting = true
-    await frame()
-    await frame()
-    // notes kept out of screenshots stay out of this one too
-    this.shot = window.AppSystem?.hidden?.() ? null : await screenshot()
-    this.shooting = false
     this.open = true
   }
 
@@ -59,11 +46,8 @@ class ErrorCatch {
     this.caught = null
     this.shown = null
     this.open = false
-    this.shot = null
   }
 }
-
-const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)))
 
 function describe(error: unknown): string {
   if (error instanceof Error) return `${error.name}: ${error.message}`.trim()

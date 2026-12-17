@@ -14,27 +14,18 @@
   import Overview from './Overview.svelte'
   import Policy from './Policy.svelte'
   import Backups from './Backups.svelte'
-  import Feedback from './Feedback.svelte'
   import SignInLimits from './SignInLimits.svelte'
-  import { api, sectionHref } from './api.svelte'
-  import { errorText } from './format'
+  import { sectionHref } from './api.svelte'
 
   let { info, admin }: { info: ServerInfo; admin: boolean } = $props()
 
-  type Section = 'overview' | 'backups' | 'advanced' | 'feedback' | 'security'
+  type Section = 'overview' | 'backups' | 'advanced' | 'security'
   const SERVER: [Section, IconName][] = [
     ['overview', 'dashboard'],
     ['backups', 'backup'],
     ['advanced', 'settings'],
   ]
-  const PEOPLE: [Section, IconName][] = [
-    ['feedback', 'feedback'],
-    ['security', 'shield'],
-  ]
-  /** Why the sections that depend on the server could not be shown. */
-  let problem = $state('')
-  /** The new reports, beside their section. */
-  let newReports = $state(0)
+  const PEOPLE: [Section, IconName][] = [['security', 'shield']]
   const server = $derived(admin ? SERVER : [])
   const people = $derived(admin ? PEOPLE : PEOPLE.filter(([s]) => s === 'security'))
   const shown = $derived([...server, ...people])
@@ -51,14 +42,6 @@
     'security'
   let section: Section = $state(fromHash())
 
-  function loadTags() {
-    void api<{ counts: { new: number } }>('GET', '/admin/feedback/reports?status=new&limit=1')
-      .then((page) => (newReports = page.counts.new))
-      .catch((err: unknown) => (problem = errorText(err)))
-  }
-  // svelte-ignore state_referenced_locally
-  if (admin) loadTags()
-
   function go(next: Section) {
     section = next
     history.replaceState(null, '', sectionHref(next))
@@ -70,9 +53,6 @@
 {#snippet entry([s, icon]: [Section, IconName])}
   <button aria-current={section === s ? 'page' : undefined} onclick={() => go(s)}>
     <Icon name={icon} size={16} /><span class="name">{t(`admin.${s}.title`)}</span>
-    {#if s === 'feedback' && newReports > 0}
-      <span class="tag count">{newReports}</span>
-    {/if}
   </button>
 {/snippet}
 
@@ -102,7 +82,6 @@
     {#if auth.session?.user.factorRequired}
       <p class="notice" role="status">{t('admin.factorRequired')}</p>
     {/if}
-    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <div class="dash-page">
       <div class="dash-head"><h1>{t(`admin.${section}.title`)}</h1></div>
       {#if section === 'overview'}
@@ -111,8 +90,6 @@
         <Policy path="/admin/policy" />
       {:else if section === 'backups'}
         <Backups />
-      {:else if section === 'feedback'}
-        <Feedback />
       {:else}
         <Account />
         {#if admin}
@@ -125,9 +102,6 @@
 </div>
 
 <style>
-  .problem {
-    color: var(--color-danger);
-  }
   .notice {
     margin: 0 0 var(--space-4);
     padding: var(--space-3);
@@ -199,14 +173,6 @@
   }
   .name {
     flex: 1;
-  }
-  .tag {
-    color: var(--color-text-muted);
-    font-size: 12px;
-  }
-  .tag.count {
-    color: var(--color-accent-text);
-    font-weight: 600;
   }
   main {
     grid-area: main;

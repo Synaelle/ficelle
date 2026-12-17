@@ -45,17 +45,6 @@ async fn privacy_facts_come_from_the_configuration() {
     assert_eq!(info["email"], false);
     assert_eq!(info["auditDays"], 365);
     assert!(info.get("accountKinds").is_none());
-    // feedback: not taken here by default, people's reports go to the project
-    assert_eq!(info["feedbackReceive"], false);
-    assert_eq!(info["feedbackKeepDays"], 30);
-    assert_eq!(info["feedbackSendTo"], "main");
-    assert_eq!(
-        info["feedbackMain"],
-        app_brand::FEEDBACK_URL
-            .split("://")
-            .nth(1)
-            .unwrap_or_default()
-    );
 }
 
 #[tokio::test]

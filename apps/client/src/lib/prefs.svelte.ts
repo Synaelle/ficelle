@@ -100,8 +100,6 @@ export interface Prefs {
   /** A note's lines run the whole pane instead of stopping where they are
    * still easy to follow. */
   fullWidth: boolean
-  /** This install's random id for feedback, made on first use. */
-  feedbackInstall: string
   /** Dev and preview builds: the folder picked for issue reports on a
    * computer, null for the default. Phones keep theirs in the app (DevReports.kt). */
   reportFolder: string | null
@@ -163,7 +161,6 @@ export const DEFAULT_PREFS: Prefs = {
   settingsPage: 'appearance',
   sidesHidden: false,
   fullWidth: false,
-  feedbackInstall: '',
   reportFolder: null,
   windowsText: false,
   evenLines: true,
@@ -188,6 +185,8 @@ export function showTool(icon: string, on: boolean) {
 function load(): Prefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
+    // what the feedback form of older versions kept
+    for (const key of ['feedback-draft', 'feedback-sent']) localStorage.removeItem(key)
     // trialFont: the nightlies tried fonts under that name, Ubuntu stays
     const saved = (raw ? JSON.parse(raw) : {}) as Partial<Prefs> & { trialFont?: string }
     const loaded: Prefs = { ...DEFAULT_PREFS, ...saved }

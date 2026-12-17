@@ -79,16 +79,4 @@ pub struct PrivacyInfo {
     pub audit_days: u32,
     /// Days a device stays signed in without being used.
     pub session_days: u32,
-    /// This server takes feedback reports from anyone's apps.
-    #[serde(default)]
-    pub feedback_receive: bool,
-    /// Days it keeps a report.
-    #[serde(default)]
-    pub feedback_keep_days: u32,
-    /// Where its people's reports go.
-    #[serde(default)]
-    pub feedback_send_to: crate::feedback::SendTo,
-    /// The project's main instance, named when reports go there.
-    #[serde(default)]
-    pub feedback_main: String,
 }

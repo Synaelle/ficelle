@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- The server at a glance: a strip of its state (devices, storage, the
-     last backup, new feedback), what needs a look, and its on or off
+     last backup), what needs a look, and its on or off
      settings. -->
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
@@ -24,7 +24,6 @@
   let overview: Overview | null = $state(null)
   let storage: StorageOverview | null = $state(null)
   let backups = $state<Backups | null>(null)
-  let newReports: number | null = $state(null)
   let updates: Updates | null = $state(null)
   let problem = $state('')
   let busy = $state(false)
@@ -37,9 +36,6 @@
         api<Backups>('GET', '/admin/backups'),
         api<Updates>('GET', '/admin/updates'),
       ])
-      newReports = (
-        await api<{ counts: { new: number } }>('GET', '/admin/feedback/reports?status=new&limit=1')
-      ).counts.new
     } catch (err) {
       problem = errorText(err)
     }
@@ -108,12 +104,6 @@
       <a href={sectionHref('backups')}>
         <span class="k">{t('admin.overview.lastBackup')}</span>
         <span class={['v', lastBackup.tone]}>{lastBackup.v}</span>
-      </a>
-    {/if}
-    {#if newReports !== null}
-      <a href={sectionHref('feedback')}>
-        <span class="k">{t('admin.overview.newFeedback')}</span>
-        <span class="v">{newReports}</span>
       </a>
     {/if}
   </div>

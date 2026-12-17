@@ -43,8 +43,10 @@ pub struct Config {
     /// has it keeps starting.
     #[serde(skip_serializing)]
     pub catalog: Option<toml::Value>,
-    /// Feedback and bug reports, received and sent.
-    pub feedback: FeedbackConfig,
+    /// The old `[feedback]` section, no longer read: the server takes no
+    /// reports, one that still has it keeps starting.
+    #[serde(skip_serializing)]
+    pub feedback: Option<serde::de::IgnoredAny>,
     /// The first start, before an admin exists.
     pub setup: SetupConfig,
     /// Update notices from the signed release list.
@@ -134,47 +136,6 @@ impl SetupConfig {
 /// `docker inspect` and `/proc` show those to anyone on the machine. The
 /// `_FILE` form (a Docker secret) or the config file works.
 const SECRET_KEYS: &[(&str, &str)] = &[("setup", "admin_password")];
-
-/// `[feedback]`: the starting switches, before the admin page changes them,
-/// and the limits against floods.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct FeedbackConfig {
-    /// This instance takes reports from anyone's apps.
-    pub receive: bool,
-    /// Where this instance's people send theirs.
-    pub send_to: app_protocol::feedback::SendTo,
-    /// Zero bits a report's proof of work needs, more for busy senders.
-    pub pow_bits: u8,
-    /// Reports an hour from one server's people, or from one address or
-    /// install of an app on no server. The admin page can change it.
-    pub per_hour: u32,
-    /// Reports a day, counted the same way.
-    pub per_day: u32,
-    /// Reports a day for the whole instance, then none until the next day.
-    pub instance_per_day: u32,
-    /// Days a report is kept, then deleted with its images.
-    pub keep_days: u32,
-    /// The project's main instance, where the admin page sends feedback
-    /// about this server. The brand's `feedbackUrl` by default, another
-    /// address for testing.
-    pub main_url: String,
-}
-
-impl Default for FeedbackConfig {
-    fn default() -> Self {
-        Self {
-            receive: false,
-            send_to: app_protocol::feedback::SendTo::Main,
-            pow_bits: 18,
-            per_hour: 20,
-            per_day: 100,
-            instance_per_day: 500,
-            keep_days: 30,
-            main_url: app_brand::FEEDBACK_URL.to_owned(),
-        }
-    }
-}
 
 /// `[server]`
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -614,22 +575,6 @@ impl Config {
             return Err(ConfigError::Invalid(
                 "files.image_quality must be between 1 and 100".into(),
             ));
-        }
-        let feedback = &self.feedback;
-        if !(8..=28).contains(&feedback.pow_bits) {
-            return Err(ConfigError::Invalid(
-                "feedback.pow_bits must be between 8 and 28".into(),
-            ));
-        }
-        for (key, value) in [
-            ("feedback.per_hour", feedback.per_hour),
-            ("feedback.per_day", feedback.per_day),
-            ("feedback.instance_per_day", feedback.instance_per_day),
-            ("feedback.keep_days", feedback.keep_days),
-        ] {
-            if value == 0 {
-                return Err(ConfigError::Invalid(format!("{key} must be at least 1")));
-            }
         }
         if self.auth.audit_days == 0 {
             return Err(ConfigError::Invalid(

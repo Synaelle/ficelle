@@ -197,7 +197,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    /* over the floating feedback button, under menus and dialogs */
+    /* under menus and dialogs */
     z-index: 45;
     display: flex;
     align-items: flex-end;

@@ -388,19 +388,5 @@ export function coreBackend(send: Send): Backend {
     },
     // every file is here: nothing to fetch from a server
     fetchAttachment: async () => {},
-
-    // feedback goes to the feedback service once it is up, never elsewhere
-    feedbackWhere: async () => ({
-      available: false,
-      url: '',
-      host: '',
-      via: 'off',
-      version: __APP_VERSION__,
-      platform: 'web',
-    }),
-    feedbackSend: async () => {
-      throw unsupported('feedback is sent from the apps for now')
-    },
-    feedbackAnswers: async () => ({ reports: [] }),
   }
 }

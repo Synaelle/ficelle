@@ -19,7 +19,6 @@
   import AboutSettings from './AboutSettings.svelte'
   import ArrowPicker from './ArrowPicker.svelte'
   import DataSettings from './DataSettings.svelte'
-  import FeedbackSettings from './FeedbackSettings.svelte'
   import FontLoad from './FontLoad.svelte'
   import SyncSettings from './SyncSettings.svelte'
   import UpdateCheck from './UpdateCheck.svelte'
@@ -444,8 +443,6 @@
   />
 {:else if section.id === 'data'}
   <DataSettings {settings} {...data} />
-{:else if section.id === 'feedback'}
-  <FeedbackSettings />
 {:else if section.id === 'testTools'}
   <TestTools />
 {:else if section.id === 'updates'}

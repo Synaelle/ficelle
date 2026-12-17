@@ -10,10 +10,8 @@
 //! `sync-changed` when changes from elsewhere were taken in. Files moving
 //! are told apart, see [`progress`].
 
-pub mod authed;
 pub mod browser;
 pub mod commands;
-pub mod feedback;
 pub mod files;
 mod http;
 mod live;

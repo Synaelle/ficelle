@@ -222,15 +222,6 @@ export interface Backend {
   importWrite(source: number | null, batch: ImportBatchInput): Promise<ImportWritten>
   importClose(source: number): Promise<void>
 
-  /** Where a feedback report would go now. */
-  feedbackWhere(): Promise<import('./types').FeedbackWhere>
-  /** Sends a report there, the proof of work done natively. */
-  feedbackSend(draft: import('./types').FeedbackDraft): Promise<import('./types').FeedbackSent>
-  /** How the reports sent to `url` with these secrets stand; one it no longer has is left out. */
-  feedbackAnswers(
-    url: string,
-    secrets: string[],
-  ): Promise<{ reports: import('./types').FeedbackAnswer[] }>
   /** This device's automatic backups. */
   backupsGet(): Promise<import('./types').BackupsView>
   /** A phone's backups folder through the system's picker, which lets the app

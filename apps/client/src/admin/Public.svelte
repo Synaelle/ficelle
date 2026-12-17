@@ -94,20 +94,6 @@
         <h2>{t('admin.privacy.notTitle')}</h2>
         <p>{t('admin.privacy.notKept')}</p>
 
-        {#if privacy.feedbackReceive || privacy.feedbackSendTo !== 'off'}
-          <h2>{t('admin.privacy.feedbackTitle')}</h2>
-          <ul>
-            {#if privacy.feedbackReceive}
-              <li>{t('admin.privacy.feedbackKept', { days: privacy.feedbackKeepDays })}</li>
-            {/if}
-            {#if privacy.feedbackSendTo === 'main'}
-              <li>{t('admin.privacy.feedbackMain', { host: privacy.feedbackMain })}</li>
-            {:else if privacy.feedbackSendTo === 'here'}
-              <li>{t('admin.privacy.feedbackHere')}</li>
-            {/if}
-          </ul>
-        {/if}
-
         <h2>{t('admin.privacy.rightsTitle')}</h2>
         <ul>
           <li>{t('admin.privacy.export')}</li>

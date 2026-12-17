@@ -10,8 +10,6 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-# the feedback proof of work, the version the server and the core use
-sha2 = "0.11.1"
 
 [lints]
 workspace = true

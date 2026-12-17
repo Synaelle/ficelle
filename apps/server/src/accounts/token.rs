@@ -21,8 +21,6 @@ pub enum Kind {
     Refresh,
     /// A step of a sign-in or passkey ceremony.
     Challenge,
-    /// Reads the feedback inbox, for `reports pull`.
-    Feedback,
     /// The setup link printed in the log.
     SetupLink,
     /// A setup session, between the link and the first admin.
@@ -39,7 +37,6 @@ impl Kind {
             Self::Access => "at_",
             Self::Refresh => "rt_",
             Self::Challenge => "ch_",
-            Self::Feedback => "fb_",
             Self::SetupLink => "sl_",
             Self::Setup => "su_",
             Self::AppCode => "ac_",

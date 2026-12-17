@@ -8,7 +8,7 @@ import { currentLocale, setLocale, systemLocale, t } from './i18n.svelte'
 describe('t', () => {
   it('fills placeholders and the app name', async () => {
     await setLocale('en')
-    expect(t('errorReport.lead')).toContain(brand.displayName)
+    expect(t('errorReport.intro')).toContain(brand.displayName)
     expect(t('tags.newInside', { name: 'Garden' })).toContain('Garden')
   })
 
@@ -45,7 +45,7 @@ describe('t', () => {
   it('falls back to English for a language this build does not have', async () => {
     await setLocale('ja' as 'en')
     expect(currentLocale()).toBe('en')
-    expect(t('errorReport.lead')).toContain(brand.displayName)
+    expect(t('errorReport.intro')).toContain(brand.displayName)
   })
 
   it('follows the system in English or French, else English', () => {

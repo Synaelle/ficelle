@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The data folder holds every secret the server made on its first start:
-//! the master key, the databases (sign-in tokens' hashes, the OPAQUE setup,
-//! the feedback key). On Unix only the server's own user may read them: the
+//! the master key, the database (sign-in tokens' hashes, the OPAQUE setup). On Unix only the server's own user may read them: the
 //! folder `0700`, the files `0600`. Looser modes, left by a copy or an older
 //! version, are tightened at each start and said in the log.
 
@@ -14,9 +13,6 @@ const PRIVATE_FILES: &[&str] = &[
     crate::db::DB_FILE,
     "server.db-wal",
     "server.db-shm",
-    crate::db::FEEDBACK_FILE,
-    "feedback.db-wal",
-    "feedback.db-shm",
     crate::keys::KEY_FILE,
 ];
 

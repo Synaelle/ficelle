@@ -47,18 +47,6 @@ pub async fn export(
 /// `GET /api/v1/privacy`
 pub async fn privacy(State(state): State<AppState>) -> Result<Json<PrivacyInfo>, Error> {
     let config = &state.config;
-    let feedback_config = config.feedback.clone();
-    let feedback = state
-        .db
-        .call(move |c| crate::feedback::settings(c, &feedback_config))
-        .await?
-        .info();
-    let main_host = app_brand::FEEDBACK_URL
-        .split("://")
-        .nth(1)
-        .unwrap_or_default()
-        .trim_end_matches('/')
-        .to_owned();
     let given = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
     Ok(Json(PrivacyInfo {
         operator: given(&config.privacy.operator),
@@ -68,9 +56,5 @@ pub async fn privacy(State(state): State<AppState>) -> Result<Json<PrivacyInfo>,
         email: false,
         audit_days: config.auth.audit_days,
         session_days: config.auth.refresh_token_days,
-        feedback_receive: feedback.receive,
-        feedback_keep_days: config.feedback.keep_days,
-        feedback_send_to: feedback.send_to,
-        feedback_main: main_host,
     }))
 }

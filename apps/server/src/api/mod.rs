@@ -9,7 +9,6 @@ mod backups;
 mod connect;
 mod e2ee;
 pub mod extract;
-mod feedback;
 pub mod files;
 mod me;
 mod passkeys;
@@ -100,11 +99,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/admin/second-step", put(admin::set_second_step))
         .merge(policy_routes())
-        .merge(
-            sync_routes()
-                .merge(backup_routes())
-                .merge(feedback_routes()),
-        )
+        .merge(sync_routes().merge(backup_routes()))
 }
 
 /// The files policy and storage, relative to `/api/v1`.
@@ -114,55 +109,6 @@ fn policy_routes() -> Router<AppState> {
         .route(
             "/admin/policy",
             get(policies::instance).put(policies::set_instance),
-        )
-}
-
-/// Reports from anyone's apps, and the admin's switches, relative to `/api/v1`.
-fn feedback_routes() -> Router<AppState> {
-    Router::new()
-        .route("/feedback/info", get(feedback::info))
-        .route("/feedback/challenge", post(feedback::challenge))
-        .route("/feedback/answers", post(feedback::answers))
-        // the handler reads the body itself, with its own limit and time
-        .route(
-            "/feedback",
-            post(feedback::send).layer(axum::extract::DefaultBodyLimit::disable()),
-        )
-        .route(
-            "/admin/feedback/settings",
-            get(feedback::settings).put(feedback::set_settings),
-        )
-        .route("/admin/feedback/caps", put(feedback::set_caps))
-        // images, as a report from an app carries
-        .route(
-            "/admin/feedback/send",
-            post(feedback::send_to_main)
-                .layer(axum::extract::DefaultBodyLimit::max(feedback::MAX_REQUEST)),
-        )
-        .route("/admin/feedback/reports", get(feedback::reports))
-        .route(
-            "/admin/feedback/reports/{id}",
-            get(feedback::report)
-                .patch(feedback::change)
-                .delete(feedback::remove),
-        )
-        .route(
-            "/admin/feedback/reports/{id}/images/{position}",
-            get(feedback::image),
-        )
-        .route(
-            "/admin/feedback/reports/{id}/block",
-            post(feedback::block_sender),
-        )
-        .route(
-            "/admin/feedback/blocks",
-            get(feedback::blocks)
-                .post(feedback::add_block)
-                .delete(feedback::remove_block),
-        )
-        .route(
-            "/admin/feedback/token",
-            post(feedback::new_token).delete(feedback::revoke_token),
         )
 }
 
@@ -221,8 +167,6 @@ mod backups_tests;
 mod connect_tests;
 #[cfg(test)]
 mod e2ee_tests;
-#[cfg(test)]
-mod feedback_tests;
 #[cfg(test)]
 mod files_tests;
 #[cfg(test)]

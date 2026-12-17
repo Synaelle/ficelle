@@ -52,7 +52,6 @@ export type SectionId =
   | 'security'
   | 'sync'
   | 'data'
-  | 'feedback'
   | 'testTools'
   | 'experimental'
   | 'updates'
@@ -540,8 +539,6 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
           : t(`sync.state.${sync.status.state}`),
     }),
     page('data', 'backup'),
-    // the web version has no place to send feedback yet
-    page('feedback', 'feedback', !WEB),
     // dev and preview builds only
     page('testTools', 'log', __APP_DEV_TOOLS__),
     // what is still being tried, only where it applies and for those who
@@ -635,9 +632,7 @@ export function phoneSections(all: Section[], encrypted: boolean): Section[] {
     ...same('about', 'app', () =>
       updatesHere ? t('settings.phone.aboutLine', { version: __APP_VERSION__ }) : __APP_VERSION__,
     ),
-    ...(['updates', 'feedback', 'testTools', 'experimental'] as const).flatMap((id) =>
-      same(id, 'more'),
-    ),
+    ...(['updates', 'testTools', 'experimental'] as const).flatMap((id) => same(id, 'more')),
   ]
 }
 

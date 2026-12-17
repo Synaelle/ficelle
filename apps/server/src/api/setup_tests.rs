@@ -106,7 +106,7 @@ async fn finish(app: &Router, session: &str, factor: &Value) -> (StatusCode, Val
 #[tokio::test]
 async fn until_setup_only_the_setup_and_first_look_answer() {
     let (_, app) = fresh(false, "");
-    for path in ["/me", "/feedback/info", "/sync", "/admin/overview"] {
+    for path in ["/me", "/sync", "/admin/overview"] {
         let (status, body) = call(&app, "GET", path, None, None).await;
         assert_eq!(
             (status, body["error"].as_str()),

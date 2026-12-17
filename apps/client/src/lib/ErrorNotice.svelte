@@ -8,12 +8,10 @@
   import { t } from './i18n.svelte'
 </script>
 
-{#if errorCatch.shown && !errorCatch.open && !errorCatch.shooting}
+{#if errorCatch.shown && !errorCatch.open}
   <div class="notice" data-error-notice data-no-shot>
     <span class="text"><ErrorText error={errorCatch.shown} /></span>
-    <button class="btn small" onclick={() => void errorCatch.report()}
-      >{t('errorReport.report')}</button
-    >
+    <button class="btn small" onclick={() => errorCatch.report()}>{t('errorReport.report')}</button>
     <button
       class="icon-btn"
       aria-label={t('common.close')}

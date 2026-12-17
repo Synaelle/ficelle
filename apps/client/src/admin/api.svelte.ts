@@ -140,11 +140,6 @@ export interface PrivacyInfo {
   notice?: string
   auditDays: number
   sessionDays: number
-  /** Feedback: taken here, kept so long, where this server's people send theirs. */
-  feedbackReceive: boolean
-  feedbackKeepDays: number
-  feedbackSendTo: 'main' | 'here' | 'off'
-  feedbackMain: string
 }
 
 export interface TotpSetup {

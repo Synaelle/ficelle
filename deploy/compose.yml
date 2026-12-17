@@ -18,7 +18,6 @@ services:
       FICELLE_SERVER__PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
       # the proxy on the host arrives from this network's gateway
       FICELLE_SERVER__TRUSTED_PROXIES: '["172.30.80.1"]'
-      FICELLE_FEEDBACK__RECEIVE: ${FEEDBACK_RECEIVE:-false}
       FICELLE_PRIVACY__OPERATOR: ${PRIVACY_OPERATOR:-}
       FICELLE_PRIVACY__CONTACT: ${PRIVACY_CONTACT:-}
     volumes:

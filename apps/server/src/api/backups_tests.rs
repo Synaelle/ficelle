@@ -88,14 +88,6 @@ async fn an_instance_is_backed_up_test_restored_and_restored_whole() {
     assert_eq!(status, StatusCode::OK);
 
     // a run, listed, checked, test restored
-    // the feedback database stays out: deleted reports must not live on
-    state
-        .feedback
-        .call(|c| {
-            crate::feedback::block(c, 0, crate::feedback::BlockKind::Word, "casino", "", None)
-        })
-        .await
-        .unwrap();
     let (status, view) = call(&app, "POST", "/admin/backups/run", Some(&admin), None).await;
     assert_eq!(status, StatusCode::OK, "{view}");
     assert!(view["status"]["lastSuccessAt"].is_i64());
@@ -166,12 +158,6 @@ async fn an_instance_is_backed_up_test_restored_and_restored_whole() {
         .await
         .unwrap();
     assert_eq!(users, 2);
-    let feedback = crate::db::Db::open_feedback(&into.path().join("data")).unwrap();
-    let words: i64 = feedback
-        .call(|c| Ok(c.query_row("SELECT count(*) FROM blocks", [], |r| r.get(0))?))
-        .await
-        .unwrap();
-    assert_eq!(words, 0, "the feedback database starts empty");
     let disk = crate::files::LocalDisk::new(into.path().join("data").join("files"));
     // standard files are sealed at rest: what comes back is what was kept
     let whole = |storage: &dyn crate::files::Storage, object: &str| {
@@ -263,7 +249,6 @@ fn fresh_server(data: &std::path::Path) -> (AppState, axum::Router) {
         config,
         Db::open(data).unwrap(),
         master,
-        Db::feedback_in_memory().unwrap(),
         std::sync::Arc::new(crate::files::Memory::default()),
     );
     let app = router(state.clone());

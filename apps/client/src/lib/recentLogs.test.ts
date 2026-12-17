@@ -1,21 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What a feedback report's logs may carry, this install's id, the draft.
+// What the logs of an error report may carry.
 
 import { describe, expect, it } from 'vitest'
-import {
-  captureLogs,
-  contactOk,
-  EMPTY_DRAFT,
-  installId,
-  loadDraft,
-  MAX_LINES,
-  MAX_LOGS,
-  recentLogs,
-  reportLogs,
-  saveDraft,
-  scrub,
-} from './feedback'
-import { prefs } from './prefs.svelte'
+import { captureLogs, MAX_LINES, recentLogs, scrub } from './recentLogs'
 
 describe('scrub', () => {
   it('takes out home folders, emails and note titles', () => {
@@ -46,7 +33,7 @@ describe('scrub', () => {
     expect(scrub('about tabs', ['ab'])).toBe('about tabs')
   })
 
-  it('keeps the newest lines within the caps, cleaned', () => {
+  it('keeps the newest lines, cleaned', () => {
     captureLogs()
     captureLogs()
     const quiet = { error: console.error, warn: console.warn }
@@ -59,69 +46,12 @@ describe('scrub', () => {
     expect(lines.at(-3)).toMatch(/^\d\d:\d\d:\d\d error: the note/)
     expect(lines.at(-2)).toMatch(/warn: Error: sync stopped/)
     expect(lines.at(-1)).toContain('boom at app.js:3')
-    const logs = reportLogs(['Groceries for Sunday'])
+    const logs = scrub(recentLogs().join('\n'), ['Groceries for Sunday'])
     expect(logs).not.toContain('Groceries')
     expect(logs).not.toContain('kim@example.org')
     for (let i = 0; i < MAX_LINES + 10; i++) quiet.error(`line ${i} ${'x'.repeat(2_000)}`)
     expect(recentLogs()).toHaveLength(MAX_LINES)
-    // each line is cut at 500 characters, so 50 lines stay under the cap
-    expect(new TextEncoder().encode(reportLogs([])).length).toBeLessThanOrEqual(MAX_LOGS)
     expect(recentLogs().at(-1)).toMatch(/line 59 x+$/)
-  })
-})
-
-describe('install id', () => {
-  it('is made once, random, and replaced when broken', () => {
-    prefs.feedbackInstall = ''
-    const id = installId()
-    expect(id).toMatch(/^[0-9a-f]{32}$/)
-    expect(installId()).toBe(id)
-    prefs.feedbackInstall = 'not an id'
-    expect(installId()).not.toBe(id)
-  })
-})
-
-describe('contactOk', () => {
-  it('takes an email address or a Discord name, as the server does', () => {
-    for (const ok of [
-      '',
-      'kim@example.org',
-      ' Kim@Example.ORG ',
-      '@Synaelle',
-      'kim.dev_2',
-      'OldName#0042',
-    ]) {
-      expect(contactOk(ok), ok).toBe(true)
-    }
-    for (const bad of [
-      'a@b',
-      'a@b.c@d.e',
-      '@a@b.org',
-      'x',
-      'two words',
-      'name!',
-      'n#12',
-      'a'.repeat(33),
-    ]) {
-      expect(contactOk(bad), bad).toBe(false)
-    }
-  })
-})
-
-describe('draft', () => {
-  it('keeps the words of a report not sent, and forgets an empty one', () => {
-    saveDraft({ ...EMPTY_DRAFT, about: 'The sidebar flickers', logs: false })
-    expect(loadDraft()).toEqual({ ...EMPTY_DRAFT, about: 'The sidebar flickers', logs: false })
-    // a draft from before 0.2.0 keeps its words, its category and email go
-    localStorage.setItem(
-      'feedback-draft',
-      JSON.stringify({ category: 'bug', message: 'old words', email: 'k@x.org', logs: false }),
-    )
-    expect(loadDraft()).toEqual({ about: '', message: 'old words', contact: '', logs: false })
-    saveDraft({ ...EMPTY_DRAFT, message: '   ' })
-    expect(loadDraft()).toEqual(EMPTY_DRAFT)
-    saveDraft(null)
-    expect(loadDraft()).toEqual(EMPTY_DRAFT)
   })
 })
 

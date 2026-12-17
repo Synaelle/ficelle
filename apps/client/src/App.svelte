@@ -9,7 +9,6 @@
   // file viewer
   import FileViewer from './fileViewer/InApp.svelte'
   import DevReport from './devreport/DevReport.svelte'
-  import BetaFeedback from './lib/BetaFeedback.svelte'
   import WebWelcome from './lib/WebWelcome.svelte'
   import TagsMerged from './workspace/TagsMerged.svelte'
   import { autoLock, liftCoverOnReturn } from './lib/autolock.svelte'
@@ -27,7 +26,8 @@
   import { modal } from './lib/modal'
   import ChannelSwitch from './lib/ChannelSwitch.svelte'
   import { channelSwitch } from './lib/channelChange.svelte'
-  import { captureLogs } from './lib/feedback'
+  import { captureLogs } from './lib/recentLogs'
+  import NightlyWelcome from './lib/NightlyWelcome.svelte'
   import { setLocale, systemLocale, t } from './lib/i18n.svelte'
   import { experimenting, persistPrefs, prefs } from './lib/prefs.svelte'
   import { applyQuickShortcut } from './lib/quickNote'
@@ -300,7 +300,7 @@
       <Workspace onlock={() => lock()} {lockable} />
     {/await}
   </div>
-  <BetaFeedback />
+  <NightlyWelcome />
   <TagsMerged />
   {#if WEB && !prefs.webWelcomed}<WebWelcome />{/if}
 {/if}

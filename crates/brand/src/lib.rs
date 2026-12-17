@@ -54,8 +54,6 @@ pub const CONFIG_FILE: &str = "ficelle.toml";
 /// Extension of backup archives, the same for every build so any of them
 /// restores the others' backups.
 pub const BACKUP_EXTENSION: &str = "ficelle";
-/// Default instance that receives feedback reports.
-pub const FEEDBACK_URL: &str = "https://ficelle.synaelle.com";
 /// Where the apps download fonts first: the project's own host, which
 /// mirrors them (tools/fonts-mirror.mjs). jsDelivr only when it fails.
 pub const FONTS_URL: &str = "https://ficelle.synaelle.com/fonts";

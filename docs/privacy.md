@@ -6,13 +6,7 @@ Ficelle has no analytics, tracking or crash reports. Requests carry no account, 
 
 - Updates come from GitHub releases, checked on unlock and every few hours. An update downloads only when you ask for it.
 - OpenDyslexic, Ubuntu and JetBrains Mono download once, when first used, from ficelle.synaelle.com, else jsDelivr.
-- Feedback goes to ficelle.synaelle.com, or to your sync server if its admin chose so.
-
-## Feedback
-
-A report holds your text, optional contact and images, the app version, the platform and, unless unticked, recent errors with paths, emails and note titles stripped. The form shows exactly what is sent. A random install id groups reports.
-
-ficelle.synaelle.com deletes reports 30 days after arrival and stores no network address. To see or delete yours sooner, write to synaelle@protonmail.com. You can also complain to the CNIL.
+- An error can be copied as a report to mail to me. Nothing is sent on its own, and the window shows what it holds.
 
 ## Sync
 
@@ -30,4 +24,4 @@ Notes, files and backups are encrypted once you turn on encryption in Settings, 
 
 ## Servers
 
-A server checks ficelle.synaelle.com daily for new releases unless its admin turns that off. An admin can send a server issue report, with its version and address, from the admin page.
+A server checks ficelle.synaelle.com daily for new releases unless its admin turns that off.
