@@ -655,7 +655,7 @@
     {/if}
   </div>
 
-  <footer class="muted">
+  <footer class="muted" data-new-note={narrow ? '' : undefined}>
     <span
       >{workspace.hits && workspace.moreHits
         ? t('list.countMore', { count: workspace.hits.length })

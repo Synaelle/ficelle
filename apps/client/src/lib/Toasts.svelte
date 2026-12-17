@@ -52,10 +52,11 @@
     width: min(340px, calc(100vw - 2 * var(--space-4)));
     pointer-events: none;
   }
-  /* on touch screens an open note has its toolbar at the bottom: above it */
+  /* on touch screens an open note has its toolbar at the bottom, and the
+     list its New note button: above them */
   @media (pointer: coarse) {
-    :global(body:has(.editor .toolbar)) .toasts {
-      bottom: calc(var(--space-4) + 64px);
+    :global(body:has(.editor .toolbar, [data-new-note])) .toasts {
+      bottom: calc(var(--space-2) + 72px + env(safe-area-inset-bottom));
     }
   }
   .toast {
