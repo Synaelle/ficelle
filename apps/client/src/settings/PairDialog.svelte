@@ -411,7 +411,7 @@
     gap: var(--space-2);
     padding: var(--space-3);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-popover);
     background: var(--color-surface-2);
   }
   .fold {
@@ -426,7 +426,7 @@
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-popover);
     background: var(--color-surface-2);
   }
   .link {

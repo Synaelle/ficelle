@@ -38,7 +38,7 @@ export interface Theme {
   fonts: { ui: string; editor: string; mono: string }
   icons: 'lucide' | 'phosphor-regular' | 'stitch'
   colors: Record<Mode, Palette>
-  /** One small corner everywhere, so nothing round sits beside something square. */
+  /** One corner for every control, a rounder one for what holds them. */
   radius: { control: number; popover: number; window: number }
   space: number[]
   motion: { fast: number; base: number; slow: number; easeOut: string; easeInOut: string }

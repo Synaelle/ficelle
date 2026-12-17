@@ -432,7 +432,7 @@
     margin: 0;
     padding: var(--space-2);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-popover);
     font-family: var(--font-mono);
     font-size: 12px;
     white-space: pre-wrap;

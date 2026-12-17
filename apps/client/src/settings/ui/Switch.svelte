@@ -71,7 +71,7 @@
     bottom: 0;
     left: 0;
     width: 16px;
-    border-radius: calc(var(--radius-chip) / 2);
+    border-radius: calc(var(--radius-chip) - 2px);
     background: var(--color-text);
   }
   .moved i {

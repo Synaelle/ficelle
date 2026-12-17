@@ -111,7 +111,7 @@
     display: flex;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-popover);
+    border-radius: var(--radius-control);
     cursor: text;
   }
   .dots:focus-within {
@@ -162,7 +162,7 @@
     width: 64px;
     height: 48px;
     border: 0;
-    border-radius: var(--radius-popover);
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-text) 6%, transparent);
     color: var(--color-text);
     font: inherit;

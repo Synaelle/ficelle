@@ -39,11 +39,11 @@ describe('themeToCssVars', () => {
     expect(vars['--dur-fast']).toBe('140ms')
   })
 
-  it('has one small corner everywhere', () => {
+  it('rounds controls less than what holds them', () => {
     const vars = themeToCssVars(darkroom, 'dark')
-    expect(vars['--radius-control']).toBe('2px')
-    expect(vars['--radius-popover']).toBe('2px')
-    expect(vars['--radius-window']).toBe('2px')
+    expect(vars['--radius-control']).toBe('4px')
+    expect(vars['--radius-popover']).toBe('8px')
+    expect(vars['--radius-window']).toBe('8px')
   })
 })
 

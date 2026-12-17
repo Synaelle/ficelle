@@ -1082,7 +1082,7 @@
     min-height: 48px;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-popover);
     background: var(--color-surface-2);
     color: var(--color-text);
     font: inherit;

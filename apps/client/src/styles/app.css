@@ -11,7 +11,7 @@
   box-sizing: border-box;
 }
 
-/* tags, switches, swatches, meters, badges: square like everything else */
+/* tags, switches, swatches, meters, badges: the corner of every control */
 :root {
   --radius-chip: var(--radius-control);
   /* menus, notices and toasts; dialogs and cards that sit above the page */
