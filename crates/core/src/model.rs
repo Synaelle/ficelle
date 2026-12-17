@@ -44,7 +44,10 @@ pub struct NoteSummary {
     pub folder_id: Option<FolderId>,
     /// Title, may be empty.
     pub title: String,
-    /// First characters of the body, without line breaks.
+    /// The first line of its text when it has no title, to be called by.
+    pub first_line: String,
+    /// First characters of the body, without line breaks. The line after
+    /// [`NoteSummary::first_line`] when there is one.
     pub snippet: String,
     /// Shown above other notes.
     pub pinned: bool,
@@ -225,6 +228,8 @@ pub struct SearchHit {
     pub note_id: NoteId,
     /// Its title.
     pub title: String,
+    /// The first line of its text when it has no title, to be called by.
+    pub first_line: String,
     /// Body excerpt around the match. Matched words are wrapped in
     /// [`MATCH_START`] and [`MATCH_END`] so the ui can highlight them.
     pub snippet: String,

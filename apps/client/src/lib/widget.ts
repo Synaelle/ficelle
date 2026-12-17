@@ -7,6 +7,7 @@
 import { brand } from '@app/brand'
 import { backend } from './backend'
 import { t } from './i18n.svelte'
+import { noteName } from './noteRow'
 
 declare global {
   interface Window {
@@ -24,7 +25,7 @@ export async function updateWidget() {
   const recent = status.encrypted
     ? []
     : (await backend.listNotes({ kind: 'all' }, 'updatedDesc'))
-        .filter((n) => n.title.trim() || n.snippet.trim())
+        .filter((n) => n.title.trim() || n.firstLine || n.snippet.trim())
         .slice(0, RECENT)
   const message = status.encrypted
     ? t('widget.encrypted')
@@ -35,7 +36,7 @@ export async function updateWidget() {
     JSON.stringify({
       title: brand.displayName,
       message,
-      notes: recent.map((n) => ({ id: n.id, title: n.title || t('note.untitled') })),
+      notes: recent.map((n) => ({ id: n.id, title: noteName(n) })),
     }),
   )
 }

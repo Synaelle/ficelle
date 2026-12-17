@@ -21,6 +21,7 @@ import { download } from './download'
 import { errorKind, namedError, shownError, type ShownError } from './errors'
 import { t } from './i18n.svelte'
 import { isMarkdownFile, parseMarkdownFile } from './importing'
+import { noteName } from './noteRow'
 import { pickToSave } from './pick'
 import { WEB } from './platform'
 import { prefs, simpleMode } from './prefs.svelte'
@@ -771,7 +772,8 @@ class Workspace {
 
   async trash(id: Id) {
     const open = this.current?.id === id
-    const title = (open ? this.current : this.notes.find((n) => n.id === id))?.title
+    const listed = this.notes.find((n) => n.id === id)
+    const title = (open ? this.current : listed)?.title ?? ''
     if (open) {
       await this.flush()
       this.current = null
@@ -779,7 +781,7 @@ class Workspace {
     await backend.trashNote(id)
     await this.refreshTagsAndNotes()
     this.trashed++
-    toasts.push(title?.trim() || t('note.untitled'), t('note.trashed'), {
+    toasts.push(noteName({ title, firstLine: listed?.firstLine }), t('note.trashed'), {
       label: t('note.undoTrash'),
       run: () => void this.restore(id).then(() => (open ? this.open(id) : undefined)),
     })

@@ -9,7 +9,7 @@
   import Icon from '../lib/icons/Icon.svelte'
   import { localSync } from '../lib/localSync.svelte'
   import { tagItems } from '../lib/noteMenu'
-  import { parts, when } from '../lib/noteRow'
+  import { noteLine, noteName, parts, when } from '../lib/noteRow'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import { sync } from '../lib/sync.svelte'
   import { tagLabel, tagLeaf, tagParent } from '../lib/tagMark.svelte'
@@ -85,7 +85,7 @@
           run: () => void workspace.trash(note.id),
         },
       ],
-      note.title || t('note.untitled'),
+      noteName(note),
     )
   }
 </script>
@@ -173,7 +173,7 @@
             tabindex={tabbable ? 0 : -1}
             onclick={() => workspace.openFound(hit.noteId)}
           >
-            <span class="title"><span class="name">{hit.title || t('note.untitled')}</span></span>
+            <span class="title"><span class="name">{noteName(hit)}</span></span>
             <span class="snippet" class:blank={!hit.snippet.trim()}>
               {#if !hit.snippet.trim()}{t('list.noText')}{/if}
               {#each parts(hit.snippet) as part, i (i)}{#if part.hit}<mark>{part.text}</mark
@@ -203,11 +203,11 @@
                   size={14}
                   label={t('conflict.conflicted')}
                 />{/if}
-              <span class="name">{note.title || t('note.untitled')}</span>
+              <span class="name">{noteName(note)}</span>
             </span>
             <span class="date">{when(note.updatedAt)}</span>
-            <span class="snippet" class:blank={!note.snippet.trim()}
-              >{note.snippet.trim() ? note.snippet : t('list.noText')}</span
+            <span class="snippet" class:blank={!note.snippet.trim() && !note.firstLine}
+              >{noteLine(note)}</span
             >
           </button>
         {/snippet}

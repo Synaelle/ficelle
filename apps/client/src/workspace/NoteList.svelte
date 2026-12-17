@@ -15,7 +15,7 @@
   import { thud } from '../lib/haptics'
   import { startNoteDrag } from '../lib/noteDrag'
   import { tagItems } from '../lib/noteMenu'
-  import { parts, when } from '../lib/noteRow'
+  import { noteLine, noteName, parts, when } from '../lib/noteRow'
   import { tagLabel, tagLeaf, tagParent, tagShort } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import { prefs, simpleMode } from '../lib/prefs.svelte'
@@ -222,9 +222,9 @@
 
   function noteMenu(
     event: MouseEvent,
-    note: { id: string; title: string; pinned: boolean; tags: string[] },
+    note: { id: string; title: string; firstLine: string; pinned: boolean; tags: string[] },
   ) {
-    const name = note.title || t('note.untitled')
+    const name = noteName(note)
     menuFor = note.id
     if (trash) {
       return overlay.openMenu(
@@ -499,7 +499,7 @@
             class:selected={selected === hit.noteId}
             onclick={() => workspace.openFound(hit.noteId)}
           >
-            <span class="title">{hit.title || t('note.untitled')}</span>
+            <span class="title">{noteName(hit)}</span>
             <span class="snippet" class:blank={!hit.snippet.trim()}>
               {#if !hit.snippet.trim()}{t('list.noText')}{/if}
               {#each parts(hit.snippet) as part, i (i)}{#if part.hit}<mark>{part.text}</mark
@@ -588,13 +588,13 @@
                 {#if workspace.conflicted.includes(note.id)}<span class="conflicted"
                     ><Icon name="syncError" size={14} label={t('conflict.conflicted')} /></span
                   >{/if}
-                <span class="name">{note.title || t('note.untitled')}</span>
+                <span class="name">{noteName(note)}</span>
               </span>
               <span class="under">
                 {#if !narrow && note.tags.length}{@render chips(note.tags)}{/if}
                 <!-- an empty line would read as a gap between the title and the tags -->
-                <span class="snippet" class:blank={!note.snippet.trim()}
-                  >{note.snippet.trim() ? note.snippet : t('list.noText')}</span
+                <span class="snippet" class:blank={!note.snippet.trim() && !note.firstLine}
+                  >{noteLine(note)}</span
                 >
               </span>
               <!-- the list measures one row for all: when any note has tags,

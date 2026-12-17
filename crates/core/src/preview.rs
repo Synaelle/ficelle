@@ -307,9 +307,24 @@ pub fn preview(title: &str, body: &str, max: usize) -> String {
     if !title.is_empty() && first.to_lowercase() == title {
         first = lines.next().unwrap_or_default();
     }
-    match first.char_indices().nth(max) {
-        Some((cut, _)) => format!("{}…", &first[..cut]),
-        None => first,
+    shorten(first, max)
+}
+
+/// The first two lines of a note without a title: the one it is called by in
+/// a list, and the one shown under it. Read as [`preview`] reads them.
+pub fn untitled_lines(body: &str, max: usize) -> (String, String) {
+    let mut lines = text_lines(body, false).peekable();
+    if lines.peek().is_none() {
+        lines = text_lines(body, true).peekable();
+    }
+    let mut next = || shorten(lines.next().unwrap_or_default(), max);
+    (next(), next())
+}
+
+fn shorten(line: String, max: usize) -> String {
+    match line.char_indices().nth(max) {
+        Some((cut, _)) => format!("{}…", &line[..cut]),
+        None => line,
     }
 }
 
@@ -334,7 +349,7 @@ pub fn search_text(body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{preview, search_text};
+    use super::{preview, search_text, untitled_lines};
 
     #[test]
     fn search_text_keeps_words_and_drops_syntax() {
@@ -411,6 +426,21 @@ Garden log"
         // only the first line, and only when it is the title
         assert_eq!(preview("Plan", "Intro\n# Plan", 100), "Intro");
         assert_eq!(preview("", "# Heading\nText", 100), "Heading");
+    }
+
+    #[test]
+    fn a_note_without_a_title_is_called_by_its_first_line() {
+        let lines = |body| untitled_lines(body, 100);
+        assert_eq!(
+            lines("![photo](a.png)\n# Call **Inès**\n\n- [ ] the ladder\nand more"),
+            ("Call Inès".into(), "the ladder".into())
+        );
+        assert_eq!(lines("Only this"), ("Only this".into(), String::new()));
+        assert_eq!(
+            lines("```\ncode = 1\n```"),
+            ("code = 1".into(), String::new())
+        );
+        assert_eq!(lines(""), (String::new(), String::new()));
     }
 
     #[test]

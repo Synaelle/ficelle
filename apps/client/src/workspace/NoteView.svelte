@@ -17,6 +17,7 @@
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import { tagItems } from '../lib/noteMenu'
+  import { noteName } from '../lib/noteRow'
   import { tagLabel, tagShort } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import Knot from '@app/ui/Knot.svelte'
@@ -613,7 +614,7 @@
             <ul>
               {#each backlinks as link (link.id)}
                 <li>
-                  <button onclick={() => workspace.openLinked(link.id)}>{link.title || t('note.untitled')}</button>
+                  <button onclick={() => workspace.openLinked(link.id)}>{noteName(link)}</button>
                 </li>
               {/each}
             </ul>

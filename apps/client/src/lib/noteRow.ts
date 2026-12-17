@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What a note's row says, shared by the note list and the Simple mode's.
+// What a list says of a note, shared by the note list, the Simple mode's and
+// what else names notes.
 
 import { MATCH_END, MATCH_START } from './backend'
 import { hour12 } from './clock.svelte'
-import { currentLocale } from './i18n.svelte'
+import { currentLocale, t } from './i18n.svelte'
+
+/** What a note is called: its title, or the first line of its text. */
+export const noteName = (note: { title: string; firstLine?: string }): string =>
+  note.title.trim() || note.firstLine || t('note.untitled')
+
+/** The line under its name. A note called by its only line has nothing more
+ * to show, which is not the same as no text. */
+export const noteLine = (note: { firstLine: string; snippet: string }): string =>
+  note.snippet.trim() || (note.firstLine ? '' : t('list.noText'))
 
 /** When a note changed: the hour today, the day this week, the date before. */
 export function when(at: number): string {

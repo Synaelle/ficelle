@@ -4,7 +4,7 @@
 
 use rusqlite::{params, params_from_iter};
 
-use super::Store;
+use super::{Store, list_lines};
 use crate::error::Result;
 use crate::model::{MATCH_END, MATCH_START, SearchHit};
 
@@ -98,7 +98,8 @@ impl Store {
             "SELECT n.id, n.title,
                     CASE WHEN length(notes_fts.body) <= ?5
                          THEN snippet(notes_fts, 1, ?2, ?3, '…', 12) END,
-                    CASE WHEN length(notes_fts.body) > ?5 THEN notes_fts.body END
+                    CASE WHEN length(notes_fts.body) > ?5 THEN notes_fts.body END,
+                    n.body
              FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
              WHERE notes_fts MATCH ?1 AND n.trashed_at IS NULL
              ORDER BY bm25(notes_fts, 10.0, 1.0, 5.0)
@@ -128,9 +129,12 @@ impl Store {
                             .unwrap_or("");
                         snippet_around(&body, term)
                     };
+                    let title: String = row.get(1)?;
+                    let body = row.get_ref(4)?.as_str()?;
                     Ok(SearchHit {
                         note_id: row.get(0)?,
-                        title: row.get(1)?,
+                        first_line: list_lines(&title, body).0,
+                        title,
                         snippet,
                     })
                 },
@@ -174,6 +178,7 @@ impl Store {
                     .unwrap_or("");
                 SearchHit {
                     note_id,
+                    first_line: list_lines(&title, &body).0,
                     snippet: snippet_around(&body, term),
                     title,
                 }

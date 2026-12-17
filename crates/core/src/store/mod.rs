@@ -201,9 +201,15 @@ pub(crate) fn clean_text(text: &str) -> String {
         .collect()
 }
 
-/// The first line of a body, shortened, for lists.
-fn preview(title: &str, body: &str) -> String {
-    crate::preview::preview(title, body, 140)
+/// What a list shows of a note's text: the line it is called by when it has
+/// no title, and the line under it.
+fn list_lines(title: &str, body: &str) -> (String, String) {
+    const MAX: usize = 140;
+    if title.trim().is_empty() {
+        crate::preview::untitled_lines(body, MAX)
+    } else {
+        (String::new(), crate::preview::preview(title, body, MAX))
+    }
 }
 
 const NOTE_COLUMNS: &str =
@@ -227,11 +233,13 @@ fn note_from_row(row: &Row<'_>) -> rusqlite::Result<Note> {
 fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NoteSummary> {
     let title: String = row.get(2)?;
     let body: String = row.get(3)?;
+    let (first_line, snippet) = list_lines(&title, &body);
     Ok(NoteSummary {
         id: row.get(0)?,
         folder_id: row.get(1)?,
-        snippet: preview(&title, &body),
         title,
+        first_line,
+        snippet,
         pinned: row.get(4)?,
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
@@ -397,9 +405,12 @@ mod tests {
 
     #[test]
     fn preview_keeps_the_first_line_and_shortens() {
-        assert_eq!(preview("", "one\n\ntwo   three"), "one");
+        assert_eq!(
+            list_lines("", "one\n\ntwo   three"),
+            ("one".into(), "two three".into())
+        );
         let long = "word ".repeat(100);
-        let p = preview("", &long);
+        let (p, _) = list_lines("", &long);
         assert!(p.ends_with('…'));
         assert_eq!(p.chars().count(), 141);
     }

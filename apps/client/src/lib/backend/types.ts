@@ -21,6 +21,8 @@ export interface NoteSummary {
   id: Id
   folderId: Id | null
   title: string
+  /** The first line of its text when it has no title. */
+  firstLine: string
   snippet: string
   pinned: boolean
   updatedAt: Timestamp
@@ -127,6 +129,8 @@ export interface FilesInfo {
 export interface SearchHit {
   noteId: Id
   title: string
+  /** The first line of its text when it has no title. */
+  firstLine: string
   /** Matches are wrapped in U+0002 and U+0003. */
   snippet: string
 }
