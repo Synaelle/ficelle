@@ -295,6 +295,13 @@
     color: var(--color-text-muted);
     font-size: 12px;
   }
+  /* the sizes of the note list on a phone */
+  .narrow .top b {
+    font-size: 16px;
+  }
+  .narrow .muted {
+    font-size: 14px;
+  }
   .size {
     flex-shrink: 0;
   }

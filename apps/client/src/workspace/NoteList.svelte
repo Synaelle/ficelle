@@ -850,6 +850,13 @@
     /* it overlaps the search box above the list, which keeps every click */
     pointer-events: none;
   }
+  /* a phone's own list sizes: the title as large as a note's text */
+  .narrow .title {
+    font-size: 16px;
+  }
+  .narrow .snippet {
+    font-size: 14px;
+  }
   .row.selected,
   .row.pressed {
     background: var(--color-selection);

@@ -12,11 +12,16 @@ import { backend } from './backend'
 import { HANDHELD } from './platform'
 
 export type UiSize = 'small' | 'medium' | 'huge'
-export const UI_SIZES: UiSize[] = ['small', 'medium', 'huge']
+/** A phone has no small: its medium is the size phones write at, smaller is
+ * hard to read there. */
+export const UI_SIZES: UiSize[] = HANDHELD ? ['medium', 'huge'] : ['small', 'medium', 'huge']
 
-/** Small is the original size. Huge keeps a 412 px phone at least 317 px wide. */
+/** On a phone medium draws the 16 px of a note or a row at 17, the iPhone's
+ * body text, 14 at 15 (its second line) and 12 at 13 (its footnotes). Huge
+ * keeps a 412 px phone at least 317 px wide. */
+const PHONE_MEDIUM = 17 / 16
 const SCALES: Record<UiSize, number> = HANDHELD
-  ? { small: 1, medium: 1.02, huge: 1.3 }
+  ? { small: PHONE_MEDIUM, medium: PHONE_MEDIUM, huge: 1.3 }
   : { small: 1, medium: 1.1, huge: 1.25 }
 /** Layouts are checked down to 317 px, the width of Huge on a usual phone. */
 const MAX_PHONE_SCALE = 1.3
