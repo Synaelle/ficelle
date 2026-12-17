@@ -236,6 +236,14 @@
 @media (pointer: coarse) {
   .prose ul[data-type='taskList'] li > label {
     position: relative;
+    display: grid;
+    place-items: center;
+    height: 34px;
+    margin-top: 0;
+  }
+  /* the first line level with the middle of its box */
+  .prose ul[data-type='taskList'] li > div {
+    padding-top: calc((34px - 1lh) / 2);
   }
   .prose ul[data-type='taskList'] li > label::before {
     content: '';
