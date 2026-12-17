@@ -28,7 +28,7 @@
     display: grid;
     place-items: center;
     min-width: 48px;
-    height: 32px;
+    height: 36px;
     padding: 0 var(--space-3);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-control);

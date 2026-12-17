@@ -77,6 +77,8 @@ export const MIN_BOUNDARY_CONTRAST = 3
 const BOUNDARY_PAIRS: [PaletteKey, PaletteKey][] = [
   ['borderStrong', 'bg'],
   ['borderStrong', 'surface'],
+  // a button or a field in a settings group
+  ['borderStrong', 'surface2'],
 ]
 
 /** What in a palette is too hard to read, empty when all of it reads well. */
