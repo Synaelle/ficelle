@@ -733,6 +733,8 @@
 
   /** The plain text of the paste being read. */
   let pastedPlain = ''
+  /** Ctrl+Shift+V is being pressed: the text goes in as it is written. */
+  let pasteAsText = false
   let stopDrops: (() => void) | null = null
   // the table and image bars are placed from the page's boxes: a narrower
   // or wider note (the window, the pane divider) moves them without a
@@ -793,15 +795,24 @@
         handleDOMEvents: {
           copy: (view, event) => copySelectedImage(view.state.selection, event, false),
           cut: (view, event) => copySelectedImage(view.state.selection, event, true),
+          keydown: (_view, event) => {
+            pasteAsText = event.shiftKey && event.key.toLowerCase() === 'v'
+            return false
+          },
+          keyup: () => {
+            pasteAsText = false
+            return false
+          },
           // kept for transformPastedHTML, which is given the HTML alone
           paste: (_view, event) => {
             pastedPlain = event.clipboardData?.getData('text/plain') ?? ''
             return false
           },
-          // a wiki link opens its note (handleClickOn), its `#` address
-          // would also be followed and change the page's own
+          // links are followed by handleClick and handleClickOn: the page
+          // would go to a wiki link's `#` address, and open a web one again
+          // on Ctrl+click
           click: (_view, event) => {
-            if ((event.target as Element | null)?.closest?.('a[data-wiki]')) event.preventDefault()
+            if ((event.target as Element | null)?.closest?.('a')) event.preventDefault()
             return false
           },
         },
@@ -822,6 +833,17 @@
             view.pasteText(text.replace(/[\f\v]/g, '\n'))
             return true
           }
+          // put in here: after a paste of its own the editor still turns
+          // `**bold**` into bold. A code block takes any text as it is
+          const at = view.state.selection.$from
+          if (pasteAsText && text && !at.parent.type.spec.code) {
+            view.dispatch(
+              view.state.tr
+                .replaceSelection(pastedText(text, at, prefs.evenLines))
+                .scrollIntoView(),
+            )
+            return true
+          }
           // a copied image file or picture the page gets only as a path, or not
           // at all: the app reads it from the system clipboard instead
           if (backend.native && data && copiedImage(data, text)) {
@@ -830,7 +852,7 @@
           }
           // a copy from a note carries its exact content, and a code block keeps text as is
           if (event.clipboardData?.getData('text/html').includes('data-pm-slice')) return false
-          if (view.state.selection.$from.parent.type.spec.code) return false
+          if (at.parent.type.spec.code) return false
           if (!editor || !looksLikeMarkdown(text)) return false
           const written =
             prefs.evenLines && editor.markdown ? keepBlankLines(text, editor.markdown) : text
@@ -870,17 +892,21 @@
             return true
           }
           // a web or mail link opens outside once asked, and the note stays
-          // where it is: a link's text can say something else than its address
+          // where it is: a link's text can say something else than its
+          // address. Ctrl+click is meant, it opens at once
           if (/^(https?|mailto):/i.test(href)) {
             event.preventDefault()
-            void overlay
-              .ask(t('editor.openLinkAsk', { address: href }), { confirmLabel: t('menu.open') })
-              .then((yes) => {
-                if (!yes) return
-                backend
-                  .openLink(href)
-                  .catch((err: unknown) => toasts.push(t('editor.link'), shownError(err, 'LINK')))
-              })
+            const open = () =>
+              backend
+                .openLink(href)
+                .catch((err: unknown) => toasts.push(t('editor.link'), shownError(err, 'LINK')))
+            if (event.ctrlKey || event.metaKey) void open()
+            else
+              void overlay
+                .ask(t('editor.openLinkAsk', { address: href }), { confirmLabel: t('menu.open') })
+                .then((yes) => {
+                  if (yes) void open()
+                })
             return true
           }
           if (!href.startsWith(ATTACHMENT_PREFIX)) return false
