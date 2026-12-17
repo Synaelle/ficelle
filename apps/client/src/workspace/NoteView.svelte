@@ -8,6 +8,7 @@
   import { findAll, nearest } from '../editor/findText'
   import { hour12 } from '../lib/clock.svelte'
   import Editor from '../editor/Editor.svelte'
+  import Toolbar from '../editor/Toolbar.svelte'
   import ConflictBanner from './ConflictBanner.svelte'
   import { onBack } from '../lib/back'
   import { modal } from '../lib/modal'
@@ -22,7 +23,7 @@
   import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
   import { bindingOf, displayBinding } from '../lib/shortcuts'
   import type { MenuItem } from '../lib/overlay.svelte'
-  import { HANDHELD } from '../lib/platform'
+  import { HANDHELD, TOUCH } from '../lib/platform'
   import { noteWindowsSupported, windowKind } from '../lib/windows'
   import { workspace } from '../lib/workspace.svelte'
 
@@ -33,6 +34,14 @@
   const simple = $derived(simpleMode())
 
   const note = $derived(workspace.current)
+
+  /** On a computer the tools and the note's own buttons share one bar, so
+   * the text starts higher. A finger has the tools by its keyboard, and the
+   * two views as tabs. */
+  const oneBar = !TOUCH
+  /** The main window beside its tags and list, which can be put away. */
+  const hasSides = $derived(!narrow && windowKind().kind === 'main')
+  const sidesLabel = $derived(prefs.sidesHidden ? t('note.showSides') : t('note.hideSides'))
 
   /** Keys the editor has not passed on yet: already not saved. */
   let typing = $state(false)
@@ -141,6 +150,7 @@
   let source = $state(false)
   /** The open editor, for the attachments list to add, mention and remove files. */
   let editorRef: Editor | undefined = $state()
+  const formatting = $derived(editorRef?.formatting())
   let sourceArea: HTMLTextAreaElement | undefined = $state()
   let tagDraft = $state('')
   /** Tags offered while typing one, less those the note has. */
@@ -367,11 +377,12 @@
   class="view"
   class:narrow
   class:simple
+  class:full={prefs.fullWidth}
   aria-label={t('note.label')}
   inert={workspace.making}
 >
   {#if note}
-    <header>
+    <header class:one-bar={oneBar}>
       {#if narrow}
         <button
           class="icon-btn"
@@ -391,7 +402,27 @@
           <Icon name="back" />
         </button>
       {/if}
-      <span class="where"></span>
+      {#if hasSides}
+        <button
+          class="icon-btn"
+          aria-label={sidesLabel}
+          title={`${sidesLabel} (${displayBinding(shortcutFor('sides'))})`}
+          onclick={() => (prefs.sidesHidden = !prefs.sidesHidden)}
+        >
+          <Icon name="sidebar" />
+        </button>
+      {/if}
+      {#if oneBar && !source}
+        <Toolbar
+          inBar
+          editor={formatting?.editor}
+          tick={formatting?.tick ?? 0}
+          onlink={() => editorRef?.addLink()}
+          onimage={() => editorRef?.pickImages()}
+        />
+      {:else}
+        <span class="where"></span>
+      {/if}
       <!-- a small mark instead of words that would flash with every pause in
            typing: a breathing dot while saving, a check once saved. Only a
            failure is said aloud, saving itself is not worth a word -->
@@ -409,6 +440,12 @@
           </span>
         {/if}
       </span>
+      {#if oneBar}
+        <button class="raw" aria-pressed={source} onclick={() => (source = !source)}>
+          <Icon name="code" size={16} />
+          {t('note.raw')}
+        </button>
+      {/if}
       {#if !simple}
         <button
           class="icon-btn"
@@ -520,7 +557,7 @@
         </div>
 
         <!-- the formatted note, or its Markdown to edit as text -->
-        {#if !simple}<div class="views" role="tablist" aria-label={t('note.view')}>
+        {#if !simple && !oneBar}<div class="views" role="tablist" aria-label={t('note.view')}>
             {#each [false, true] as raw (raw)}
               <button
                 class="view-tab"
@@ -558,6 +595,7 @@
               bind:this={editorRef}
               noteId={note.id}
               markdown={note.body}
+              toolbar={!oneBar}
               start={simple && workspace.fresh === note.id}
               onstart={() => (workspace.fresh = null)}
               onchange={(body) => ((typing = false), workspace.edit({ body }))}
@@ -575,9 +613,7 @@
             <ul>
               {#each backlinks as link (link.id)}
                 <li>
-                  <button onclick={() => workspace.openLinked(link.id)}
-                    >{link.title || t('note.untitled')}</button
-                  >
+                  <button onclick={() => workspace.openLinked(link.id)}>{link.title || t('note.untitled')}</button>
                 </li>
               {/each}
             </ul>
@@ -678,6 +714,37 @@
     padding: var(--space-3) var(--space-3) var(--space-2);
     border-bottom: 0;
     background: inherit;
+  }
+  .view > .one-bar {
+    gap: var(--space-1);
+    border-bottom: 1px solid var(--color-border);
+  }
+  /* the first icon on the margin of the files under the note */
+  .view:not(.narrow) > .one-bar {
+    padding-left: var(--space-5);
+  }
+  .raw {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    height: 32px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: none;
+    color: var(--color-text-muted);
+  }
+  .raw[aria-pressed='true'] {
+    color: var(--color-accent-text);
+  }
+  @media (hover: hover) {
+    .raw:hover {
+      background: var(--color-surface-2);
+    }
+    .raw:not([aria-pressed='true']):hover {
+      color: var(--color-text);
+    }
   }
   /* the arrow and the last icon on the page's margins, as in the list */
   .narrow > header {
@@ -819,14 +886,23 @@
     display: none;
   }
   article {
-    /* the note takes the whole pane, as wide as the window makes it, and at
-       least its height, so a tap on the blank part under it lands here */
+    /* the page is the whole pane, and at least its height, so a tap on the
+       blank part under the text lands here. The lines stop at some 90
+       letters: longer, the eye loses the next one */
+    --line: 656px;
     min-height: 100%;
-    padding: var(--space-6) var(--space-6) 120px;
+    padding: var(--space-5) max(var(--space-6), (100% - var(--line)) / 2) 120px;
+  }
+  .full article {
+    --line: 100%;
   }
   /* on a phone the text starts as high as it can */
   .narrow article {
     padding: var(--space-1) var(--space-4) 120px;
+  }
+  /* clear of the line under the bar */
+  .narrow > .one-bar ~ .scroll article {
+    padding-top: var(--space-4);
   }
   /* the editor's bar sits at the bottom of a touch screen, above the
      system's gesture bar: the note ends clear of both */
@@ -858,7 +934,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-3);
-    margin: var(--space-1) 0 var(--space-2);
+    margin: var(--space-1) 0 var(--space-3);
     font-family: var(--font-ui);
     font-size: 13px;
   }

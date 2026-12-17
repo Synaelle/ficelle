@@ -111,8 +111,9 @@
   })
   /** The open note, or the one just moved to its own window. */
   const selected = $derived(workspace.current?.id ?? workspace.inWindow)
-  /** Some note listed has tags: every row gets their line. */
-  const withTags = $derived(listed.some((note) => note.tags.length > 0))
+  /** Some note listed has tags: on a phone every row gets their line, beside
+   * a note they sit before the preview. */
+  const withTags = $derived(narrow && listed.some((note) => note.tags.length > 0))
 
   /** A note's tags as its chips name them, in the order they read. */
   function chipsOf(tags: string[]) {
@@ -125,7 +126,7 @@
       .sort((a, b) => a.label.localeCompare(b.label, currentLocale(), { sensitivity: 'base' }))
   }
 
-  /** Keeps the chips that fit on the row's line and counts the others in a
+  /** Keeps the chips that fit in their part of the row and counts the others in a
    * last chip, "+2". The first chip, when alone and too long, ends in an
    * ellipsis instead. Its value, the tags as shown, only says when to fit
    * again. */
@@ -153,8 +154,9 @@
       }
       for (const chip of chips.slice(shown)) chip.hidden = true
     }
+    // the row, not the chips: hiding some makes their own box narrower
     const resized = new ResizeObserver(fit)
-    resized.observe(box)
+    if (box.parentElement) resized.observe(box.parentElement)
     return { update: fit, destroy: () => resized.disconnect() }
   }
 
@@ -279,6 +281,19 @@
     )
   }
 </script>
+
+{#snippet chips(tags: string[])}
+  <span class="chips" use:fitChips={tags.join('\n')}>
+    {#each chipsOf(tags) as chip (chip.tag)}
+      <span class="chip" title={tagLabel(chip.tag)}
+        >{#if chip.color}<span class="tag-mark" data-color={chip.color}></span>{/if}<span
+          class="label">{chip.label}</span
+        ></span
+      >
+    {/each}
+    <span class="chip more" hidden></span>
+  </span>
+{/snippet}
 
 {#snippet newNote()}
   <button
@@ -575,23 +590,16 @@
                   >{/if}
                 <span class="name">{note.title || t('note.untitled')}</span>
               </span>
-              <!-- an empty line would read as a gap between the title and the tags -->
-              <span class="snippet" class:blank={!note.snippet.trim()}
-                >{note.snippet.trim() ? note.snippet : t('list.noText')}</span
-              >
+              <span class="under">
+                {#if !narrow && note.tags.length}{@render chips(note.tags)}{/if}
+                <!-- an empty line would read as a gap between the title and the tags -->
+                <span class="snippet" class:blank={!note.snippet.trim()}
+                  >{note.snippet.trim() ? note.snippet : t('list.noText')}</span
+                >
+              </span>
               <!-- the list measures one row for all: when any note has tags,
                    every row keeps the line for them -->
-              {#if withTags}
-                <span class="chips" use:fitChips={note.tags.join('\n')}>
-                  {#each chipsOf(note.tags) as chip (chip.tag)}
-                    <span class="chip" title={tagLabel(chip.tag)}
-                      >{#if chip.color}<span class="tag-mark" data-color={chip.color}
-                        ></span>{/if}<span class="label">{chip.label}</span></span
-                    >
-                  {/each}
-                  <span class="chip more" hidden></span>
-                </span>
-              {/if}
+              {#if withTags}{@render chips(note.tags)}{/if}
               <span class="date">{when(note.updatedAt)}</span>
             </button>
             {#if trash}
@@ -869,6 +877,26 @@
   .conflicted {
     display: inline-flex;
     color: var(--color-accent);
+  }
+  /* the line under the title, as tall with tags as without: the virtual list
+     needs rows of one height */
+  .under {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    min-height: 19px;
+  }
+  .under .snippet {
+    flex: 1;
+    min-width: 0;
+  }
+  /* the preview keeps a good part of the line */
+  .under .chips {
+    flex: none;
+    max-width: 55%;
+    margin-top: 0;
   }
   .chips {
     grid-column: 1 / -1;

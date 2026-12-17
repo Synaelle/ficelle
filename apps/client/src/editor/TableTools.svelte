@@ -76,9 +76,9 @@
     if (!where || !host) return ''
     const box = where.table.getBoundingClientRect()
     const frame = host.getBoundingClientRect()
-    const width = bar?.offsetWidth ?? 0
-    // above the table's right corner, reaching into the gap under the
-    // toolbar (--space-3) if needed, or under the table when it starts the
+    const width = bar?.getBoundingClientRect().width ?? 0
+    // above the table's right corner, reaching into the gap over the
+    // text (--space-3) if needed, or under the table when it starts the
     // note: never over the header row
     const top = box.top - frame.top - 38
     const left = Math.max(0, box.right - frame.left - width)

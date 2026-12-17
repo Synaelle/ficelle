@@ -99,6 +99,11 @@ export interface Prefs {
   /** Pane widths in px, set by dragging the dividers. */
   sidebarWidth: number
   listWidth: number
+  /** The tags and the list put away beside an open note. */
+  sidesHidden: boolean
+  /** A note's lines run the whole pane instead of stopping where they are
+   * still easy to follow. */
+  fullWidth: boolean
   /** This install's random id for feedback, made on first use. */
   feedbackInstall: string
   /** Dev and preview builds: the folder picked for issue reports on a
@@ -160,6 +165,8 @@ export const DEFAULT_PREFS: Prefs = {
   autoLockMinutes: 15,
   sidebarWidth: 220,
   listWidth: 320,
+  sidesHidden: false,
+  fullWidth: false,
   feedbackInstall: '',
   reportFolder: null,
   windowsText: false,

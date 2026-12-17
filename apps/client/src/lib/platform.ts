@@ -21,6 +21,8 @@ export const HANDHELD =
 /** A phone, not a tablet: turned sideways it is wide enough for three
  * panes, but with the keyboard up the note would have no room left. */
 export const PHONE = HANDHELD && Math.min(screen.width, screen.height) < 600
+/** A finger is the main pointer: the note's tools sit by the keyboard. */
+export const TOUCH = window.matchMedia('(pointer: coarse)').matches
 export const WINDOWS = PLATFORM === 'windows'
 export const LINUX = PLATFORM === 'linux'
 /** Windows or Linux. */

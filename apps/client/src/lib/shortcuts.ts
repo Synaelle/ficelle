@@ -16,6 +16,7 @@ export const ACTIONS = [
   'trash',
   'back',
   'settings',
+  'sides',
   'syncNow',
   'bold',
   'italic',
@@ -40,6 +41,7 @@ export const DEFAULT_SHORTCUTS: Record<ActionId, string> = {
   // Alt+Left moves by a word in a Mac's text, where back is Cmd+[
   back: isMac ? 'Mod+[' : 'Alt+ArrowLeft',
   settings: 'Mod+,',
+  sides: 'F9',
   syncNow: 'Mod+S',
   bold: 'Mod+B',
   italic: 'Mod+I',

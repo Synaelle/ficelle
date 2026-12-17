@@ -40,7 +40,7 @@
   import TableTools from './TableTools.svelte'
   import Toolbar from './Toolbar.svelte'
   import WikiSuggest from './WikiSuggest.svelte'
-  import { HANDHELD, MOBILE } from '../lib/platform'
+  import { HANDHELD, MOBILE, TOUCH } from '../lib/platform'
   import { pageZoom } from '../lib/uiSize'
   import './editor.css'
 
@@ -51,6 +51,7 @@
     onpending,
     onopenlink,
     loose = false,
+    toolbar = true,
     start = false,
     onstart,
     find = '',
@@ -66,6 +67,8 @@
     /** A file opened with the app, outside the notes: nothing here reads or
      * writes the notes (no attachments, no links to notes). */
     loose?: boolean
+    /** Off when the page shows the formatting buttons itself. */
+    toolbar?: boolean
     /** The caret goes in the text once it is there, a new note's. */
     start?: boolean
     onstart?: () => void
@@ -81,9 +84,13 @@
   /** Typing with no such pause is turned into markdown this often all the
    * same, so it is saved and reaches the other devices while it goes on. */
   const SERIALIZE_AT_MOST_MS = 2000
+  /** What the formatting buttons work on when the page shows them itself. */
+  export const formatting = () => ({ editor: editor ?? undefined, tick })
+  export const addLink = () => void promptLink()
+  export const pickImages = () => fileInput.click()
+
   /** Touch screens have the toolbar fixed over the bottom of the note: the
    * caret is kept above it, not just inside the window. */
-  const TOUCH = window.matchMedia('(pointer: coarse)').matches
   const CLEAR_BELOW = TOUCH ? 96 : 5
 
   /** The keyboard opening shrinks the window: the caret goes back above it. */
@@ -1060,7 +1067,7 @@
     // above the image, or just inside its top edge when the toolbar is in the way
     const top = box.top - host.top - 44
     // kept inside the note on its right too
-    const room = host.width - (imageBar?.offsetWidth ?? 0)
+    const room = host.width - (imageBar?.getBoundingClientRect().width ?? 0)
     const left = Math.max(0, Math.min(box.left - host.left, room))
     const zoom = pageZoom()
     return `top:${(top < 0 ? box.top - host.top + 8 : top) / zoom}px;left:${left / zoom}px`
@@ -1076,7 +1083,7 @@
 </script>
 
 <div class="editor">
-  {#if editor}
+  {#if editor && toolbar}
     <Toolbar
       {editor}
       {tick}

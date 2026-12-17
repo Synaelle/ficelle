@@ -1,27 +1,32 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Formatting buttons. Sticks to the top of the note while scrolling, on
-     one row: the last ones that do not fit are in a menu behind the dots. On
-     touch screens it sits at the bottom instead, which is just above the
-     keyboard since the page shrinks when the keyboard opens, and shows Undo
-     and the five most used: Redo and the rest are in a sheet behind More,
-     with their names. -->
+<!-- Formatting buttons, on one row: the last ones that do not fit are in a
+     menu behind the dots. They sit in the bar over the note, or stick to the
+     top of a file while scrolling. On touch screens they sit at the bottom
+     instead, which is just above the keyboard since the page shrinks when the
+     keyboard opens, and show Undo and the five most used: Redo and the rest
+     are in a sheet behind More, with their names. -->
 <script lang="ts">
-  import type { Editor } from '@tiptap/core'
+  import type { ChainedCommands, Editor } from '@tiptap/core'
   import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import { overlay } from '../lib/overlay.svelte'
   import type { IconName } from '../lib/icons/sets'
   import { prefs, shortcutFor, simpleMode } from '../lib/prefs.svelte'
   import { displayBinding, type ActionId } from '../lib/shortcuts'
+  import { TOUCH } from '../lib/platform'
 
   let {
     editor,
     tick,
+    inBar = false,
     onlink,
     onimage,
   }: {
-    editor: Editor
+    /** None while a note opens: the buttons stay in place and do nothing. */
+    editor: Editor | undefined
     tick: number
+    /** In the bar over the note, with the note's own buttons beside it. */
+    inBar?: boolean
     onlink: () => void
     /** None for a file outside the notes, which keeps no pictures. */
     onimage?: () => void
@@ -38,93 +43,94 @@
     quick?: true
   }
 
-  const TOUCH = window.matchMedia('(pointer: coarse)').matches
-
-  const chain = () => editor.chain().focus()
+  const apply = (act: (chain: ChainedCommands) => ChainedCommands) => {
+    if (editor) act(editor.chain().focus()).run()
+  }
+  const is = (name: string) => !!editor?.isActive(name)
   const tools: Tool[] = [
     {
       icon: 'bold',
       quick: true,
       label: () => t('editor.bold'),
       action: 'bold',
-      run: () => chain().toggleBold().run(),
-      active: () => editor.isActive('bold'),
+      run: () => apply((c) => c.toggleBold()),
+      active: () => is('bold'),
     },
     {
       icon: 'italic',
       quick: true,
       label: () => t('editor.italic'),
       action: 'italic',
-      run: () => chain().toggleItalic().run(),
-      active: () => editor.isActive('italic'),
+      run: () => apply((c) => c.toggleItalic()),
+      active: () => is('italic'),
     },
     {
       icon: 'strike',
       label: () => t('editor.strike'),
       action: 'strike',
-      run: () => chain().toggleStrike().run(),
-      active: () => editor.isActive('strike'),
+      run: () => apply((c) => c.toggleStrike()),
+      active: () => is('strike'),
     },
     {
       icon: 'heading',
       quick: true,
       label: () => t('editor.heading'),
-      run: () => chain().toggleHeading({ level: 2 }).run(),
-      active: () => editor.isActive('heading'),
+      run: () => apply((c) => c.toggleHeading({ level: 2 })),
+      active: () => is('heading'),
     },
     {
       icon: 'list',
       quick: true,
       label: () => t('editor.bulletList'),
-      run: () => chain().toggleBulletList().run(),
-      active: () => editor.isActive('bulletList'),
+      run: () => apply((c) => c.toggleBulletList()),
+      active: () => is('bulletList'),
     },
     {
       icon: 'listOrdered',
       label: () => t('editor.orderedList'),
-      run: () => chain().toggleOrderedList().run(),
-      active: () => editor.isActive('orderedList'),
+      run: () => apply((c) => c.toggleOrderedList()),
+      active: () => is('orderedList'),
     },
     {
       icon: 'tasks',
       label: () => t('editor.checklist'),
       action: 'checklist',
-      run: () => chain().toggleTaskList().run(),
-      active: () => editor.isActive('taskList'),
+      run: () => apply((c) => c.toggleTaskList()),
+      active: () => is('taskList'),
     },
     {
       icon: 'quote',
       label: () => t('editor.quote'),
-      run: () => chain().toggleBlockquote().run(),
-      active: () => editor.isActive('blockquote'),
+      run: () => apply((c) => c.toggleBlockquote()),
+      active: () => is('blockquote'),
     },
     {
       icon: 'inlineCode',
       label: () => t('editor.inlineCode'),
       action: 'code',
-      run: () => chain().toggleCode().run(),
-      active: () => editor.isActive('code'),
+      run: () => apply((c) => c.toggleCode()),
+      active: () => is('code'),
     },
     {
       icon: 'code',
       label: () => t('editor.code'),
       // the code shortcut makes inline code, a code block has none
-      run: () => chain().toggleCodeBlock().run(),
-      active: () => editor.isActive('codeBlock'),
+      run: () => apply((c) => c.toggleCodeBlock()),
+      active: () => is('codeBlock'),
     },
     {
       icon: 'link',
       label: () => t('editor.link'),
       action: 'link',
       run: () => onlink(),
-      active: () => editor.isActive('link'),
+      active: () => is('link'),
     },
     {
       icon: 'table',
       label: () => t('editor.table'),
-      run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+      run: () => apply((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
       // a table holds no table, a Markdown file could not keep it
-      disabled: () => editor.isActive('table'),
+      disabled: () => is('table'),
     },
     { icon: 'image', quick: true, label: () => t('editor.image'), run: () => onimage?.() },
   ]
@@ -139,14 +145,14 @@
   const undo: Tool = {
     icon: 'undo',
     label: () => t('editor.undo'),
-    run: () => chain().undo().run(),
-    disabled: () => !editor.can().undo(),
+    run: () => apply((c) => c.undo()),
+    disabled: () => !editor?.can().undo(),
   }
   const redo: Tool = {
     icon: 'redo',
     label: () => t('editor.redo'),
-    run: () => chain().redo().run(),
-    disabled: () => !editor.can().redo(),
+    run: () => apply((c) => c.redo()),
+    disabled: () => !editor?.can().redo(),
   }
 
   /** An icon button's width, see .icon-btn. */
@@ -198,6 +204,7 @@
 <div
   class="toolbar"
   class:named={simple}
+  class:in-bar={inBar}
   role="toolbar"
   aria-label={t('editor.toolbar')}
   bind:clientWidth={width}
@@ -254,6 +261,18 @@
     padding: var(--space-1) 0;
     background: var(--color-surface);
     border-bottom: 1px solid var(--color-border);
+  }
+  .in-bar {
+    position: static;
+    flex: 1;
+    flex-wrap: nowrap;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .in-bar::before {
+    content: none;
   }
   /* stuck, the bar can sit a pixel or two under the pane's top edge
      (WebKit rounds it): the text scrolling past is covered up to the edge */

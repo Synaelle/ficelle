@@ -100,7 +100,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: 0 var(--space-3) var(--space-2) var(--space-5);
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
     color: var(--color-text-muted);
     border-bottom: 1px solid var(--color-border);
   }
@@ -119,6 +119,12 @@
   }
   .lead {
     display: grid;
+  }
+  /* no line over it there, the header's own room is enough */
+  @media (pointer: coarse) {
+    .find {
+      padding-top: 0;
+    }
   }
   /* a phone's width goes to the words, the arrows keep their 44 px */
   @media (max-width: 40rem) {

@@ -357,6 +357,8 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
               ),
             ),
             flag('evenLines', 'list', 'settings.evenSpacing'),
+            // a phone's lines are never that long
+            flag('fullWidth', 'layoutFull', 'settings.fullWidth', { here: !PHONE }),
           ],
         },
         {

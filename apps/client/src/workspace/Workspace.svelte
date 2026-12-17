@@ -67,7 +67,13 @@
   })
   const room = $derived(width / zoom)
   const narrow = $derived(room < SIDEBAR_MIN + LIST_MIN + NOTE_MIN || PHONE)
-  const showSidebar = $derived(!narrow)
+  /** The open note alone: with none open there is always the list. */
+  const alone = $derived(!narrow && prefs.sidesHidden && workspace.current !== null)
+  const showSidebar = $derived(!narrow && !alone)
+  // the list comes back as it was, not with the caret in its search again
+  $effect(() => {
+    if (alone) searchFocus = 0
+  })
   // A window made smaller narrows the list, then the sidebar, without
   // changing the widths chosen, which come back when it grows again.
   const listShown = $derived(
@@ -120,7 +126,10 @@
 
   const actions: Partial<Record<ActionId, () => void>> = {
     newNote: () => void workspace.create(),
-    search: () => (searchFocus += 1),
+    search: () => {
+      prefs.sidesHidden = false
+      searchFocus += 1
+    },
     // an open note finds in itself (NoteView), with none the list searches
     findInNote: () => !workspace.current && (searchFocus += 1),
     pin: () =>
@@ -129,6 +138,7 @@
     trash: () => workspace.current && void workspace.trash(workspace.current.id),
     back: () => void workspace.back(),
     settings: () => void openSettings(),
+    sides: () => !narrow && workspace.current && (prefs.sidesHidden = !prefs.sidesHidden),
     // the note is saved first, then sent to the server and the paired
     // devices now rather than at the next round; a word says it happened
     syncNow: () =>
@@ -265,7 +275,7 @@
       label={t('workspace.resizeSidebar')}
     />
   {/if}
-  {#if !narrow || !workspace.current}
+  {#if !alone && (!narrow || !workspace.current)}
     {#if simpleMode() && workspace.scope.kind !== 'trash'}
       <SimpleList {searchFocus} onsettings={openSettings} />
     {:else if workspace.files}
@@ -274,7 +284,7 @@
       <NoteList {narrow} width={listShown} {searchFocus} onsettings={openSettings} />
     {/if}
   {/if}
-  {#if !narrow}
+  {#if showSidebar}
     <Splitter
       bind:width={prefs.listWidth}
       min={LIST_MIN}
