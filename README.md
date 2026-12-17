@@ -12,27 +12,21 @@
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Synaelle/ficelle"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/ui/brand/badges/obtainium-dark.png"><img src="packages/ui/brand/badges/obtainium-light.png" alt="Get it on Obtainium" height="54"></picture></a>
 </p>
 
-# Android installation
-
-> [!WARNING]
-> Google is starting to block Android apps whose developer has not registered with it, even when you download them outside the Play Store. Ficelle is not registered, so your phone may refuse to install or update it.
-
-You can allow it once in your phone's settings.
-
-1. Turn on Developer options. On most phones, open About phone in Settings and tap Build number seven times.
-2. In Settings, open System, then Developer options, and turn on Allow apps from unverified developers.
-3. Follow the steps on screen, which can include a restart, then wait 24 hours.
-4. Choose to allow these apps indefinitely. If you choose seven days, updates stop installing after that.
-5. Open the APK and tap Install anyway.
-
-Installing from a computer with `adb install` works without the wait. Google explains the setting on [its help page](https://support.google.com/android/answer/17588095).
-
 # Features
 
 - Notes are [Markdown](docs/markdown.md), with images that work like in a word processor.
 - Every note keeps its earlier versions.
 - Local sync between devices on the same network, with no account or server.
 - Server sync from anywhere, through [your own server](docs/self-hosting-docker.md).
+
+# Android installation
+
+> [!WARNING]
+> Google is starting to block Android apps whose developer has not registered with it, and Ficelle is not registered. Your phone may refuse to install or update it until you [allow it in the settings](docs/android.md), which includes a 24 hour wait.
+
+# Help
+
+Ask in [Discussions](https://github.com/Synaelle/ficelle/discussions), report a problem in [Issues](https://github.com/Synaelle/ficelle/issues), or write to me at [synaelle@protonmail.com](mailto:synaelle@protonmail.com).
 
 # Building and contributing
 
