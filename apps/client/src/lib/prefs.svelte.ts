@@ -131,7 +131,7 @@ export const DEFAULT_PREFS: Prefs = {
   pureBlack: false,
   haptics: false,
   language: null,
-  sort: 'folderAsc',
+  sort: 'updatedDesc',
   shortcuts: {},
   uiSize: 'medium',
   phoneMode: 'advanced',
