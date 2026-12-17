@@ -67,14 +67,29 @@
       })}{/if}
   </span>
   {#if count > 0}
-    <button class="icon-btn up" aria-label={t('find.previous')} onclick={() => onstep(-1)}>
+    <button
+      class="icon-btn up"
+      aria-label={t('find.previous')}
+      title={t('find.previous')}
+      onclick={() => onstep(-1)}
+    >
       <Icon name="down" />
     </button>
-    <button class="icon-btn" aria-label={t('find.next')} onclick={() => onstep(1)}>
+    <button
+      class="icon-btn"
+      aria-label={t('find.next')}
+      title={t('find.next')}
+      onclick={() => onstep(1)}
+    >
       <Icon name="down" />
     </button>
   {/if}
-  <button class="icon-btn" aria-label={t('common.close')} onclick={onclose}>
+  <button
+    class="icon-btn"
+    aria-label={t('common.close')}
+    title={t('common.close')}
+    onclick={onclose}
+  >
     <Icon name="close" />
   </button>
 </div>

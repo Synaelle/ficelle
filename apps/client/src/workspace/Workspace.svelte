@@ -285,8 +285,11 @@
     {#if BACKUP_FIRST.includes(workspace.error.kind)}
       <button class="btn" onclick={() => (backingUp = true)}>{t('backups.download')}</button>
     {/if}
-    <button class="icon-btn" aria-label={t('common.close')} onclick={() => (workspace.error = null)}
-      ><Icon name="close" size={16} /></button
+    <button
+      class="icon-btn"
+      aria-label={t('common.close')}
+      title={t('common.close')}
+      onclick={() => (workspace.error = null)}><Icon name="close" size={16} /></button
     >
   </div>
 {/if}

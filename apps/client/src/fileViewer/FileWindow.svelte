@@ -273,7 +273,12 @@
 <main class="file" aria-label={name}>
   <header>
     {#if !DESKTOP}
-      <button class="icon-btn" aria-label={t('common.close')} onclick={() => void leave()}>
+      <button
+        class="icon-btn"
+        aria-label={t('common.close')}
+        title={t('common.close')}
+        onclick={() => void leave()}
+      >
         <Icon name="back" />
       </button>
     {/if}

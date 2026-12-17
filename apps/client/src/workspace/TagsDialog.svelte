@@ -82,8 +82,11 @@
   >
     <header>
       <h2 id="tags-title">{t('tags.title')}</h2>
-      <button class="icon-btn" aria-label={t('common.close')} onclick={close}
-        ><Icon name="close" /></button
+      <button
+        class="icon-btn"
+        aria-label={t('common.close')}
+        title={t('common.close')}
+        onclick={close}><Icon name="close" /></button
       >
     </header>
     <p class="muted">{t('tags.lead')}</p>
@@ -133,6 +136,7 @@
             <button
               class="icon-btn"
               aria-label={t('tags.options', { name: tag.name })}
+              title={t('tags.options', { name: tag.name })}
               aria-haspopup="menu"
               aria-expanded={menuFor === tag.id}
               onclick={(e) => menu(e.currentTarget, tag)}><Icon name="more" size={16} /></button

@@ -99,8 +99,11 @@
     >
       <header>
         <h2>{t('conflict.title')}</h2>
-        <button class="icon-btn" aria-label={t('common.close')} onclick={() => (comparing = false)}
-          ><Icon name="close" /></button
+        <button
+          class="icon-btn"
+          aria-label={t('common.close')}
+          title={t('common.close')}
+          onclick={() => (comparing = false)}><Icon name="close" /></button
         >
       </header>
       <p class="muted">{t('conflict.help')}</p>

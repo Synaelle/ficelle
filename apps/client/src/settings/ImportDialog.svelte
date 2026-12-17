@@ -178,8 +178,12 @@
   >
     <header>
       <h2>{ficelle ? t('import.ficelleTitle', { app: brand.displayName }) : t('import.title')}</h2>
-      <button class="icon-btn" aria-label={t('common.close')} disabled={busy} onclick={close}
-        ><Icon name="close" /></button
+      <button
+        class="icon-btn"
+        aria-label={t('common.close')}
+        title={t('common.close')}
+        disabled={busy}
+        onclick={close}><Icon name="close" /></button
       >
     </header>
 

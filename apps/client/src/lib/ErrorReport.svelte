@@ -125,6 +125,7 @@
         class="icon-btn"
         type="button"
         aria-label={t('common.close')}
+        title={t('common.close')}
         disabled={busy}
         onclick={close}><Icon name="close" /></button
       >

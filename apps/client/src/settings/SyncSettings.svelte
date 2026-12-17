@@ -450,8 +450,11 @@
 
 {#if viewing}
   <div class="device-head">
-    <button class="icon-btn" aria-label={t('common.back')} onclick={() => (viewingKey = null)}
-      ><Icon name="back" size={16} /></button
+    <button
+      class="icon-btn"
+      aria-label={t('common.back')}
+      title={t('common.back')}
+      onclick={() => (viewingKey = null)}><Icon name="back" size={16} /></button
     >
     <h3>{viewing.name}</h3>
   </div>
@@ -612,6 +615,7 @@
             <button
               class="icon-btn"
               aria-label={t('local.rename')}
+              title={t('local.rename')}
               disabled={local.serverLinked}
               onclick={() => (renaming = local.name)}><Icon name="pencil" size={16} /></button
             >

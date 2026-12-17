@@ -176,8 +176,11 @@
   {:else if page === 'home'}
     <header class="large">
       <h1>{t('settings.title')}</h1>
-      <button class="icon-btn" aria-label={t('common.close')} onclick={close}
-        ><Icon name="close" /></button
+      <button
+        class="icon-btn"
+        aria-label={t('common.close')}
+        title={t('common.close')}
+        onclick={close}><Icon name="close" /></button
       >
     </header>
     <label class="search">

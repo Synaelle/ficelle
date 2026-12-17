@@ -309,7 +309,12 @@
 </script>
 
 {#snippet newNote()}
-  <button class="icon-btn new" aria-label={t('list.newNote')} onclick={() => workspace.create()}>
+  <button
+    class="icon-btn new"
+    aria-label={t('list.newNote')}
+    title={t('list.newNote')}
+    onclick={() => workspace.create()}
+  >
     <Icon name="newNote" />
   </button>
 {/snippet}
@@ -371,7 +376,12 @@
         <UpdateMark onopen={() => onsettings('updates')} />
       {/if}
       {#if narrow}
-        <button class="icon-btn" aria-label={t('sidebar.settings')} onclick={() => onsettings()}>
+        <button
+          class="icon-btn"
+          aria-label={t('sidebar.settings')}
+          title={t('sidebar.settings')}
+          onclick={() => onsettings()}
+        >
           <Icon name="settings" />
         </button>
       {/if}

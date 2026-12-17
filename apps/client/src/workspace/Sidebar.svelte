@@ -73,7 +73,12 @@
     <!-- a tag dropped on the heading goes back to the top -->
     <div class="heading" use:tagDropTarget={(name) => moveTag(name, '')}>
       <span>{t('sidebar.tags')}</span>
-      <button class="icon-btn small" aria-label={t('tags.new')} onclick={() => (addingTag = true)}>
+      <button
+        class="icon-btn small"
+        aria-label={t('tags.new')}
+        title={t('tags.new')}
+        onclick={() => (addingTag = true)}
+      >
         <Icon name="plus" size={14} />
       </button>
     </div>

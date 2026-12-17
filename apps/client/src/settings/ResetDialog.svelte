@@ -75,8 +75,12 @@
     <header>
       <h2 id="reset-title">{aside ? t('unlock.startAgain') : t('reset.title')}</h2>
       {#if !folder}
-        <button class="icon-btn" aria-label={t('common.close')} disabled={busy} onclick={close}
-          ><Icon name="close" /></button
+        <button
+          class="icon-btn"
+          aria-label={t('common.close')}
+          title={t('common.close')}
+          disabled={busy}
+          onclick={close}><Icon name="close" /></button
         >
       {/if}
     </header>

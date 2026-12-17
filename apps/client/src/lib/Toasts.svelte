@@ -33,6 +33,7 @@
       <button
         class="icon-btn"
         aria-label={t('common.close')}
+        title={t('common.close')}
         onclick={() => toasts.dismiss(toast.id)}><Icon name="close" size={14} /></button
       >
     </div>

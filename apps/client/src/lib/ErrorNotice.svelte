@@ -14,8 +14,11 @@
     <button class="btn small" onclick={() => void errorCatch.report()}
       >{t('errorReport.report')}</button
     >
-    <button class="icon-btn" aria-label={t('common.close')} onclick={() => errorCatch.dismiss()}
-      ><Icon name="close" size={14} /></button
+    <button
+      class="icon-btn"
+      aria-label={t('common.close')}
+      title={t('common.close')}
+      onclick={() => errorCatch.dismiss()}><Icon name="close" size={14} /></button
     >
   </div>
 {/if}

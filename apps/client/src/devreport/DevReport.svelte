@@ -198,6 +198,7 @@
                 type="button"
                 class="icon-btn remove"
                 aria-label={t('devReport.removeImage')}
+                title={t('devReport.removeImage')}
                 onclick={() => (images = images.filter((_, j) => j !== i))}
                 ><Icon name="close" size={14} /></button
               >

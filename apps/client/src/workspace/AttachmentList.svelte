@@ -91,7 +91,12 @@
       <h1>{t('files.allTitle')}</h1>
     {/if}
     {#if narrow}
-      <button class="icon-btn" aria-label={t('sidebar.settings')} onclick={() => onsettings()}>
+      <button
+        class="icon-btn"
+        aria-label={t('sidebar.settings')}
+        title={t('sidebar.settings')}
+        onclick={() => onsettings()}
+      >
         <Icon name="settings" />
       </button>
     {/if}

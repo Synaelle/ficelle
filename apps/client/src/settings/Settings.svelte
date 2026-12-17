@@ -114,8 +114,11 @@
       <div class="content">
         <header>
           <h2>{t(sectionLabel(section))}</h2>
-          <button class="icon-btn" aria-label={t('common.close')} onclick={close}
-            ><Icon name="close" /></button
+          <button
+            class="icon-btn"
+            aria-label={t('common.close')}
+            title={t('common.close')}
+            onclick={close}><Icon name="close" /></button
           >
         </header>
 

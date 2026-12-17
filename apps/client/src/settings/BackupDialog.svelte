@@ -158,8 +158,12 @@
   >
     <header>
       <h2>{mode === 'make' ? t('backup.makeTitle') : t('backup.restoreTitle')}</h2>
-      <button class="icon-btn" aria-label={t('common.close')} disabled={busy} onclick={close}
-        ><Icon name="close" /></button
+      <button
+        class="icon-btn"
+        aria-label={t('common.close')}
+        title={t('common.close')}
+        disabled={busy}
+        onclick={close}><Icon name="close" /></button
       >
     </header>
 

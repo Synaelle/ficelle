@@ -344,7 +344,12 @@
   {#if note}
     <header>
       {#if narrow}
-        <button class="icon-btn" aria-label={t('common.back')} onclick={() => workspace.open(null)}>
+        <button
+          class="icon-btn"
+          aria-label={t('common.back')}
+          title={t('common.back')}
+          onclick={() => workspace.open(null)}
+        >
           <Icon name="back" />
         </button>
       {:else if linked}
@@ -386,6 +391,7 @@
       <button
         class="icon-btn"
         aria-label={t('note.options')}
+        title={t('note.options')}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onclick={(e) => noteMenu(e.currentTarget)}
@@ -560,8 +566,11 @@
       >
         <header>
           <h2>{t('note.history')}</h2>
-          <button class="icon-btn" aria-label={t('common.close')} onclick={() => (versions = null)}
-            ><Icon name="close" /></button
+          <button
+            class="icon-btn"
+            aria-label={t('common.close')}
+            title={t('common.close')}
+            onclick={() => (versions = null)}><Icon name="close" /></button
           >
         </header>
         <ul>
