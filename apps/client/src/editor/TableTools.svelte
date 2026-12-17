@@ -44,7 +44,6 @@
     {
       label: t('editor.deleteTable'),
       icon: 'trash',
-      danger: true,
       run: () => chain().deleteTable().run(),
     },
   ]

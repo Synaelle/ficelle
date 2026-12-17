@@ -454,8 +454,8 @@
           >{t('admin.feedback.block_contact')}</button
         >
       {/if}
-      <button class="btn danger" disabled={busy} onclick={remove}
-        >{t('admin.feedback.delete')}</button
+      <button class="btn" disabled={busy} onclick={remove}
+        ><Icon name="trash" size={16} />{t('admin.feedback.delete')}</button
       >
     </div>
   </section>
@@ -527,8 +527,8 @@
               >
             {/if}
           {/each}
-          <button class="btn danger" disabled={busy} onclick={deletePicked}
-            >{t('admin.feedback.delete')}</button
+          <button class="btn" disabled={busy} onclick={deletePicked}
+            ><Icon name="trash" size={16} />{t('admin.feedback.delete')}</button
           >
         {/if}
       </div>
@@ -641,7 +641,7 @@
           >{t('admin.feedback.tokenNew')}</button
         >
         {#if settings.tokenCreatedAt}
-          <button class="btn danger" disabled={busy} onclick={revokeToken}
+          <button class="btn" disabled={busy} onclick={revokeToken}
             >{t('admin.feedback.tokenRevoke')}</button
           >
         {/if}

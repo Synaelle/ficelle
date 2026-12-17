@@ -143,7 +143,7 @@
     margin-bottom: var(--space-4);
     padding: var(--space-3) var(--space-4);
     border: 1px solid var(--color-border-strong);
-    border-left: 3px solid var(--color-accent);
+    border-left: 3px solid var(--color-warning);
     border-radius: var(--radius-popover);
     background: var(--color-surface);
   }

@@ -295,7 +295,7 @@
       )}
       <div class="body">
         {#if security.totp}
-          <button class="btn danger" onclick={disableTotp}>{t('admin.account.turnOff')}</button>
+          <button class="btn" onclick={disableTotp}>{t('admin.account.turnOff')}</button>
         {:else if setup}
           <form class="setup" onsubmit={confirmTotp}>
             <img

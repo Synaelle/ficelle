@@ -520,13 +520,15 @@
   <Group>
     <Row label={t('local.device.forget')}>
       {#if forgetting}
-        <button class="btn danger" onclick={() => viewing && forget(viewing)}
-          >{t('local.device.forgetConfirm', { name: viewing.name })}</button
+        <button class="btn" onclick={() => viewing && forget(viewing)}
+          ><Icon name="trash" size={16} />{t('local.device.forgetConfirm', {
+            name: viewing.name,
+          })}</button
         >
         <button class="btn" onclick={() => (forgetting = false)}>{t('common.cancel')}</button>
       {:else}
-        <button class="btn danger" onclick={() => (forgetting = true)}
-          >{t('local.device.forgetButton')}</button
+        <button class="btn" onclick={() => (forgetting = true)}
+          ><Icon name="trash" size={16} />{t('local.device.forgetButton')}</button
         >
       {/if}
     </Row>
@@ -752,7 +754,7 @@
         <!-- the two buttons beside the label leave it no room on a phone -->
         <p class="settings-help">{t('sync.disconnectHelp')}</p>
         <div class="settings-buttons">
-          <button class="btn danger" onclick={disconnect}>{t('sync.disconnectConfirm')}</button>
+          <button class="btn" onclick={disconnect}>{t('sync.disconnectConfirm')}</button>
           <button class="btn" onclick={() => (confirming = false)}>{t('common.cancel')}</button>
         </div>
       {:else}
@@ -941,7 +943,7 @@
         {#if confirming}
           <p class="settings-help">{t('sync.disconnectHelp')}</p>
           <div class="settings-buttons">
-            <button class="btn danger" type="button" onclick={disconnect}
+            <button class="btn" type="button" onclick={disconnect}
               >{t('sync.disconnectConfirm')}</button
             >
             <button class="btn" type="button" onclick={() => (confirming = false)}

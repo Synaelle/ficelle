@@ -396,7 +396,6 @@
     flex: none;
     margin-top: calc((52px - 30px) / 2 - var(--space-1));
     place-items: center;
-    color: var(--color-accent);
   }
   .screen :global(.settings-row:has(> .tile))::before {
     left: calc(var(--space-4) + var(--space-3) + 30px);
@@ -432,7 +431,7 @@
     padding: 0 var(--space-2) 0 0;
     border: 0;
     background: none;
-    color: var(--color-accent-text);
+    color: var(--color-text);
     font: inherit;
     font-size: 16px;
   }

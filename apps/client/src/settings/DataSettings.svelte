@@ -473,7 +473,7 @@
 
 <Group>
   <Row label={t('reset.title')} icon="trash">
-    <button class="btn danger" onclick={onreset}>{t('reset.start')}</button>
+    <button class="btn" onclick={onreset}>{t('reset.start')}</button>
   </Row>
 </Group>
 

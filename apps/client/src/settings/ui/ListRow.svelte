@@ -99,8 +99,6 @@
     flex: none;
     display: grid;
     place-items: center;
-    /* the icon in the accent: the colour says "a setting", not which kind */
-    color: var(--color-accent);
   }
   .tile :global(.icon) {
     color: inherit;

@@ -16,6 +16,7 @@
   import { channelSwitch, notesSynced } from './channelChange.svelte'
   import { namedError, shownError, type ShownError } from './errors'
   import ErrorText from './ErrorText.svelte'
+  import Icon from './icons/Icon.svelte'
   import { t } from './i18n.svelte'
   import { modal } from './modal'
   import { overlay } from './overlay.svelte'
@@ -151,7 +152,7 @@
       {:else if step === 'warn'}
         <p id="channel-switch-text">{t('backToStable.warning')}</p>
         <div class="actions">
-          <button class="btn danger" disabled={left > 0} onclick={() => channelSwitch.confirmBack()}
+          <button class="btn" disabled={left > 0} onclick={() => channelSwitch.confirmBack()}
             >{t('backToStable.switch')}{left > 0 ? ` (${left})` : ''}</button
           >
           <button class="btn" onclick={() => channelSwitch.waitForStable()}
@@ -194,8 +195,10 @@
         <ol>
           <li>
             {t('backToStable.stepUninstall', { appName: brand.displayName })}
-            <button class="btn danger" onclick={() => void uninstall()}
-              >{t('backToStable.uninstall', { appName: brand.displayName })}</button
+            <button class="btn" onclick={() => void uninstall()}
+              ><Icon name="trash" size={16} />{t('backToStable.uninstall', {
+                appName: brand.displayName,
+              })}</button
             >
           </li>
           <li>
@@ -269,9 +272,6 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
-  }
-  .danger:disabled {
-    opacity: 0.6;
   }
   /* a finger's reach: one button per line, the main one first */
   @media (pointer: coarse) {

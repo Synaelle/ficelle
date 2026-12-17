@@ -254,22 +254,6 @@ select {
     background: var(--color-accent-pressed);
   }
 }
-.btn.danger {
-  color: var(--color-danger);
-}
-/* the confirming button of a dangerous action: red text on the accent was
-   unreadable, a danger fill with the background colour as text is not */
-.btn.primary.danger {
-  background: var(--color-danger);
-  border-color: var(--color-danger);
-  color: var(--color-bg);
-}
-@media (hover: hover) {
-  .btn.primary.danger:hover {
-    background: var(--color-danger);
-    opacity: 0.88;
-  }
-}
 .btn:disabled {
   opacity: 0.5;
   cursor: default;

@@ -71,7 +71,6 @@ export function tagMenuItems(
     {
       label: t('tags.deleteFrom', { count: tag.noteCount }),
       icon: 'trash',
-      danger: true,
       run: () => void remove(),
     },
   ]

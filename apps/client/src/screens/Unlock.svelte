@@ -289,9 +289,7 @@
               >
             {/if}
             <p class="muted small">{t('unlock.syncedHelp')}</p>
-            <button class="btn danger" onclick={() => (resetting = true)}
-              >{t('unlock.startAgain')}</button
-            >
+            <button class="btn" onclick={() => (resetting = true)}>{t('unlock.startAgain')}</button>
           </div>
         {/if}
       </div>

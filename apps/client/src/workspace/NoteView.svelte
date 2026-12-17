@@ -295,7 +295,6 @@
     const trash: MenuItem = {
       label: t('note.trash'),
       icon: 'trash',
-      danger: true,
       run: () => void workspace.trash(id),
     }
     const tags: MenuItem = {
@@ -999,7 +998,7 @@
   }
   .view-tab.on {
     color: var(--color-text);
-    border-bottom-color: var(--color-accent);
+    border-bottom-color: var(--color-text);
   }
   @media (pointer: coarse) {
     .view-tab {
@@ -1122,7 +1121,7 @@
   }
   .reason {
     font-size: 12px;
-    color: var(--color-accent);
+    color: var(--color-text-muted);
   }
   .opening {
     font-size: 12px;

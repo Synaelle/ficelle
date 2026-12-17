@@ -145,7 +145,7 @@
               onclick={() => saveCopy(file)}>{t('files.saveCopy')}</button
             >
             <button
-              class="icon-btn small danger"
+              class="icon-btn small"
               aria-label={t('files.remove')}
               title={t('files.remove')}
               onclick={() => remove(file)}><Icon name="trash" size={14} /></button
@@ -245,9 +245,6 @@
     align-items: center;
     gap: var(--space-1);
     margin-top: var(--space-2);
-  }
-  .danger:hover {
-    color: var(--color-danger);
   }
   @media (pointer: coarse) {
     summary,

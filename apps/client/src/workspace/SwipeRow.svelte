@@ -101,7 +101,6 @@
         <Icon name="tag" />
       </button>
       <button
-        class="trash"
         tabindex={open ? 0 : -1}
         aria-label={t('note.trash')}
         title={t('note.trash')}
@@ -141,8 +140,8 @@
   .swipe-pin {
     align-items: center;
     padding-left: var(--space-5);
-    background: var(--color-accent);
-    color: var(--color-accent-on);
+    background: var(--color-surface-2);
+    color: var(--color-text);
   }
   .swipe-actions {
     justify-content: flex-end;
@@ -159,9 +158,5 @@
     font-size: 12px;
     color: var(--color-text);
     background: var(--color-surface-2);
-  }
-  .swipe-actions .trash {
-    background: var(--color-danger);
-    color: var(--color-bg);
   }
 </style>

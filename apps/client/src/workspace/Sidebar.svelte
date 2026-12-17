@@ -190,7 +190,7 @@
   }
   .item.active :global(.icon),
   .sidebar :global(.tree-item.active .icon) {
-    color: var(--color-accent-text);
+    color: var(--color-text);
   }
   .label {
     flex: 1;

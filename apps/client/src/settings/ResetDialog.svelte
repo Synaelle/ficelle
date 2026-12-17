@@ -100,7 +100,8 @@
       </div>
       {#if error}<p class="error" role="alert"><ErrorText {error} /></p>{/if}
       <div class="actions">
-        <button class="btn danger" disabled={left > 0 || busy} onclick={reset}>
+        <button class="btn" disabled={left > 0 || busy} onclick={reset}>
+          <Icon name="trash" size={16} />
           {#if aside}
             {left > 0 ? t('reset.asideWait', { count: left }) : t('reset.asideConfirm')}
           {:else}
@@ -167,8 +168,5 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
-  }
-  .danger:disabled {
-    opacity: 0.6;
   }
 </style>

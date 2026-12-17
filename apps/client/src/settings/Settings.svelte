@@ -209,15 +209,12 @@
   nav button.active {
     background: var(--color-selection);
   }
-  /* the icon in the accent, as on the phone: the colour says "a setting",
-     not which kind */
   .tile {
     display: grid;
     width: 22px;
     height: 22px;
     flex: none;
     place-items: center;
-    color: var(--color-accent-text);
   }
   .content {
     overflow-y: auto;

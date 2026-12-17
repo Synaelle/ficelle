@@ -126,7 +126,6 @@
         {
           label: t('note.trash'),
           icon: 'trash',
-          danger: true,
           run: () => void workspace.trash(note.id),
         },
       ],
@@ -256,11 +255,9 @@
             >
               <span class="title">
                 {#if note.pinned}<Icon name="pin" size={14} label={t('note.pinned')} />{/if}
-                {#if workspace.conflicted.includes(note.id)}<Icon
-                    name="syncError"
-                    size={14}
-                    label={t('conflict.conflicted')}
-                  />{/if}
+                {#if workspace.conflicted.includes(note.id)}<span class="conflicted"
+                    ><Icon name="syncError" size={14} label={t('conflict.conflicted')} /></span
+                  >{/if}
                 <span class="name">{noteName(note)}</span>
               </span>
               <span class="date">{when(note.updatedAt)}</span>
@@ -340,7 +337,7 @@
     white-space: nowrap;
   }
   .tags button[aria-pressed='true'] {
-    border-bottom-color: var(--color-accent);
+    border-bottom-color: var(--color-text);
     color: var(--color-text);
     font-weight: 600;
   }
@@ -390,7 +387,10 @@
   }
   .title :global(.icon) {
     flex: none;
-    color: var(--color-accent-text);
+  }
+  .conflicted {
+    display: inline-flex;
+    color: var(--color-warning);
   }
   .name {
     min-width: 0;

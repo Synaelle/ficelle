@@ -139,7 +139,6 @@
       {
         label: t('recovery.remove'),
         icon: 'trash',
-        danger: true,
         run: () => void settings.removeRecovery(),
       },
     ]
@@ -330,8 +329,8 @@
         >{vault?.recovery ? t('recovery.replace') : t('recovery.create')}</button
       >
       {#if vault?.recovery}
-        <button class="btn danger" onclick={() => settings.removeRecovery()}
-          >{t('recovery.remove')}</button
+        <button class="btn" onclick={() => settings.removeRecovery()}
+          ><Icon name="trash" size={16} />{t('recovery.remove')}</button
         >
       {/if}
     </Row>

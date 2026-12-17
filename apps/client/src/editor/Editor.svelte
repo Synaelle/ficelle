@@ -169,7 +169,7 @@
     return [
       { label: t('files.open'), icon: 'openFile', run: () => void openFile(file) },
       { label: t('files.saveCopy'), icon: 'export', run: () => void saveCopy(file) },
-      { label: t('files.remove'), icon: 'trash', danger: true, run: () => void removeFile(file) },
+      { label: t('files.remove'), icon: 'trash', run: () => void removeFile(file) },
     ]
   }
 

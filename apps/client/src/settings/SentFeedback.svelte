@@ -187,14 +187,14 @@
   }
   .state[data-state='open'],
   .state[data-state='done'] {
-    color: var(--color-accent);
+    color: var(--color-text);
   }
   blockquote {
     display: grid;
     gap: var(--space-1);
     margin: 0;
     padding: var(--space-2) var(--space-3);
-    border-left: 3px solid var(--color-accent);
+    border-left: 3px solid var(--color-border-strong);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

@@ -386,9 +386,7 @@
     </details>
     <p class="actions">
       <button class="btn" disabled={busy} onclick={edit}>{t('backups.change')}</button>
-      <button class="btn danger" disabled={busy} onclick={() => void stop()}
-        >{t('backups.stop')}</button
-      >
+      <button class="btn" disabled={busy} onclick={() => void stop()}>{t('backups.stop')}</button>
     </p>
   </section>
 {:else if view}

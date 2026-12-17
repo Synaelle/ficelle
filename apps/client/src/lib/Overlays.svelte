@@ -276,7 +276,6 @@
       {@const open = !inFlyout && flyout?.index === i}
       <button
         class="item"
-        class:danger={item.danger}
         class:open
         role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
         aria-checked={item.checked}
@@ -356,7 +355,6 @@
         <div class="actions">
           <button
             class="btn primary"
-            class:danger={overlay.dialog.kind === 'ask' && overlay.dialog.danger}
             type="submit"
             disabled={waitLeft > 0}
             data-autofocus={overlay.dialog.kind === 'ask' && !overlay.dialog.danger
@@ -473,9 +471,6 @@
   .item:disabled {
     color: var(--color-text-faint);
     cursor: default;
-  }
-  .item.danger {
-    color: var(--color-danger);
   }
   .label {
     flex: 1;

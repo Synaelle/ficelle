@@ -200,7 +200,7 @@
         event,
         [
           { label: t('list.restore'), icon: 'restore', run: () => void workspace.restore(note.id) },
-          { label: t('list.purge'), icon: 'trash', danger: true, run: () => void purge(note.id) },
+          { label: t('list.purge'), icon: 'trash', run: () => void purge(note.id) },
         ],
         name,
       )
@@ -242,7 +242,6 @@
         {
           label: t('note.trash'),
           icon: 'trash',
-          danger: true,
           run: () => void workspace.trash(note.id),
         },
       ],
@@ -355,13 +354,15 @@
         {#if workspace.notes.length > 0}
           {#if narrow}
             <button
-              class="icon-btn danger"
+              class="icon-btn"
               aria-label={t('list.emptyTrash')}
               title={t('list.emptyTrash')}
               onclick={emptyTrash}><Icon name="trash" /></button
             >
           {:else}
-            <button class="btn danger" onclick={emptyTrash}>{t('list.emptyTrash')}</button>
+            <button class="btn" onclick={emptyTrash}
+              ><Icon name="trash" size={16} />{t('list.emptyTrash')}</button
+            >
           {/if}
         {/if}
       {:else}
@@ -539,7 +540,7 @@
                   onclick={() => workspace.restore(note.id)}><Icon name="restore" /></button
                 >
                 <button
-                  class="icon-btn purge"
+                  class="icon-btn"
                   tabindex={tabbable ? 0 : -1}
                   aria-label={t('list.purge')}
                   title={t('list.purge')}
@@ -659,15 +660,12 @@
     flex: none;
     color: var(--color-text-muted);
   }
-  .icon-btn.danger {
-    color: var(--color-danger);
-  }
   .actions {
     display: flex;
     gap: var(--space-1);
   }
   .new {
-    color: var(--color-accent-text);
+    color: var(--color-text);
   }
   .tools {
     display: flex;
@@ -747,12 +745,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .title :global(.icon) {
-    color: var(--color-accent-text);
-  }
   .conflicted {
     display: inline-flex;
-    color: var(--color-accent);
+    color: var(--color-warning);
   }
   /* the line under the title, as tall with tags as without: the virtual list
      needs rows of one height */
@@ -854,9 +849,6 @@
     right: var(--space-1);
     transform: translateY(-50%);
     display: flex;
-  }
-  .row-actions .purge {
-    color: var(--color-danger);
   }
   .row:has(+ .row-actions) {
     padding-right: 96px;

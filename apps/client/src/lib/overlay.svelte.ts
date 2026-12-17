@@ -11,7 +11,6 @@ import type { IconName } from './icons/sets'
 export interface MenuItem {
   label: string
   icon?: IconName
-  danger?: boolean
   disabled?: boolean
   /** A line between groups, see SEPARATOR. */
   separator?: boolean
@@ -32,6 +31,7 @@ interface AskDialog {
   kind: 'ask'
   message: string
   confirmLabel: string
+  /** Starts on Cancel. */
   danger: boolean
   /** Seconds before the confirm button can be pressed, so the choice is read. */
   wait: number

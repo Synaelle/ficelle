@@ -268,7 +268,7 @@
     background: var(--color-selection);
   }
   .row.here :global(svg) {
-    color: var(--color-accent-text);
+    color: var(--color-text);
   }
   .line .row {
     padding-left: var(--space-1);
