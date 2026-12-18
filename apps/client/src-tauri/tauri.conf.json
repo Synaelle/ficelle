@@ -44,6 +44,7 @@
     },
     "windows": {
       "nsis": {
+        "template": "windows/installer.nsi",
         "languages": [
           "English",
           "French"
