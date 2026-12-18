@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Root: applies display preferences, then shows unlock or the notes. A first
-     launch makes the notes, not encrypted, and asks about backups and
-     encryption before them; the web version goes straight to them. -->
+     launch makes the notes, not encrypted, and opens them with nothing asked. -->
 <script lang="ts">
+  import { documentDir } from '@tauri-apps/api/path'
   import { brand } from '@app/brand'
   import { ANDROID, LINUX, PHONE, WEB } from './lib/platform'
   import { followBrowserBack } from './lib/browserBack.svelte'
@@ -35,6 +35,7 @@
   import CriticalUpdate from './lib/CriticalUpdate.svelte'
   import Toasts from './lib/Toasts.svelte'
   import { toasts } from './lib/toast.svelte'
+  import { backupError, backups } from './lib/backups.svelte'
   import { appUpdates } from './lib/appUpdate.svelte'
   import { applyTheme } from './lib/theme.svelte'
   import { applyUiSize } from './lib/uiSize'
@@ -50,9 +51,8 @@
   } from './lib/windows'
   import Setup from './screens/Setup.svelte'
   import Unlock from './screens/Unlock.svelte'
-  import Welcome from './screens/Welcome.svelte'
 
-  type Stage = 'loading' | 'failed' | 'elsewhere' | 'unlock' | 'upgrade' | 'welcome' | 'ready'
+  type Stage = 'loading' | 'failed' | 'elsewhere' | 'unlock' | 'upgrade' | 'ready'
   /** Why the notes cannot be opened, when it is known, and their folder. */
   let cannotOpen = $state<{ kind: CannotOpen; folder: string } | null>(null)
   /** What keeps the notes from opening, with its help text. */
@@ -156,18 +156,34 @@
     }
   }
 
-  /** The notes are made unencrypted, the welcome then asks. The web version
-   * has no automatic backups and its own welcome over the notes. */
+  /** The notes are made unencrypted and open at once, nothing asked: few
+   * people back up on their own, so automatic backups start on, to the place
+   * Data and backups would offer. The web version has none. */
   async function firstLaunch() {
     stage = 'loading'
     try {
       await backend.vaultCreate('plain', '', null)
-      if (WEB) await ready()
-      else stage = 'welcome'
+      if (!WEB) await backupsOn()
+      await ready()
     } catch (err) {
       if (WEB) trouble = await storageTrouble(err)
       failure = trouble ? troubleError(trouble) : shownError(err, 'START')
       stage = 'failed'
+    }
+  }
+
+  /** A backup folder that cannot be used leaves the notes opening, and says
+   * so: it can be chosen again in Data and backups. */
+  async function backupsOn() {
+    try {
+      const folder = window.AppSystem?.backupFolder?.() || (await documentDir())
+      backups.view = await backend.backupsTurnOn(folder, null)
+    } catch (err) {
+      const failed = backupError(err)
+      toasts.push(t('backups.title'), {
+        ...failed,
+        reason: t('backups.failed', { error: failed.reason }),
+      })
     }
   }
 
@@ -292,8 +308,6 @@
   <Setup done={ready} />
 {:else if stage === 'unlock' && status}
   <Unlock done={ready} {status} />
-{:else if stage === 'welcome'}
-  <Welcome done={ready} />
 {:else if stage === 'ready'}
   <div class="notes" class:closing class:gone>
     {#await workspaceScreen then { default: Workspace }}
