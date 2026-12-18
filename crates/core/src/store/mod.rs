@@ -51,7 +51,9 @@ pub(crate) use spaces::fold_shared_spaces;
 pub use sync::{NewLink, SyncLink, Taken, Tokens};
 pub use tags::TAG_COLORS;
 pub(crate) use tags::replace_note_tags as replace_tags;
-pub(crate) use tags::{convert_folders_to_tags, drop_unused_tags, key as tag_key, tag_id_for};
+pub(crate) use tags::{
+    convert_folders_to_tags, drop_unused_tags, key as tag_key, tag_id_for, tell_kept_folders,
+};
 pub use trash::TRASH_RETENTION;
 
 /// Local note storage.

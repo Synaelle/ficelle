@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Tags. A tag can hold tags: its name is a path ("Projects/Garden") and
-//! every level has a row of its own. Names are unique ignoring case and keep
-//! the spelling first typed.
+//! Tags, shown as folders. A tag can hold tags: its name is a path
+//! ("Projects/Garden") and every level has a row of its own. Names are unique
+//! ignoring case and keep the spelling first typed. The apps put a note in one
+//! folder at a time, a note from before may still have several tags.
 
 use std::collections::{HashMap, HashSet};
 
@@ -117,6 +118,44 @@ pub(crate) fn drop_unused_tags(conn: &Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Keeps these tags, and those above them, once no note has them.
+fn keep(conn: &Connection, names: &[String], now: Timestamp) -> Result<()> {
+    for name in names.iter().map(|n| normalize(n)).filter(|n| !n.is_empty()) {
+        for level in parents(&name).chain(std::iter::once(name.as_str())) {
+            let tag = tag_id_for(conn, level, now)?;
+            // only what changes, each one written goes to the other devices
+            conn.execute(
+                "UPDATE tags SET explicit = 1 WHERE id = ?1 AND explicit = 0",
+                [tag],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Tells the other devices which folders are kept, once, when a vault takes
+/// step 25.
+pub(crate) fn tell_kept_folders(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO sync_touched (kind, space, id) VALUES ('tags', '', '*')",
+        [],
+    )?;
+    let now = crate::clock::Clock::now(&crate::clock::SystemClock);
+    crate::sync::flush(conn, &mut crate::sync::Docs::default(), now)
+}
+
+/// Puts a note the person files under these tags. They stay without it.
+pub(super) fn file_note(
+    conn: &Connection,
+    note: NoteId,
+    names: &[String],
+    now: Timestamp,
+) -> Result<()> {
+    keep(conn, &note_tag_names(conn, note)?, now)?;
+    keep(conn, names, now)?;
+    replace_note_tags(conn, note, names, now)
 }
 
 /// Replaces the tags of a note and drops tags nobody uses anymore.
@@ -261,15 +300,6 @@ pub(crate) fn convert_folders_to_tags(conn: &Connection) -> Result<()> {
         stmt.query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    // someone who had notes or folders is told once that folders became tags
-    let had_notes: bool =
-        conn.query_row("SELECT EXISTS (SELECT 1 FROM notes)", [], |r| r.get(0))?;
-    if had_notes || !folders.is_empty() {
-        conn.execute(
-            "INSERT OR REPLACE INTO vault_meta (key, value) VALUES ('tags_merged', x'01')",
-            [],
-        )?;
-    }
     tags_from_folders(conn, &folders, now)?;
     super::rebuild_search_index(conn)?;
     conn.execute(
@@ -287,33 +317,8 @@ pub(crate) fn convert_folders_to_tags(conn: &Connection) -> Result<()> {
 pub const TAG_COLORS: &[&str] = &["red", "amber", "green", "blue", "purple", "grey"];
 
 impl Store {
-    /// Whether this vault's folders became tags and the person has not been
-    /// told yet.
-    ///
-    /// # Errors
-    ///
-    /// Database errors.
-    pub fn tags_merged(&self) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM vault_meta WHERE key = 'tags_merged')",
-            [],
-            |r| r.get(0),
-        )?)
-    }
-
-    /// The person has seen that folders became tags.
-    ///
-    /// # Errors
-    ///
-    /// Database errors.
-    pub fn tags_merged_seen(&mut self) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM vault_meta WHERE key = 'tags_merged'", [])?;
-        Ok(())
-    }
-
-    /// Replaces the tags of a note. Unknown names create tags, tags left with
-    /// no note are removed.
+    /// Replaces the tags of a note. Unknown names create tags, those it leaves
+    /// stay.
     ///
     /// # Errors
     ///
@@ -328,7 +333,7 @@ impl Store {
         if changed == 0 {
             return Err(Error::NotFound("note"));
         }
-        replace_note_tags(&tx, note, names, now)?;
+        file_note(&tx, note, names, now)?;
         release_folders(&tx, &[note])?;
         reindex(&tx, note)?;
         crate::sync::finish(tx, &mut self.docs, self.clock.now())?;
@@ -388,8 +393,8 @@ impl Store {
         }
         let now = self.now();
         let tx = self.conn.transaction()?;
+        keep(&tx, std::slice::from_ref(&name), now)?;
         let id = tag_id_for(&tx, &name, now)?;
-        tx.execute("UPDATE tags SET explicit = 1 WHERE id = ?1", [id])?;
         crate::sync::finish(tx, &mut self.docs, self.clock.now())?;
         Ok(id)
     }
@@ -469,7 +474,7 @@ impl Store {
             }
         }
         // a tag moved under a new parent needs that parent's row
-        tag_id_for(&tx, &name, now)?;
+        keep(&tx, std::slice::from_ref(&name), now)?;
         drop_unused_tags(&tx)?;
         release_folders(&tx, &notes)?;
         for note in notes {
@@ -591,21 +596,31 @@ mod tests {
             .map(|n| n.id)
             .collect();
         assert_eq!(untagged, [loose]);
-        // the parent goes with its last child
+        // both stay, empty, until they are deleted
         store.set_note_tags(beans, &[]).unwrap();
         store.set_note_tags(plan, &[]).unwrap();
-        assert!(names(&store).is_empty());
+        assert_eq!(
+            names(&store),
+            [("Projects".into(), 0), ("Projects/Garden".into(), 0)]
+        );
+        store.delete_tag(tag(&store, "Projects/Garden").id).unwrap();
+        assert_eq!(names(&store), [("Projects".into(), 0)]);
     }
 
     #[test]
-    fn a_new_vault_never_gets_the_message() {
+    fn a_folder_stays_when_its_last_note_moves_or_is_deleted() {
         let (mut store, _) = store();
-        tagged(&mut store, &["Projects"]);
-        assert!(!store.tags_merged().unwrap());
+        let n = tagged(&mut store, &["Garden"]);
+        store.set_note_tags(n, &["Kitchen".into()]).unwrap();
+        assert_eq!(store.note(n).unwrap().tags, ["Kitchen"]);
+        assert_eq!(names(&store), [("Garden".into(), 0), ("Kitchen".into(), 1)]);
+        store.trash_note(n).unwrap();
+        store.purge_note(n).unwrap();
+        assert_eq!(names(&store), [("Garden".into(), 0), ("Kitchen".into(), 0)]);
     }
 
     #[test]
-    fn a_tag_made_alone_or_coloured_stays_without_notes() {
+    fn a_colour_set_and_cleared_leaves_the_tag() {
         let (mut store, _) = store();
         store.create_tag("Ideas/Later").unwrap();
         assert_eq!(
@@ -619,7 +634,7 @@ mod tests {
         assert_eq!(tag(&store, "Reading").color.as_deref(), Some("green"));
         assert!(store.set_tag_color(reading.id, Some("neon")).is_err());
         store.set_tag_color(reading.id, None).unwrap();
-        assert!(names(&store).iter().all(|(n, _)| n != "Reading"));
+        assert_eq!(tag(&store, "Reading").note_count, 0);
     }
 
     #[test]
@@ -693,7 +708,7 @@ mod tests {
 
         store.set_note_tags(b.id, &[]).unwrap();
         store.set_note_tags(a.id, &[]).unwrap();
-        assert!(store.list_tags().unwrap().is_empty());
+        assert_eq!(store.list_tags().unwrap().len(), 2);
     }
 
     #[test]

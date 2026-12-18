@@ -149,17 +149,6 @@ pub async fn set_synced_setting(
     state.with(|s| s.store.set_synced_setting(&key, &value))
 }
 
-/// Whether to tell the person once that their folders became tags.
-#[tauri::command]
-pub async fn tags_merged(state: State<'_, AppState>) -> CommandResult<bool> {
-    state.with(|s| s.store.tags_merged())
-}
-
-#[tauri::command]
-pub async fn tags_merged_seen(state: State<'_, AppState>) -> CommandResult<()> {
-    state.with(|s| s.store.tags_merged_seen())
-}
-
 #[tauri::command]
 pub async fn list_versions(
     state: State<'_, AppState>,

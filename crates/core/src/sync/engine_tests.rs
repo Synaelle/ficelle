@@ -1050,8 +1050,11 @@ mod old_vaults {
     use rusqlite::Connection;
 
     use super::*;
-    use crate::db::{insert_any, migrate_to, schema_version};
+    use crate::db::{insert_any, migrate_to};
     use crate::model::{NoteScope, NoteSort};
+
+    /// The last schema step with shared spaces, step 24 ended them.
+    const LAST_SHARED: usize = 23;
 
     const EDIT: &str = "11111111-2222-3333-4444-555555555555";
     const READ: &str = "22222222-2222-3333-4444-555555555555";
@@ -1271,10 +1274,9 @@ mod old_vaults {
     /// The vaults to build: from the step that brought spaces to the last
     /// one before they went, without documents and, for the last, with.
     fn versions() -> Vec<(usize, bool)> {
-        let last = schema_version() - 1;
-        (8..=last)
+        (8..=LAST_SHARED)
             .map(|from| (from, false))
-            .chain([(last, true)])
+            .chain([(LAST_SHARED, true)])
             .collect()
     }
 
@@ -1351,7 +1353,7 @@ mod old_vaults {
     #[test]
     fn a_vault_with_shared_spaces_syncs_every_note_through_a_server() {
         both_kinds(|kind| {
-            for (from, documents) in [(8, false), (schema_version() - 1, true)] {
+            for (from, documents) in [(8, false), (LAST_SHARED, true)] {
                 let dir = tempfile::tempdir().unwrap();
                 let path = dir.path().join("old.db");
                 old_vault(&path, from, documents);
@@ -1400,7 +1402,7 @@ mod old_vaults {
     fn a_vault_with_shared_spaces_syncs_every_note_with_a_device_nearby() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("old.db");
-        old_vault(&path, schema_version() - 1, true);
+        old_vault(&path, LAST_SHARED, true);
         let mut old = opened(&path);
         let mut new = fresh();
         for _ in 0..2 {

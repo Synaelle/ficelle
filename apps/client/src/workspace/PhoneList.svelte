@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The notes on a phone: a search, the tags in a row that slides, the
+<!-- The notes on a phone: a search, the folders in a row that slides, the
      notes with the pinned ones first, and one wide New note button where
-     either thumb reaches it. What is used less, every tag, the sort, the
+     either thumb reaches it. What is used less, every folder, the sort, the
      attachments, the trash and the import, is behind the three dots. -->
 <script lang="ts">
   import { tick } from 'svelte'
@@ -9,7 +9,7 @@
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import { localSync } from '../lib/localSync.svelte'
-  import { tagItems } from '../lib/noteMenu'
+  import { moveItem } from '../lib/moveTo.svelte'
   import { noteLine, noteName, parts, when } from '../lib/noteRow'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import { prefs } from '../lib/prefs.svelte'
@@ -40,7 +40,7 @@
     const scope = workspace.scope
     return scope.kind === 'tag' ? workspace.tags.find((tag) => tag.id === scope.id) : undefined
   })
-  /** The row's tags: the first level, and inside the one shown its own. */
+  /** The row's folders: the first level, and inside the one shown its own. */
   const tags = $derived.by(() => {
     const byName = (a: Tag, b: Tag) =>
       a.name.localeCompare(b.name, currentLocale(), { sensitivity: 'base' })
@@ -50,7 +50,7 @@
       .sort(byName)
   })
 
-  // the tag shown is in sight, also when the list comes back from a note
+  // the folder shown is in sight, also when the list comes back from a note
   let row: HTMLDivElement | undefined = $state()
   $effect(() => {
     void workspace.scope
@@ -64,10 +64,10 @@
 
   const searchLabel = $derived.by(() => {
     if (!workspace.searchScoped) return t('list.search')
-    return shown ? t('list.searchIn', { name: tagLeaf(shown.name) }) : t('list.searchUntagged')
+    return shown ? t('list.searchIn', { name: tagLeaf(shown.name) }) : t('list.searchUnfiled')
   })
 
-  /** Every tag as a tree, from the three dots. */
+  /** Every folder as a tree, from the three dots. */
   let picking = $state(false)
   const SORTS: Record<NoteSort, string> = {
     updatedDesc: 'list.sortUpdated',
@@ -77,7 +77,7 @@
   }
   function listMenu() {
     overlay.openSheet([
-      { label: t('list.everyTag'), icon: 'tag', run: () => (picking = true) },
+      { label: t('list.everyFolder'), icon: 'folder', run: () => (picking = true) },
       {
         label: t('list.sort'),
         icon: 'list',
@@ -116,12 +116,7 @@
           icon: 'pin',
           run: () => void workspace.togglePin(note.id, !note.pinned),
         },
-        {
-          label: t('note.tags'),
-          icon: 'tag',
-          disabled: workspace.tags.length === 0,
-          items: tagItems(note.id, note.tags),
-        },
+        moveItem(note, event.clientX, event.clientY),
         SEPARATOR,
         {
           label: t('note.trash'),
@@ -199,13 +194,13 @@
   </label>
 
   {#if !workspace.hits && workspace.tags.length}
-    <div class="tags" role="group" aria-label={t('sidebar.tags')} bind:this={row}>
+    <div class="tags" role="group" aria-label={t('sidebar.folders')} bind:this={row}>
       <button
         aria-pressed={workspace.scope.kind === 'all'}
-        onclick={() => void workspace.setScope({ kind: 'all' })}>{t('list.allTags')}</button
+        onclick={() => void workspace.setScope({ kind: 'all' })}>{t('list.allFolders')}</button
       >
       {#if workspace.scope.kind === 'untagged'}
-        <button aria-pressed="true">{t('sidebar.untagged')}</button>
+        <button aria-pressed="true">{t('sidebar.unfiled')}</button>
       {/if}
       {#each tags as tag (tag.id)}
         <button
@@ -269,7 +264,7 @@
         {/snippet}
         {#snippet empty()}
           <li class="empty">
-            {workspace.scope.kind === 'untagged' ? t('list.untaggedEmpty') : t('list.empty')}
+            {workspace.scope.kind === 'untagged' ? t('list.unfiledEmpty') : t('list.empty')}
           </li>
         {/snippet}
       </VirtualList>

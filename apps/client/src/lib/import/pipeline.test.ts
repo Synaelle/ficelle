@@ -210,8 +210,9 @@ describe('the markdown importer through the pipeline', () => {
     expect(written.folderId).not.toBe(done.root)
     const inNotes = await backend.listNotes({ kind: 'folder', id: written.folderId }, 'titleAsc')
     expect(inNotes.map((n) => n.title)).toEqual(['Big plan', 'Ideas'])
-    // the folders it came in, as a tag of their own
-    expect(written.tags).toEqual(['Markdown, today/Notes', 'work'])
+    // in the folder it came in, its tag written over the text
+    expect(written.tags).toEqual(['Markdown, today/Notes'])
+    expect(written.body).toMatch(/^Tags: work\n\nSee/)
     expect(written.createdAt).toBe(Date.UTC(2024, 2, 1, 9))
     expect((await backend.listAttachments(written.id)).map((a) => a.fileName).sort()).toEqual([
       'diagram.png',
@@ -227,6 +228,29 @@ describe('the markdown importer through the pipeline', () => {
     const other = memorySource('Other', { 'Notes/Plan.md': 'Another plan', 'Notes/Ideas.md': '' })
     const fresh = await prepare(other, markdownImporter, backend)
     expect(fresh.counts).toMatchObject({ notes: 2, skipped: 0 })
+  })
+
+  it('puts each note in one folder and writes its other tags over the text', async () => {
+    const backend = await vault()
+    const source = await coreSource('Notes', {
+      'Work/Plan.md': '---\ntags: [Work, urgent_now, home]\n---\nCall the mason. #home',
+      'Beds.md': '---\ntags: [Work/Garden, seeds]\n---\nThree beds.',
+      'Loose.md': 'No tag.',
+    })
+    const prepared = await prepare(source, markdownImporter, backend)
+    expect(prepared.counts).toMatchObject({ notes: 3, folders: 2, tags: 2 })
+    await write(prepared, backend, { name: 'In' })
+    const all = await backend.listNotes({ kind: 'all' }, 'titleAsc')
+    const read = await Promise.all(all.map((n) => backend.getNote(n.id)))
+    expect(read.map((n) => [n.title, n.tags, n.body])).toEqual([
+      // the folder it had no folder for is made inside the one there
+      ['Beds', ['In/Work/Garden'], 'Tags: seeds\n\nThree beds.'],
+      ['Loose', ['In'], 'No tag.'],
+      // its folder's own name and a tag in the text are not said again
+      ['Plan', ['In/Work'], 'Tags: urgent\\_now\n\nCall the mason. #home'],
+    ])
+    const again = await prepare(source, markdownImporter, backend)
+    expect(again.counts).toMatchObject({ notes: 0, skipped: 3 })
   })
 
   it('reports the front matter it does not read', async () => {
@@ -361,7 +385,8 @@ updated: 2025-06-01T10:00:00Z
     })
     expect(detect(source, [markdownImporter])).toBe(markdownImporter)
     const prepared = await prepare(source, markdownImporter, backend)
-    expect(prepared.counts).toMatchObject({ notes: 2, folders: 2, files: 1 })
+    // Projects, Garden in it, and the folder Inbox names itself
+    expect(prepared.counts).toMatchObject({ notes: 2, folders: 3, files: 1 })
     const plan = prepared.model.notes.find((n) => n.title === 'Tomato trellis plan')
     expect(plan?.tags).toEqual(['garden'])
     expect(plan?.pinned).toBe(true)

@@ -59,8 +59,8 @@ export interface Prefs {
   clock: 'system' | '24' | '12'
   /** The open note stays first in the note list, whatever the sort. */
   openNoteFirst: boolean
-  /** The note list's search looks only through the tag open, or the notes
-   * with no tag, instead of every note. */
+  /** The note list's search looks only through the folder open, or the notes
+   * in none, instead of every note. */
   scopedSearch: boolean
   /** A note left without a title takes its first attachment's name. */
   nameFromAttachment: boolean
@@ -71,7 +71,7 @@ export interface Prefs {
   hiddenTools: string[]
   /** That note on this device, see openLastNote. */
   lastNote: string | null
-  /** The list it was opened from: a tag, all notes, those with no tag. */
+  /** The list it was opened from: a folder, all notes, those in none. */
   lastScope: Scope | null
   /** Looks for new versions on its own. */
   updateChecks: boolean
@@ -95,7 +95,7 @@ export interface Prefs {
   listWidth: number
   /** The settings section last looked at on a computer, where they open. */
   settingsPage: string
-  /** The tags and the list put away beside an open note. */
+  /** The folders and the list put away beside an open note. */
   sidesHidden: boolean
   /** A note's lines run the whole pane instead of stopping where they are
    * still easy to follow. */

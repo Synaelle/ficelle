@@ -359,8 +359,6 @@ fn tag_command(name: &str, a: &Args) -> Option<CommandResult<Value>> {
             let (key, value): (String, String) = (a.get("key")?, a.get("value")?);
             with(|s| s.store.set_synced_setting(&key, &value))
         })(),
-        "tags_merged" => with(|s| s.store.tags_merged()),
-        "tags_merged_seen" => with(|s| s.store.tags_merged_seen()),
         _ => return None,
     })
 }

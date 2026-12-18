@@ -20,7 +20,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs'
 import { download } from './download'
 import { errorKind, namedError, shownError, type ShownError } from './errors'
 import { t } from './i18n.svelte'
-import { isMarkdownFile, parseMarkdownFile } from './importing'
+import { isMarkdownFile, parseMarkdownFile, placeTags } from './importing'
 import { noteName } from './noteRow'
 import { pickToSave } from './pick'
 import { PHONE, WEB } from './platform'
@@ -28,7 +28,7 @@ import { prefs } from './prefs.svelte'
 import { toasts } from './toast.svelte'
 import { focusNoteWindow, openNoteWindow, showingNote } from './windows'
 
-/** The notes with no tag: the view the app opens on, and the one it goes
+/** The notes in no folder: the view the app opens on, and the one it goes
  * back to when a filter is turned off or goes away. */
 export const UNFILED: Scope = { kind: 'untagged' }
 
@@ -41,6 +41,11 @@ const tagDepth = (name: string) => name.split('/').length - 1
 /** `name` is `under` or one of the tags it holds. */
 export const tagWithin = (name: string, under: string) =>
   tagKey(name) === tagKey(under) || tagKey(name).startsWith(`${tagKey(under)}/`)
+
+/** Puts a dragged note in a folder, null for none. */
+export function moveNote(id: Id, folder: string | null) {
+  void workspace.moveNote(id, folder).catch((err) => workspace.report(err, 'MOVE'))
+}
 
 /** Moves a dragged tag inside another, or to the top with `into` empty. A
  * tag dropped on itself or inside itself stays where it is. */
@@ -508,7 +513,7 @@ class Workspace {
   }
 
   /**
-   * Creates a note in the current folder or tag. With open false it is only
+   * Creates a note in the current folder. With open false it is only
    * stored, for callers that finish it (attachments) before showing it: the
    * editor reads the body once, when the note opens.
    */
@@ -540,7 +545,7 @@ class Workspace {
     }
   }
 
-  /** A copy of a note, its tags and files too, opened in its place. */
+  /** A copy of a note, in the same folder and with its files, opened in its place. */
   async duplicate(id: Id) {
     if (!(await this.leave())) return
     try {
@@ -585,8 +590,8 @@ class Workspace {
   }
 
   /**
-   * Creates a note from each markdown file, in the current folder or tag,
-   * and opens the last one. Other files are skipped and reported.
+   * Creates a note from each markdown file, in the current folder or else the
+   * first one its front matter names, and opens the last one. Other files are skipped and reported.
    */
   async importFiles(files: File[]) {
     const markdown = files.filter(isMarkdownFile)
@@ -595,13 +600,18 @@ class Workspace {
       toasts.push(t('list.import'), namedError('notMarkdown', 'IMPORT'))
     // nothing to import: the open note stays open, so it must stay too
     if (markdown.length === 0 || !(await this.leave())) return
-    const scopeTags = this.scope.kind === 'tag' ? [this.tagName(this.scope.id)] : []
+    const here = this.scope.kind === 'tag' ? this.tagName(this.scope.id) : null
     try {
       let last: Note | null = null
       for (const file of markdown) {
         const { title, body, tags, pinned } = parseMarkdownFile(file.name, await file.text())
-        const allTags = [...new Set([...scopeTags, ...tags])]
-        last = await backend.createNote({ title, body, tags: allTags, pinned })
+        const placed = placeTags(here, tags, body)
+        last = await backend.createNote({
+          title,
+          body: placed.body,
+          tags: placed.folder === null ? [] : [placed.folder],
+          pinned,
+        })
       }
       this.show(last)
     } catch (err) {
@@ -745,22 +755,12 @@ class Workspace {
     }
   }
 
-  async setTags(tags: string[]) {
-    if (!this.current) return
-    await this.setNoteTags(this.current.id, tags)
-  }
-
-  async setNoteTags(id: Id, tags: string[]) {
-    await backend.setNoteTags(id, tags)
+  /** Puts a note in a folder, made if needed, out of any it was in. Null for
+   * no folder. */
+  async moveNote(id: Id, folder: string | null) {
+    await backend.setNoteTags(id, folder === null ? [] : [folder])
     if (this.current?.id === id) this.current.tags = (await backend.getNote(id)).tags
     await this.refreshTagsAndNotes()
-  }
-
-  /** Gives a note one more tag, a note dropped on a tag for example. */
-  async addTag(id: Id, name: string) {
-    const note = await backend.getNote(id)
-    if (note.tags.some((t) => tagKey(t) === tagKey(name))) return
-    await this.setNoteTags(id, [...note.tags, name])
   }
 
   async togglePin(id: Id, pinned: boolean) {

@@ -10,7 +10,6 @@
   import FileViewer from './fileViewer/InApp.svelte'
   import DevReport from './devreport/DevReport.svelte'
   import WebWelcome from './lib/WebWelcome.svelte'
-  import TagsMerged from './workspace/TagsMerged.svelte'
   import { autoLock, liftCoverOnReturn } from './lib/autolock.svelte'
   import { backend, type VaultStatus } from './lib/backend'
   import { reopenNotes } from './lib/backend/web'
@@ -32,6 +31,7 @@
   import { experimenting, persistPrefs, prefs } from './lib/prefs.svelte'
   import { applyQuickShortcut } from './lib/quickNote'
   import Overlays from './lib/Overlays.svelte'
+  import MoveTo from './workspace/MoveTo.svelte'
   import CriticalUpdate from './lib/CriticalUpdate.svelte'
   import Toasts from './lib/Toasts.svelte'
   import { toasts } from './lib/toast.svelte'
@@ -301,7 +301,6 @@
     {/await}
   </div>
   <NightlyWelcome />
-  <TagsMerged />
   {#if WEB && !prefs.webWelcomed}<WebWelcome />{/if}
 {/if}
 
@@ -314,6 +313,7 @@
 />
 
 <Overlays />
+<MoveTo />
 <Toasts />
 <CriticalUpdate />
 {#if errorCatch.open}<ErrorReport />{/if}

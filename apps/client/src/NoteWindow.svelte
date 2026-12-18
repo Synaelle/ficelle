@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- A note in a window of its own (desktop): the open note as in the main
-     window, without the tags and the list. It locks and unlocks with the
+     window, without the folders and the list. It locks and unlocks with the
      app, and closes when its note goes to the trash or away. -->
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -10,6 +10,7 @@
   import { applyChosenFonts } from './lib/chosenFonts.svelte'
   import { setLocale, systemLocale, t } from './lib/i18n.svelte'
   import Overlays from './lib/Overlays.svelte'
+  import MoveTo from './workspace/MoveTo.svelte'
   import { localSync } from './lib/localSync.svelte'
   import { prefs } from './lib/prefs.svelte'
   import { sync } from './lib/sync.svelte'
@@ -102,6 +103,7 @@
 {/if}
 
 <Overlays />
+<MoveTo />
 <Toasts />
 
 <style>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The menu of one tag, the same in the sidebar and in Manage tags.
+// The menu of one folder, the same in the sidebar and in Manage folders.
 
 import { TAG_COLORS, type Tag } from './backend'
 import { t } from './i18n.svelte'
@@ -8,7 +8,7 @@ import { tagLabel, tagLeaf } from './tagMark.svelte'
 import { tagWithin, workspace } from './workspace.svelte'
 
 /** `rename` opens the place's own name field, `attempt` runs a change and
- * says a failure where the menu was opened, `unfold` shows the tags
+ * says a failure where the menu was opened, `unfold` shows the folders
  * inside once one is made there. */
 export function tagMenuItems(
   tag: Tag,
@@ -25,7 +25,7 @@ export function tagMenuItems(
   const others = workspace.tags.filter((o) => !tagWithin(o.name, tag.name))
 
   async function newInside() {
-    const name = await overlay.askText(t('tags.newInside', { name: tagLeaf(tag.name) }))
+    const name = await overlay.askText(t('folders.newInside', { name: tagLeaf(tag.name) }))
     if (!name?.trim()) return
     unfold?.()
     await attempt(() => workspace.createTag(`${tag.name}/${name}`))
@@ -33,17 +33,17 @@ export function tagMenuItems(
 
   async function remove() {
     const yes = await overlay.ask(
-      t('tags.confirmDelete', { name: tagLabel(tag.name), count: tag.noteCount }),
-      { confirmLabel: t('tags.delete'), danger: true },
+      t('folders.confirmDelete', { name: tagLabel(tag.name), count: tag.noteCount }),
+      { confirmLabel: t('folders.delete'), danger: true },
     )
     if (yes) await attempt(() => workspace.deleteTag(tag.id))
   }
 
   return [
-    { label: t('tags.newInsideMenu'), icon: 'plus', run: () => void newInside() },
-    { label: t('tags.rename'), icon: 'pencil', run: rename },
+    { label: t('folders.newInsideMenu'), icon: 'plus', run: () => void newInside() },
+    { label: t('folders.rename'), icon: 'pencil', run: rename },
     {
-      label: t('tags.merge'),
+      label: t('folders.merge'),
       icon: 'move',
       disabled: others.length === 0,
       items: others.map((other) => ({
@@ -52,16 +52,16 @@ export function tagMenuItems(
       })),
     },
     {
-      label: t('tags.colour'),
+      label: t('folders.colour'),
       icon: 'palette',
       items: [
         {
-          label: t('tags.noColour'),
+          label: t('folders.noColour'),
           checked: !tag.color,
           run: () => void attempt(() => workspace.setTagColor(tag.id, null)),
         },
         ...TAG_COLORS.map((color) => ({
-          label: t(`tags.colour_${color}`),
+          label: t(`folders.colour_${color}`),
           checked: tag.color === color,
           run: () => void attempt(() => workspace.setTagColor(tag.id, color)),
         })),
@@ -69,7 +69,7 @@ export function tagMenuItems(
     },
     SEPARATOR,
     {
-      label: t('tags.deleteFrom', { count: tag.noteCount }),
+      label: t('folders.deleteFolder'),
       icon: 'trash',
       run: () => void remove(),
     },

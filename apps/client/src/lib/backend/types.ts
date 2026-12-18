@@ -41,8 +41,9 @@ export interface Folder {
   trashedAt: Timestamp | null
 }
 
-/** A tag. Its name is its path, a tag holding tags is `projects` above
- * `projects/garden`. */
+/** A tag, shown as a folder. Its name is its path, `projects/garden` is
+ * inside `projects`. A note is put in one at a time, one from before folders
+ * may still be in several. */
 export interface Tag {
   id: Id
   name: string

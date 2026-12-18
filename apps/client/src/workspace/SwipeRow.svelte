@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- A note's row a finger slides: to the right pins it, to the left shows its
-     tags and the trash, all the way left sends it there. The note's menu has
+     folders and the trash, all the way left sends it there. The note's menu has
      the same for whoever never finds the swipe. The row itself, with the
      class `swipe-content`, is the list's. -->
 <script module lang="ts">
@@ -23,8 +23,7 @@
   import { thud } from '../lib/haptics'
   import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
-  import { tagItems } from '../lib/noteMenu'
-  import { overlay } from '../lib/overlay.svelte'
+  import { moveTo } from '../lib/moveTo.svelte'
   import { workspace } from '../lib/workspace.svelte'
 
   let {
@@ -63,9 +62,9 @@
   }
   const trash = () => act(() => void workspace.trash(note.id))
 
-  function showTags(event: MouseEvent) {
-    overlay.openMenuBelow(event.currentTarget as HTMLElement, tagItems(note.id, note.tags))
-    swiped = null
+  function showFolders(event: MouseEvent) {
+    const button = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    act(() => moveTo.open(note, button.left, button.bottom))
   }
 </script>
 
@@ -94,11 +93,11 @@
     <div class="swipe-actions">
       <button
         tabindex={open ? 0 : -1}
-        aria-label={t('note.tags')}
-        title={t('note.tags')}
-        onclick={showTags}
+        aria-label={t('note.moveTo')}
+        title={t('note.moveTo')}
+        onclick={showFolders}
       >
-        <Icon name="tag" />
+        <Icon name="move" />
       </button>
       <button
         tabindex={open ? 0 : -1}

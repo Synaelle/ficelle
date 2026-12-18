@@ -70,7 +70,7 @@ describe('importing', () => {
 describe('opening on the last note', () => {
   it('comes back to the note and the tag it was opened from', async () => {
     const note = await create({ title: 'Shopping', body: 'eggs' })
-    await workspace.setTags(['errands'])
+    await workspace.moveNote(note.id, 'errands')
     await workspace.load()
     const tag = workspace.tags.find((each) => each.name === 'errands')
     if (!tag) throw new Error('no tag')
@@ -128,9 +128,9 @@ describe('a tag renamed on another device', () => {
       )
       if (tags.join() !== note.tags.join()) await backend.setNoteTags(note.id, tags)
     }
-    for (const tag of await backend.listTags())
-      if ((tag.name === from || tag.name.startsWith(`${from}/`)) && tag.noteCount === 0)
-        await backend.deleteTag(tag.id)
+    // those inside go with it
+    const old = (await backend.listTags()).find((tag) => tag.name === from)
+    if (old) await backend.deleteTag(old.id)
   }
   const viewing = () => {
     const scope = workspace.scope
@@ -383,7 +383,7 @@ describe('changes from another device', () => {
   it('a note deleted for good while typed in keeps the typing in a new note', async () => {
     for (const sync of [false, true]) {
       const note = await create({ title: 'Boiler', body: 'call' })
-      await workspace.setTags(['home'])
+      await workspace.moveNote(note.id, 'home')
       workspace.edit({ body: 'call on Monday' })
       await backend.trashNote(note.id)
       await backend.purgeNote(note.id)

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Every tag in one place: find, make, rename or move, merge, colour and
-     delete. Renaming takes the tags inside along, a path moves a tag. -->
+<!-- Every folder in one place: find, make, rename or move, merge, colour and
+     delete. Renaming takes the folders inside along, a path moves one. -->
 <script lang="ts">
   import type { Tag } from '../lib/backend'
   import { isBackendError, type ShownError } from '../lib/errors'
@@ -23,8 +23,8 @@
   const shown = $derived(
     workspace.tags.filter((tag) => !find.trim() || tagKey(tag.name).includes(tagKey(find.trim()))),
   )
-  // the whole list is a tree, indented and named by each tag's last level;
-  // the tags found are a flat list named by their path, their parents hidden
+  // the whole list is a tree, indented and named by each folder's own name;
+  // those found are a flat list named by their path, their parents hidden
   const tree = $derived(!find.trim())
   const depth = (tag: Tag) => (tree ? tag.name.split('/').length - 1 : 0)
 
@@ -38,13 +38,13 @@
       // the one mistake a name can make that the general text does not explain
       error =
         workspace.error && isBackendError(err) && err.message.includes('inside itself')
-          ? { ...workspace.error, reason: t('tags.insideItself') }
+          ? { ...workspace.error, reason: t('folders.insideItself') }
           : workspace.error
     }
   }
 
   async function create() {
-    const name = await overlay.askText(t('tags.name'), find.trim())
+    const name = await overlay.askText(t('folders.name'), find.trim())
     if (name?.trim()) await attempt(() => workspace.createTag(name))
   }
 
@@ -59,7 +59,7 @@
     if (name && name !== tag.name) await attempt(() => workspace.renameTag(tag.id, name))
   }
 
-  /** The tag whose menu is open, its button marked meanwhile. */
+  /** The folder whose menu is open, its button marked meanwhile. */
   let menuFor: string | null = $state(null)
   $effect(() => {
     if (!overlay.menu) menuFor = null
@@ -81,7 +81,7 @@
     use:modal={{ onclose: close }}
   >
     <header>
-      <h2 id="tags-title">{t('tags.title')}</h2>
+      <h2 id="tags-title">{t('folders.title')}</h2>
       <button
         class="icon-btn"
         aria-label={t('common.close')}
@@ -89,19 +89,19 @@
         onclick={close}><Icon name="close" /></button
       >
     </header>
-    <p class="muted">{t('tags.lead')}</p>
+    <p class="muted">{t('folders.lead')}</p>
     <div class="tools">
       <label class="search">
         <Icon name="search" size={16} />
         <input
           type="search"
-          placeholder={t('tags.find')}
-          aria-label={t('tags.find')}
+          placeholder={t('folders.find')}
+          aria-label={t('folders.find')}
           bind:value={find}
         />
       </label>
       <button class="btn primary" onclick={create}
-        ><Icon name="plus" size={16} />{t('tags.new')}</button
+        ><Icon name="plus" size={16} />{t('folders.new')}</button
       >
     </div>
     {#if error}<p class="error" role="alert"><ErrorText {error} /></p>{/if}
@@ -113,7 +113,7 @@
               <input
                 class="field name"
                 {@attach (field) => field.select()}
-                aria-label={t('tags.rename')}
+                aria-label={t('folders.rename')}
                 bind:value={draft}
                 onblur={() => commitRename(tag)}
                 onkeydown={(e) => {
@@ -131,12 +131,14 @@
             {/if}
             {#if tag.color}<span class="tag-mark" data-color={tag.color}></span>{/if}
             <span class="count"
-              >{tag.noteCount ? t('tags.notes', { count: tag.noteCount }) : t('tags.noNotes')}</span
+              >{tag.noteCount
+                ? t('folders.notes', { count: tag.noteCount })
+                : t('folders.noNotes')}</span
             >
             <button
               class="icon-btn"
-              aria-label={t('tags.options', { name: tag.name })}
-              title={t('tags.options', { name: tag.name })}
+              aria-label={t('folders.options', { name: tag.name })}
+              title={t('folders.options', { name: tag.name })}
               aria-haspopup="menu"
               aria-expanded={menuFor === tag.id}
               onclick={(e) => menu(e.currentTarget, tag)}><Icon name="more" size={16} /></button
@@ -145,7 +147,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="muted empty-list">{find.trim() ? t('tags.noneFound') : t('tags.none')}</p>
+      <p class="muted empty-list">{find.trim() ? t('folders.noneFound') : t('folders.none')}</p>
     {/if}
   </div>
 </div>

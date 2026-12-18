@@ -6,6 +6,7 @@
 import { ATTACHMENT_PREFIX } from '../attachments'
 import type { Backend, Id } from '../backend'
 import type { ImportFileInput, ImportNoteInput } from '../backend/types'
+import { placeTags } from '../importing'
 import {
   FILE_REF,
   NOTE_REF,
@@ -154,6 +155,49 @@ export function settle(
   return { folders, notes }
 }
 
+/** Every note in one folder, the tags that are none written over its text.
+ * `lines` counts the tags written so. */
+function inFolders(model: ImportModel): { model: ImportModel; lines: number } {
+  const folders = [...model.folders]
+  const byKey = new Map(folders.map((f) => [f.key, f]))
+  const pathOf = (key: string | null): string => {
+    const folder = key === null ? undefined : byKey.get(key)
+    if (!folder) return ''
+    const above = pathOf(folder.parent)
+    return above ? `${above}/${folder.name}` : folder.name
+  }
+  const keys = new Map(folders.map((f) => [pathOf(f.key).toLowerCase(), f.key]))
+  /** The folder a tag names, made with those above it when the export has none. */
+  const folderFor = (tag: string) => {
+    let parent: string | null = null
+    let path = ''
+    for (const name of tag
+      .split('/')
+      .map((part) => part.trim())
+      .filter(Boolean)) {
+      path = path ? `${path}/${name}` : name
+      let key = keys.get(path.toLowerCase())
+      if (key === undefined) {
+        key = `tag:${path.toLowerCase()}`
+        const folder = { key, parent, name }
+        folders.push(folder)
+        byKey.set(key, folder)
+        keys.set(path.toLowerCase(), key)
+      }
+      parent = key
+    }
+    return parent
+  }
+  const said = new Set<string>()
+  const notes = model.notes.map((note) => {
+    const placed = placeTags(pathOf(note.folder) || null, note.tags, note.body)
+    for (const tag of placed.kept) said.add(tag.toLowerCase())
+    const folder = note.folder ?? (placed.folder === null ? null : folderFor(placed.folder))
+    return { ...note, folder, body: placed.body, tags: [] }
+  })
+  return { model: { folders, notes }, lines: said.size }
+}
+
 /** What an export holds, before anything is written. */
 export interface Prepared {
   importer: Importer
@@ -162,6 +206,7 @@ export interface Prepared {
   /** Keys of notes an earlier import brought in. */
   known: Set<string>
   report: ReportItem[]
+  /** `tags` are those written as text. */
   counts: { notes: number; folders: number; files: number; tags: number; skipped: number }
   /** Oldest and newest note dates, when the export has dates. */
   dates: { from: number; to: number } | null
@@ -215,6 +260,7 @@ export async function prepare(
       .map((n) => n.key),
   )
   const fresh = model.notes.filter((n) => !known.has(n.key))
+  const placed = inFolders({ folders: model.folders, notes: fresh })
   const times = fresh.flatMap((n) => [n.created, n.updated]).filter((t): t is number => !!t)
   return {
     importer,
@@ -224,9 +270,9 @@ export async function prepare(
     report,
     counts: {
       notes: fresh.length,
-      folders: model.folders.length,
+      folders: placed.model.folders.length,
       files: fresh.reduce((sum, n) => sum + n.files.length, 0),
-      tags: new Set(fresh.flatMap((n) => n.tags.map((t) => t.toLowerCase()))).size,
+      tags: placed.lines,
       skipped: model.notes.length - fresh.length,
     },
     dates: times.length ? { from: Math.min(...times), to: Math.max(...times) } : null,
@@ -281,9 +327,11 @@ export async function write(
   backend: Backend,
   options: { name: string; signal?: AbortSignal; progress?: (done: number, total: number) => void },
 ): Promise<Written> {
-  const { source, model, known, importer } = prepared
+  const { source, known, importer } = prepared
   const report = [...prepared.report]
-  const notes = model.notes.filter((n) => !known.has(n.key))
+  const fresh = prepared.model.notes.filter((n) => !known.has(n.key))
+  const { model } = inFolders({ folders: prepared.model.folders, notes: fresh })
+  const { notes } = model
   const root = await backend.importBegin(source.nativeId, options.name)
   let folders = foldersNeeded(model, notes)
   let done = 0

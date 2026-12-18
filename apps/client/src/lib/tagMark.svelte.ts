@@ -1,32 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// How a tag's path reads, "projects › garden".
+// How a folder's path reads, "projects › garden". A folder is kept as a
+// tag (backend/types.ts).
 
-/** A tag's whole path, as rows and notes show it. */
+/** A folder's whole path. */
 export function tagLabel(name: string): string {
   return name.split('/').join(' › ')
 }
 
-/** The last level of a tag, as the sidebar tree shows it. */
+/** A folder's own name, as the sidebar tree shows it. */
 export function tagLeaf(name: string): string {
   return name.slice(name.lastIndexOf('/') + 1)
 }
 
-/** What a note's chip shows for `name` among its `tags`: the last level,
- * or as many levels as tell it apart from another tag ending the same way
- * (Paperwork/insurance and admin/insurance, not insurance twice). */
-export function tagShort(name: string, tags: readonly string[]): string {
-  const parts = name.split('/')
-  for (let n = 1; n < parts.length; n++) {
-    const end = parts.slice(-n).join('/')
-    const same = tags.some(
-      (other) => other !== name && (other === end || other.endsWith(`/${end}`)),
-    )
-    if (!same) return end
-  }
-  return name
-}
-
-/** The levels above a tag, empty at the top. */
+/** The folder holding this one, empty at the top. */
 export function tagParent(name: string): string {
   const at = name.lastIndexOf('/')
   return at < 0 ? '' : name.slice(0, at)

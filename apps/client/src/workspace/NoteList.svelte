@@ -3,19 +3,18 @@
      scope picker, since there is no sidebar. -->
 <script lang="ts">
   import { tick, untrack } from 'svelte'
-  import type { Action } from 'svelte/action'
   import { MARKDOWN_ACCEPT } from '../lib/importing'
   import { localSync } from '../lib/localSync.svelte'
   import { sync } from '../lib/sync.svelte'
   import SyncIcon from './SyncIcon.svelte'
   import { backend, type NoteSort } from '../lib/backend'
-  import { currentLocale, t } from '../lib/i18n.svelte'
+  import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import { pullDown } from '../lib/gestures'
   import { startNoteDrag } from '../lib/noteDrag'
-  import { tagItems } from '../lib/noteMenu'
+  import { moveItem } from '../lib/moveTo.svelte'
   import { noteLine, noteName, parts, when } from '../lib/noteRow'
-  import { tagLabel, tagLeaf, tagParent, tagShort } from '../lib/tagMark.svelte'
+  import { tagLabel, tagLeaf, tagParent } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import { prefs } from '../lib/prefs.svelte'
   import { UNFILED, workspace } from '../lib/workspace.svelte'
@@ -65,10 +64,10 @@
 
   const trash = $derived(workspace.scope.kind === 'trash')
   /** A search looks through every note, or only the list's with the
-   * setting: the tag and its sort make way for it. */
+   * setting: the folder and its sort make way for it. */
   const searching = $derived(workspace.hits !== null)
 
-  /** The tag shown, with the tags it holds. */
+  /** The folder shown, with those inside it. */
   const shownTag = $derived.by(() => {
     const scope = workspace.scope
     return scope.kind === 'tag' ? workspace.tags.find((tag) => tag.id === scope.id) : undefined
@@ -79,7 +78,7 @@
         (tag) => tagParent(tag.name).toLowerCase() === shownTag.name.toLowerCase(),
       ),
   )
-  /** The levels above the tag shown, dimmed before its name. */
+  /** The levels above the folder shown, dimmed before its name. */
   const titleParent = $derived.by(() => {
     const parent = shownTag ? tagParent(shownTag.name) : ''
     return parent ? `${tagLabel(parent)} › ` : ''
@@ -88,19 +87,17 @@
   const title = $derived.by(() => {
     const scope = workspace.scope
     if (shownTag) return tagLeaf(shownTag.name)
-    if (scope.kind === 'untagged') return t('sidebar.untagged')
+    if (scope.kind === 'untagged') return t('sidebar.unfiled')
     if (scope.kind === 'trash') return t('sidebar.trash')
     return t('sidebar.allNotes')
   })
 
   const searchLabel = $derived.by(() => {
     if (!workspace.searchScoped) return t('list.search')
-    return shownTag
-      ? t('list.searchIn', { name: tagLeaf(shownTag.name) })
-      : t('list.searchUntagged')
+    return shownTag ? t('list.searchIn', { name: tagLeaf(shownTag.name) }) : t('list.searchUnfiled')
   })
 
-  /** On a phone the title opens the tags, in place of the sidebar. */
+  /** On a narrow window the title opens the folders, in place of the sidebar. */
   let picking = $state(false)
 
   /** The notes as listed: the open one first when the setting says so. */
@@ -111,55 +108,6 @@
   })
   /** The open note, or the one just moved to its own window. */
   const selected = $derived(workspace.current?.id ?? workspace.inWindow)
-  /** Some note listed has tags: on a phone every row gets their line, beside
-   * a note they sit before the preview. */
-  const withTags = $derived(narrow && listed.some((note) => note.tags.length > 0))
-
-  /** A note's tags as its chips name them, in the order they read. */
-  function chipsOf(tags: string[]) {
-    return tags
-      .map((tag) => ({
-        tag,
-        label: tagShort(tag, tags),
-        color: workspace.tags.find((o) => o.name === tag)?.color,
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label, currentLocale(), { sensitivity: 'base' }))
-  }
-
-  /** Keeps the chips that fit in their part of the row and counts the others in a
-   * last chip, "+2". The first chip, when alone and too long, ends in an
-   * ellipsis instead. Its value, the tags as shown, only says when to fit
-   * again. */
-  const fitChips: Action<HTMLElement, string> = (box) => {
-    const fit = () => {
-      const chips = [...box.querySelectorAll<HTMLElement>('.chip:not(.more)')]
-      const more = box.querySelector('.more') as HTMLElement
-      for (const chip of chips) chip.hidden = false
-      more.hidden = true
-      const gap = parseFloat(getComputedStyle(box).columnGap)
-      // as wide as their whole name, the first one may be shrunk already
-      const widths = chips.map((chip) => {
-        const label = chip.lastElementChild as HTMLElement
-        return chip.offsetWidth + label.scrollWidth - label.clientWidth
-      })
-      const span = (count: number) =>
-        widths.slice(0, count).reduce((sum, width) => sum + width + gap, -gap)
-      if (chips.length < 2 || span(chips.length) <= box.clientWidth) return
-      more.hidden = false
-      let shown = chips.length - 1
-      more.textContent = '+1'
-      while (shown > 1 && span(shown) + gap + more.offsetWidth > box.clientWidth) {
-        shown -= 1
-        more.textContent = `+${chips.length - shown}`
-      }
-      for (const chip of chips.slice(shown)) chip.hidden = true
-    }
-    // the row, not the chips: hiding some makes their own box narrower
-    const resized = new ResizeObserver(fit)
-    if (box.parentElement) resized.observe(box.parentElement)
-    return { update: fit, destroy: () => resized.disconnect() }
-  }
-
   async function changeSort(sort: NoteSort) {
     prefs.sort = sort
     await workspace.refreshNotes()
@@ -232,12 +180,7 @@
           icon: 'pin',
           run: () => void workspace.togglePin(note.id, !note.pinned),
         },
-        {
-          label: t('note.tags'),
-          icon: 'tag',
-          disabled: workspace.tags.length === 0,
-          items: tagItems(note.id, note.tags),
-        },
+        moveItem(note, event.clientX, event.clientY),
         SEPARATOR,
         {
           label: t('note.trash'),
@@ -249,19 +192,6 @@
     )
   }
 </script>
-
-{#snippet chips(tags: string[])}
-  <span class="chips" use:fitChips={tags.join('\n')}>
-    {#each chipsOf(tags) as chip (chip.tag)}
-      <span class="chip" title={tagLabel(chip.tag)}
-        >{#if chip.color}<span class="tag-mark" data-color={chip.color}></span>{/if}<span
-          class="label">{chip.label}</span
-        ></span
-      >
-    {/each}
-    <span class="chip more" hidden></span>
-  </span>
-{/snippet}
 
 {#snippet newNote()}
   <button
@@ -281,8 +211,8 @@
   style:width={narrow ? undefined : `${width}px`}
 >
   <header>
-    <!-- a search through every note leaves the tag: the title says so, the
-         phone's tag button comes back once the search is cleared -->
+    <!-- a search through every note leaves the folder: the title says so, the
+         folder button comes back once the search is cleared -->
     {#if searching && !workspace.searchScoped}
       <h1>{t('list.found')}</h1>
     {:else if PHONE}
@@ -518,16 +448,9 @@
                   >{/if}
                 <span class="name">{noteName(note)}</span>
               </span>
-              <span class="under">
-                {#if !narrow && note.tags.length}{@render chips(note.tags)}{/if}
-                <!-- an empty line would read as a gap between the title and the tags -->
-                <span class="snippet" class:blank={!note.snippet.trim() && !note.firstLine}
-                  >{noteLine(note)}</span
-                >
-              </span>
-              <!-- the list measures one row for all: when any note has tags,
-                   every row keeps the line for them -->
-              {#if withTags}{@render chips(note.tags)}{/if}
+              <span class="snippet" class:blank={!note.snippet.trim() && !note.firstLine}
+                >{noteLine(note)}</span
+              >
               <span class="date">{when(note.updatedAt)}</span>
             </button>
             {#if trash}
@@ -555,7 +478,7 @@
             {trash
               ? t('list.trashEmpty')
               : workspace.scope.kind === 'untagged'
-                ? t('list.untaggedEmpty')
+                ? t('list.unfiledEmpty')
                 : t('list.empty')}
             {#if !trash}
               <button class="btn" onclick={() => void workspace.create()}>
@@ -563,7 +486,7 @@
                 {t('list.newNote')}
               </button>
             {/if}
-            <!-- no note and no tag yet: a first start, where the notes are and
+            <!-- no note and no folder yet: a first start, where the notes are and
                  what else there is. The web version has its own welcome -->
             {#if !WEB && workspace.scope.kind === 'untagged' && workspace.tags.length === 0}
               <span>{t('list.firstStart')}</span>
@@ -748,59 +671,6 @@
   .conflicted {
     display: inline-flex;
     color: var(--color-warning);
-  }
-  /* the line under the title, as tall with tags as without: the virtual list
-     needs rows of one height */
-  .under {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-    min-height: 19px;
-  }
-  .under .snippet {
-    flex: 1;
-    min-width: 0;
-  }
-  /* the preview keeps a good part of the line */
-  .under .chips {
-    flex: none;
-    max-width: 55%;
-    margin-top: 0;
-  }
-  .chips {
-    grid-column: 1 / -1;
-    display: flex;
-    gap: var(--space-1);
-    min-height: 19px;
-    margin-top: 2px;
-    overflow: hidden;
-  }
-  .chip {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 5px;
-    padding: 1px 6px;
-    border-radius: var(--radius-chip);
-    background: var(--color-surface-2);
-    font-size: 12px;
-    line-height: 17px;
-    color: var(--color-text-muted);
-    white-space: nowrap;
-  }
-  .chip[hidden] {
-    display: none;
-  }
-  /* a tag name longer than the row, see fitChips */
-  .chip:first-child {
-    flex-shrink: 1;
-    min-width: 0;
-  }
-  .chip .label {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .inner {
     margin: 0;

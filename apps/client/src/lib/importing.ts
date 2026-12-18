@@ -3,6 +3,7 @@
 // apart from the body, so a leading front matter title or level one heading
 // becomes the title instead of staying in the text twice.
 
+import { t } from './i18n.svelte'
 import { splitInline, unquote } from './import/markdown'
 import { WINDOWS } from './platform'
 
@@ -86,6 +87,29 @@ export function parseMarkdownFile(fileName: string, text: string): ImportedNote 
   }
   title ??= fileName.replace(MARKDOWN_FILE, '')
   return { title: title.trim(), body: body.replace(/^\n+/, ''), tags, pinned }
+}
+
+/**
+ * Where a note from elsewhere goes, and its other tags as a line over its
+ * text: a note is in one folder. Without a folder its first tag is one. A tag
+ * the text already has (`#tag`) is not said again.
+ */
+export function placeTags(
+  folder: string | null,
+  tags: string[],
+  body: string,
+): { folder: string | null; body: string; kept: string[] } {
+  const place = folder ?? tags[0] ?? null
+  const text = body.toLowerCase()
+  const kept = tags.filter((tag) => {
+    const name = tag.toLowerCase()
+    return name !== place?.toLowerCase() && !text.includes(`#${name}`)
+  })
+  if (!kept.length) return { folder: place, body, kept }
+  const line = t('import.tagsLine', {
+    tags: kept.map((tag) => tag.replace(INLINE_MARKS, '\\$&')).join(', '),
+  })
+  return { folder: place, body: body ? `${line}\n\n${body}` : line, kept }
 }
 
 /** Characters markdown, or one of the editor's own marks, would read as

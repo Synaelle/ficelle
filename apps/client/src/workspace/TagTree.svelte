@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The tags under one tag, recursively, as the sidebar shows them. A note
-     dropped on a tag gets it, a double click renames. -->
+<!-- The folders inside one folder, recursively, as the sidebar shows them. A
+     note dropped on one goes there, a double click renames. -->
 <script lang="ts">
   import type { Tag } from '../lib/backend'
   import { t } from '../lib/i18n.svelte'
@@ -9,7 +9,7 @@
   import { overlay } from '../lib/overlay.svelte'
   import { tagMenuItems } from '../lib/tagMenu'
   import { tagLeaf, tagParent } from '../lib/tagMark.svelte'
-  import { moveTag, tagKey, UNFILED, workspace } from '../lib/workspace.svelte'
+  import { moveNote, moveTag, tagKey, UNFILED, workspace } from '../lib/workspace.svelte'
   import TagTree from './TagTree.svelte'
 
   let {
@@ -63,7 +63,7 @@
     {#if holds(tag)}
       <button
         class="toggle"
-        aria-label={open ? t('tags.collapse') : t('tags.expand')}
+        aria-label={open ? t('folders.collapse') : t('folders.expand')}
         aria-expanded={open}
         onclick={() => (collapsed[tagKey(tag.name)] = open)}
       >
@@ -76,7 +76,7 @@
       <input
         class="field"
         {@attach (field) => field.focus()}
-        aria-label={t('tags.rename')}
+        aria-label={t('folders.rename')}
         bind:value={draft}
         onblur={() => commitRename(tag)}
         onkeydown={(e) => {
@@ -90,7 +90,7 @@
         class:active
         aria-current={active ? 'page' : undefined}
         onclick={() => workspace.setScope(active ? UNFILED : { kind: 'tag', id: tag.id })}
-        use:noteDropTarget={(id) => void workspace.addTag(id, tag.name)}
+        use:noteDropTarget={(id) => void moveNote(id, tag.name)}
         use:tagDropTarget={(name) => void moveTag(name, tag.name)}
         draggable="true"
         ondragstart={(e) => startTagDrag(e, tag.name)}

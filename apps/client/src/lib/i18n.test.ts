@@ -9,7 +9,7 @@ describe('t', () => {
   it('fills placeholders and the app name', async () => {
     await setLocale('en')
     expect(t('errorReport.intro')).toContain(brand.displayName)
-    expect(t('tags.newInside', { name: 'Garden' })).toContain('Garden')
+    expect(t('folders.newInside', { name: 'Garden' })).toContain('Garden')
   })
 
   it('chooses plural forms with the rules of the language', async () => {

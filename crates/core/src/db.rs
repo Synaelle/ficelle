@@ -124,6 +124,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("db/024_no_sharing.sql"),
         then: Some(crate::store::fold_shared_spaces),
     },
+    // folders stay without notes, on every device
+    Migration {
+        sql: include_str!("db/025_kept_folders.sql"),
+        then: Some(crate::store::tell_kept_folders),
+    },
 ];
 
 /// Opens or creates the database at `path`. With a key the file is encrypted
@@ -527,18 +532,39 @@ mod tests {
                 .map(|(n, e)| (n.to_string(), e)),
                 "from {from}"
             );
-            let told: bool = conn
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM vault_meta WHERE key = 'tags_merged')",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            assert!(told, "from {from}: someone with folders is told once");
             // a second run changes nothing
             crate::store::convert_folders_to_tags(&conn).unwrap();
             assert_eq!(all(&conn), tags, "from {from}");
         }
+    }
+
+    #[test]
+    fn folders_from_before_they_were_kept_stay_without_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            migrate_to(&conn, 24).unwrap();
+            let (note, tag) = (
+                "01a16bcd-5fea-73a0-9044-6dbdccb22870",
+                "01a16bcd-5fea-73a0-9044-6dbdccb22879",
+            );
+            let at = ("created_at", "1700000000000");
+            insert_any(
+                &conn,
+                "notes",
+                &[("id", note), ("title", "Beds"), at, ("updated_at", at.1)],
+            );
+            insert_any(&conn, "tags", &[("id", tag), ("name", "Garden"), at]);
+            insert_any(&conn, "note_tags", &[("note_id", note), ("tag_id", tag)]);
+        }
+        let conn = open(&path, None).unwrap();
+        conn.execute("DELETE FROM note_tags", []).unwrap();
+        crate::store::drop_unused_tags(&conn).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM tags", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 1);
     }
 
     #[test]

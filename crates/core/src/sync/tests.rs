@@ -247,7 +247,44 @@ fn a_note_deleted_for_good_with_nothing_new_elsewhere_is_gone_everywhere() {
     a.purge_note(id).unwrap();
     sync(&mut a, &mut b);
     assert!(b.note(id).is_err());
-    assert!(b.list_tags().unwrap().is_empty(), "its tag went with it");
+    assert_eq!(b.list_tags().unwrap().len(), 1, "its folder stays");
+    same(&a, &b);
+}
+
+#[test]
+fn a_folder_stays_on_both_devices_until_it_is_deleted() {
+    let (mut a, _) = device(1_000_000);
+    let (mut b, _) = device(1_000_000);
+    let folders = |s: &Store| -> Vec<(String, i64)> {
+        s.list_tags()
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.name, t.note_count))
+            .collect()
+    };
+    let id = note_with(&mut a, "Tomatoes", "");
+    a.set_note_tags(id, &["Projects/Garden".into()]).unwrap();
+    sync(&mut a, &mut b);
+    // moved on the other device: the folder it left is empty, not gone
+    b.set_note_tags(id, &["Kitchen".into()]).unwrap();
+    sync(&mut a, &mut b);
+    assert_eq!(a.note(id).unwrap().tags, ["Kitchen"]);
+    assert_eq!(
+        folders(&a),
+        [
+            ("Kitchen".into(), 1),
+            ("Projects".into(), 0),
+            ("Projects/Garden".into(), 0)
+        ]
+    );
+    assert_eq!(folders(&a), folders(&b));
+    for name in ["Projects", "Kitchen"] {
+        let gone = a.list_tags().unwrap().into_iter().find(|t| t.name == name);
+        a.delete_tag(gone.unwrap().id).unwrap();
+    }
+    sync(&mut a, &mut b);
+    assert!(folders(&a).is_empty() && folders(&b).is_empty());
+    assert!(b.note(id).unwrap().tags.is_empty(), "the note stays");
     same(&a, &b);
 }
 

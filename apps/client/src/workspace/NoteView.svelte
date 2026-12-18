@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The open note: title, tags, editor, backlinks. -->
+<!-- The open note: title, folder, editor, backlinks. -->
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import NoteFiles from './NoteFiles.svelte'
@@ -16,9 +16,9 @@
   import { keepCaret } from '../lib/caret'
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
-  import { tagItems } from '../lib/noteMenu'
+  import { moveItem, moveTo } from '../lib/moveTo.svelte'
   import { noteName } from '../lib/noteRow'
-  import { tagLabel, tagShort } from '../lib/tagMark.svelte'
+  import { tagLabel, tagLeaf, tagParent } from '../lib/tagMark.svelte'
   import { overlay, SEPARATOR } from '../lib/overlay.svelte'
   import Knot from '@app/ui/Knot.svelte'
   import { prefs, shortcutFor } from '../lib/prefs.svelte'
@@ -36,7 +36,7 @@
    * the text starts higher. A finger has the tools by its keyboard, a tablet
    * the two views as tabs, a phone the Markdown in the note's menu. */
   const oneBar = !TOUCH
-  /** The main window beside its tags and list, which can be put away. */
+  /** The main window beside its folders and list, which can be put away. */
   const hasSides = $derived(!narrow && windowKind().kind === 'main')
   const sidesLabel = $derived(prefs.sidesHidden ? t('note.showSides') : t('note.hideSides'))
 
@@ -157,9 +157,6 @@
   })
   let filesRef: NoteFiles | undefined = $state()
   let sourceArea: HTMLTextAreaElement | undefined = $state()
-  let tagDraft = $state('')
-  /** Tags offered while typing one, less those the note has. */
-  const tagChoices = $derived(workspace.tags.filter((o) => !note?.tags.includes(o.name)))
   let titleInput: HTMLInputElement | undefined = $state()
 
   // a title from another device: the caret stays on the same words
@@ -255,25 +252,6 @@
     if (id) void backend.backlinks(id).then((list) => (backlinks = list))
   })
 
-  function addTag(event: SubmitEvent) {
-    event.preventDefault()
-    if (!note || !tagDraft.trim()) return
-    void workspace.setTags([...note.tags, tagDraft])
-    tagDraft = ''
-  }
-
-  function tagMenu(button: HTMLElement, tag: string) {
-    const items: MenuItem[] = [
-      {
-        label: t('note.removeTag', { tag }),
-        icon: 'close',
-        run: () => note && void workspace.setTags(note.tags.filter((x) => x !== tag)),
-      },
-    ]
-    if (overlay.byTouch) overlay.openSheet(items)
-    else overlay.openMenuBelow(button, items)
-  }
-
   async function showHistory() {
     // a version with neither title nor text, as a note is the moment it is
     // made, is nothing to go back to
@@ -297,12 +275,8 @@
       icon: 'trash',
       run: () => void workspace.trash(id),
     }
-    const tags: MenuItem = {
-      label: t('note.tags'),
-      icon: 'tag',
-      disabled: workspace.tags.length === 0,
-      items: tagItems(id, note.tags),
-    }
+    const under = button.getBoundingClientRect()
+    const move = moveItem(note, under.right, under.bottom + 4)
     const find: MenuItem = { label: t('find.label'), icon: 'search', run: openFind }
     const history: MenuItem = {
       label: t('note.history'),
@@ -321,7 +295,7 @@
           icon: 'pin',
           run: () => void workspace.togglePin(id, !pinned),
         },
-        tags,
+        move,
         { label: t('files.attach'), icon: 'attachment', run: () => filesRef?.pick() },
         SEPARATOR,
         find,
@@ -349,7 +323,7 @@
       find,
       history,
       ...copies,
-      tags,
+      move,
       SEPARATOR,
       trash,
     ]
@@ -554,38 +528,28 @@
             else editorRef?.focusStart()
           }}
         />
-        <div class="tags">
-          <span class="tags-icon"><Icon name="tag" size={14} /></span>
-          {#each note.tags as tag (tag)}
-            {@const color = workspace.tags.find((o) => o.name === tag)?.color}
-            <!-- named as the list's chips are, the whole path on hover -->
-            <button
-              class="tag"
-              title={tagLabel(tag)}
-              aria-haspopup="menu"
-              onclick={(e) => tagMenu(e.currentTarget, tag)}
-            >
-              {#if color}<span class="tag-mark" data-color={color}></span>{/if}{tagShort(
-                tag,
-                note.tags,
-              )}
-            </button>
-          {/each}
-          <form onsubmit={addTag}>
-            <!-- as wide as its placeholder in every language, a little more -->
-            <input
-              class="tag-input"
-              size={t('note.addTag').length + 2}
-              placeholder={t('note.addTag')}
-              aria-label={t('note.addTag')}
-              list="tag-choices"
-              bind:value={tagDraft}
-            />
-            <datalist id="tag-choices">
-              {#each tagChoices as tag (tag.id)}<option value={tag.name}></option>{/each}
-            </datalist>
-          </form>
-        </div>
+        <button
+          class="folder"
+          aria-haspopup="dialog"
+          aria-label={t('note.inFolder', {
+            name: note.tags.map(tagLabel).join(', ') || t('sidebar.unfiled'),
+          })}
+          title={t('note.moveTo')}
+          onclick={(e) => {
+            const line = e.currentTarget.getBoundingClientRect()
+            if (note) moveTo.open(note, line.left, line.bottom + 4)
+          }}
+        >
+          <Icon name={note.tags.length ? 'folder' : 'inbox'} size={14} />
+          <span class="path"
+            >{#each note.tags as tag, i (tag)}{#if i},&nbsp;{/if}{#if tagParent(tag)}{tagLabel(
+                  tagParent(tag),
+                )} ›&nbsp;{/if}<span class="leaf">{tagLeaf(tag)}</span>{:else}{t(
+                'sidebar.unfiled',
+              )}{/each}</span
+          >
+          <Icon name="down" size={14} />
+        </button>
 
         <!-- the formatted note, or its Markdown to edit as text -->
         {#if !PHONE && !oneBar}<div class="views" role="tablist" aria-label={t('note.view')}>
@@ -959,21 +923,45 @@
   .narrow .title {
     font-size: 26px;
   }
-  /* plain words on the page, never boxes: what a note is filed under reads as
-     part of it, not as a row of fields */
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
+  /* plain words on the page, never a box: where a note is reads as part of
+     it, a click moves it */
+  .folder {
+    display: inline-flex;
     align-items: center;
-    gap: 0 var(--space-3);
+    gap: var(--space-2);
+    max-width: 100%;
+    min-height: 28px;
     margin: var(--space-1) 0 var(--space-3);
+    padding: 0;
+    border: 0;
+    background: none;
     font-family: var(--font-ui);
     font-size: 13px;
-  }
-  .tags-icon {
-    display: grid;
-    margin-right: calc(-1 * var(--space-1));
+    text-align: left;
     color: var(--color-text-muted);
+  }
+  .folder :global(svg) {
+    flex: none;
+  }
+  .folder .path {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .folder .leaf {
+    color: var(--color-text);
+  }
+  @media (hover: hover) {
+    .folder:hover .path {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+  @media (pointer: coarse) {
+    .folder {
+      min-height: 44px;
+      margin: 0 0 var(--space-1);
+      font-size: 14px;
+    }
   }
   .views {
     display: flex;
@@ -1004,56 +992,6 @@
     .view-tab {
       height: 44px;
     }
-  }
-  .tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 28px;
-    max-width: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--color-text);
-    font: inherit;
-    overflow-wrap: anywhere;
-    text-align: left;
-    cursor: pointer;
-  }
-  @media (hover: hover) {
-    .tag:hover {
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-  }
-  .tag-input {
-    width: auto;
-    min-width: 80px;
-    max-width: 100%;
-    min-height: 28px;
-    padding: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    font-size: inherit;
-    color: var(--color-text-muted);
-  }
-  @media (pointer: coarse) {
-    .tags {
-      margin: 0 0 var(--space-1);
-      font-size: 14px;
-    }
-    .tag {
-      min-width: 44px;
-      min-height: 44px;
-    }
-    .tag-input {
-      min-height: 44px;
-    }
-  }
-  /* no box around it: a line under it while the keyboard is in it */
-  .tag-input:focus-visible {
-    box-shadow: inset 0 -2px 0 var(--color-accent);
   }
   .backlinks {
     margin-top: var(--space-7);

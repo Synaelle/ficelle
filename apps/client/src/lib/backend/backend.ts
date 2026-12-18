@@ -151,9 +151,6 @@ export interface Backend {
    * device, by name, each a JSON value. */
   syncedSettings(): Promise<[string, string][]>
   setSyncedSetting(key: string, value: string): Promise<void>
-  /** This vault's folders became tags and the person was not told yet. */
-  tagsMerged(): Promise<boolean>
-  tagsMergedSeen(): Promise<void>
   listVersions(id: Id): Promise<NoteVersion[]>
   /** What a note waits for after a sync, null when nothing. */
   noteConflict(id: Id): Promise<NoteConflict | null>

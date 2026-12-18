@@ -103,7 +103,7 @@ impl Store {
                 space
             ],
         )?;
-        tags::replace_note_tags(&tx, id, &new.tags, now)?;
+        tags::file_note(&tx, id, &new.tags, now)?;
         reindex(&tx, id)?;
         crate::sync::finish(tx, &mut self.docs, self.clock.now())?;
         load_note(&self.conn, id)

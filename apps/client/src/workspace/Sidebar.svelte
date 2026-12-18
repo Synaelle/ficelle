@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Standard layout only: notes with no tag, all notes, the tag tree,
+<!-- Standard layout only: notes in no folder, all notes, the folder tree,
      trash and settings. -->
 <script lang="ts">
   import type { Scope } from '../lib/backend'
@@ -7,7 +7,7 @@
   import { noteDropTarget, tagDropTarget } from '../lib/noteDrag'
   import Icon from '../lib/icons/Icon.svelte'
   import type { IconName } from '../lib/icons/sets'
-  import { moveTag, UNFILED, workspace } from '../lib/workspace.svelte'
+  import { moveNote, moveTag, UNFILED, workspace } from '../lib/workspace.svelte'
   import TagTree from './TagTree.svelte'
   import TagsDialog from './TagsDialog.svelte'
 
@@ -29,7 +29,7 @@
   let newTagName = $state('')
   let addingTag = $state(false)
   let managing = $state(false)
-  /** Tags folded in the tree, by lowercased path. */
+  /** Folders folded in the tree, by lowercased path. */
   let collapsed: Record<string, boolean> = $state({})
 
   async function addTag(event: SubmitEvent) {
@@ -64,19 +64,21 @@
 
 <nav class="sidebar" aria-label={t('sidebar.label')} style:width="{width}px">
   <div class="group">
-    {@render item(UNFILED, 'inbox', t('sidebar.untagged'))}
+    <div use:noteDropTarget={(id) => void moveNote(id, null)}>
+      {@render item(UNFILED, 'inbox', t('sidebar.unfiled'))}
+    </div>
     {@render item({ kind: 'all' }, 'allNotes', t('sidebar.allNotes'))}
   </div>
 
-  <!-- many tags scroll on their own: Trash and Settings stay in view -->
+  <!-- many folders scroll on their own: Trash and Settings stay in view -->
   <div class="group tags">
-    <!-- a tag dropped on the heading goes back to the top -->
+    <!-- a folder dropped on the heading goes back to the top -->
     <div class="heading" use:tagDropTarget={(name) => moveTag(name, '')}>
-      <span>{t('sidebar.tags')}</span>
+      <span>{t('sidebar.folders')}</span>
       <button
         class="icon-btn small"
-        aria-label={t('tags.new')}
-        title={t('tags.new')}
+        aria-label={t('folders.new')}
+        title={t('folders.new')}
         onclick={() => (addingTag = true)}
       >
         <Icon name="plus" size={14} />
@@ -89,14 +91,14 @@
         <input
           class="field"
           {@attach (field) => field.focus()}
-          placeholder={t('tags.name')}
+          placeholder={t('folders.name')}
           bind:value={newTagName}
           onblur={() => (addingTag = false)}
         />
       </form>
     {/if}
     {#if workspace.tags.length}
-      <button class="manage" onclick={() => (managing = true)}>{t('tags.manage')}</button>
+      <button class="manage" onclick={() => (managing = true)}>{t('folders.manage')}</button>
     {/if}
   </div>
 

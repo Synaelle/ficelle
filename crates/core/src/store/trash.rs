@@ -465,7 +465,7 @@ mod tests {
         store.trash_note(note.id).unwrap();
         store.purge_note(note.id).unwrap();
         assert!(store.note(note.id).is_err());
-        assert!(store.list_tags().unwrap().is_empty());
+        assert_eq!(store.list_tags().unwrap().len(), 1, "its folder stays");
     }
 
     #[test]
@@ -503,10 +503,6 @@ mod tests {
         }
         assert!(store.discard_if_blank(blank.id).unwrap());
         assert!(store.note(blank.id).is_err());
-        assert!(
-            store.list_tags().unwrap().is_empty(),
-            "its tag went with it"
-        );
     }
 
     #[test]

@@ -247,8 +247,10 @@
         {/if}
         <dt>{t('import.files')}</dt>
         <dd>{prepared.counts.files}</dd>
-        <dt>{t('import.tags')}</dt>
-        <dd>{prepared.counts.tags}</dd>
+        {#if prepared.counts.tags}
+          <dt>{t('import.tagsAsText')}</dt>
+          <dd>{prepared.counts.tags}</dd>
+        {/if}
         {#if prepared.dates}
           <dt>{t('import.dates')}</dt>
           <dd>{day(prepared.dates.from)} – {day(prepared.dates.to)}</dd>
