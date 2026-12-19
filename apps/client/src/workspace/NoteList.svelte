@@ -588,7 +588,7 @@
     gap: var(--space-1);
   }
   .new {
-    color: var(--color-text);
+    color: var(--color-accent-text);
   }
   .tools {
     display: flex;
@@ -663,6 +663,9 @@
     text-overflow: ellipsis;
   }
   /* a flex box cannot end its text with an ellipsis, its own child can */
+  .title :global(.icon) {
+    color: var(--color-accent-text);
+  }
   .title .name {
     min-width: 0;
     overflow: hidden;

@@ -986,7 +986,7 @@
   }
   .view-tab.on {
     color: var(--color-text);
-    border-bottom-color: var(--color-text);
+    border-bottom-color: var(--color-accent);
   }
   @media (pointer: coarse) {
     .view-tab {

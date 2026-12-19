@@ -253,6 +253,9 @@
     background: var(--color-selection);
     outline: none;
   }
+  .row[aria-current='true'] :global(svg) {
+    color: var(--color-accent-text);
+  }
   .name {
     flex: 1;
     min-width: 0;

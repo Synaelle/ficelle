@@ -332,7 +332,7 @@
     white-space: nowrap;
   }
   .tags button[aria-pressed='true'] {
-    border-bottom-color: var(--color-text);
+    border-bottom-color: var(--color-accent);
     color: var(--color-text);
     font-weight: 600;
   }
@@ -382,6 +382,7 @@
   }
   .title :global(.icon) {
     flex: none;
+    color: var(--color-accent-text);
   }
   .conflicted {
     display: inline-flex;
