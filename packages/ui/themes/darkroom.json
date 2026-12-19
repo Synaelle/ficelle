@@ -3,9 +3,9 @@
   "name": "Ficelle",
   "description": "Default Ficelle look",
   "fonts": {
-    "ui": "Atkinson Hyperlegible Next",
+    "ui": "Hanken Grotesk",
     "editor": "Atkinson Hyperlegible Next",
-    "mono": "Atkinson Hyperlegible Mono"
+    "mono": "Ubuntu Mono"
   },
   "icons": "lucide",
   "colors": {

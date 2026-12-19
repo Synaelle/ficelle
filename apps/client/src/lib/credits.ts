@@ -334,21 +334,15 @@ export const CREDIT_GROUPS: CreditGroup[] = [
     title: 'Fonts and icons',
     credits: [
       {
-        name: 'Atkinson Hyperlegible Next',
-        url: 'https://fontsource.org/fonts/atkinson-hyperlegible-next',
+        name: 'Hanken Grotesk',
+        url: 'https://fontsource.org/fonts/hanken-grotesk',
         use: 'the default font',
         license: 'OFL-1.1',
       },
       {
-        name: 'Atkinson Hyperlegible Mono',
-        url: 'https://fontsource.org/fonts/atkinson-hyperlegible-mono',
-        use: 'the code font',
-        license: 'OFL-1.1',
-      },
-      {
-        name: 'Hanken Grotesk',
-        url: 'https://fontsource.org/fonts/hanken-grotesk',
-        use: 'the zero of the default font',
+        name: 'Atkinson Hyperlegible Next',
+        url: 'https://fontsource.org/fonts/atkinson-hyperlegible-next',
+        use: 'an easy to read font',
         license: 'OFL-1.1',
       },
       {
@@ -362,6 +356,12 @@ export const CREDIT_GROUPS: CreditGroup[] = [
         url: 'https://fontsource.org/fonts/noto-sans-symbols-2',
         use: 'more arrows',
         license: 'OFL-1.1',
+      },
+      {
+        name: 'Ubuntu Mono',
+        url: 'https://fontsource.org/fonts/ubuntu-mono',
+        use: 'the code font',
+        license: 'UFL-1.0',
       },
       {
         name: 'Ubuntu',

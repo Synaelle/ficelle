@@ -30,7 +30,7 @@ export const FONT_PACKS: Record<Downloaded, FontPack> = {
 }
 
 /** The bundled code font, named the same in every language. */
-export const DEFAULT_CODE_FONT = 'Atkinson Hyperlegible Mono'
+export const DEFAULT_CODE_FONT = 'Ubuntu Mono'
 
 export type FontKind = 'text' | 'code'
 
