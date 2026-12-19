@@ -76,11 +76,11 @@ Ficelle stands on the work of the projects below, with thanks. Each is listed wi
 
 ### Fonts and icons
 
-- [Atkinson Hyperlegible Next](https://fontsource.org/fonts/atkinson-hyperlegible-next), the default font. OFL-1.1.
-- [Atkinson Hyperlegible Mono](https://fontsource.org/fonts/atkinson-hyperlegible-mono), the code font. OFL-1.1.
-- [Hanken Grotesk](https://fontsource.org/fonts/hanken-grotesk), the zero of the default font. OFL-1.1.
+- [Hanken Grotesk](https://fontsource.org/fonts/hanken-grotesk), the default font. OFL-1.1.
+- [Atkinson Hyperlegible Next](https://fontsource.org/fonts/atkinson-hyperlegible-next), an easy to read font. OFL-1.1.
 - [Noto Sans Math](https://fontsource.org/fonts/noto-sans-math), the arrows. OFL-1.1.
 - [Noto Sans Symbols 2](https://fontsource.org/fonts/noto-sans-symbols-2), more arrows. OFL-1.1.
+- [Ubuntu Mono](https://fontsource.org/fonts/ubuntu-mono), the code font. UFL-1.0.
 - [Ubuntu](https://fontsource.org/fonts/ubuntu), a font to pick in the settings, downloaded when picked. UFL-1.0.
 - [JetBrains Mono](https://fontsource.org/fonts/jetbrains-mono), a code font to pick in the settings, downloaded when picked. OFL-1.1.
 - [OpenDyslexic](https://opendyslexic.org/), the dyslexia friendly font, by Abbie Gonzalez. OFL-1.1.
