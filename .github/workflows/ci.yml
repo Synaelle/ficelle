@@ -1,14 +1,15 @@
 name: ci
 
-# text-only changes cannot break the build, they skip it. Pushes to main
-# only: a tag names a commit main already checked, and a pull request's
-# branch is checked once, as the pull request
+# text-only changes cannot break the build, they skip it, except CREDITS.md,
+# which a test compares with the app's credits. Pushes to main only: a tag
+# names a commit main already checked, and a pull request's branch is checked
+# once, as the pull request
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'LICENSE']
+    paths: ['**', '!**.md', '!LICENSE', 'CREDITS.md']
   pull_request:
-    paths-ignore: ['**.md', 'LICENSE']
+    paths: ['**', '!**.md', '!LICENSE', 'CREDITS.md']
 
 permissions:
   contents: read
