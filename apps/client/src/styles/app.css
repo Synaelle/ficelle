@@ -32,12 +32,23 @@
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235E5853' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
+/* what Linux's text lacks in weight, 0 elsewhere (lib/textWeight.ts): the
+   page's text is light in the dark theme, text on the accent dark, and the
+   other way round in the light one */
+:root {
+  --text-stroke: var(--stroke-light, 0px);
+  --accent-text-stroke: var(--stroke-dark, 0px);
+}
+:root[data-mode='light'] {
+  --text-stroke: var(--stroke-dark, 0px);
+  --accent-text-stroke: var(--stroke-light, 0px);
+}
+
 html,
 body {
   margin: 0;
   height: 100%;
-  /* set on Linux, see App.svelte */
-  -webkit-text-stroke: var(--text-stroke, 0px) currentColor;
+  -webkit-text-stroke: var(--text-stroke) currentColor;
   overflow: hidden;
   background: var(--color-bg);
   color: var(--color-text);
@@ -190,19 +201,6 @@ select {
     14px;
 }
 
-/* the UI font's space nearly vanishes under 14 px, most after a number
-   ("2 notes", "13 kB"): smaller text gets a wider one, 0.15em more at 12 px.
-   Windows and the system's own text libraries on Linux (the Arch package)
-   draw that space wide enough already, the extra looks loose there */
-:where(:root:not([data-platform='windows'], [data-system-text]) *) {
-  word-spacing: max(0px, (14px - 1em) * 0.9);
-}
-/* code keeps its columns */
-:where(code, pre, kbd, samp),
-:where(code, pre, kbd, samp) * {
-  word-spacing: normal;
-}
-
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
@@ -261,6 +259,7 @@ select {
   background: var(--color-accent);
   border-color: var(--color-accent);
   color: var(--color-accent-on);
+  -webkit-text-stroke-width: var(--accent-text-stroke);
 }
 @media (hover: hover) {
   .btn.primary:hover {

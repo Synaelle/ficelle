@@ -451,6 +451,7 @@
     border-radius: var(--radius-control);
     background: var(--color-accent);
     color: var(--color-accent-on);
+    -webkit-text-stroke-width: var(--accent-text-stroke);
     font: inherit;
     font-size: 16px;
     font-weight: 600;

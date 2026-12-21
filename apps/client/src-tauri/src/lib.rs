@@ -128,7 +128,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             #[cfg(target_os = "linux")]
-            linux_desktop::follow_kde_fonts();
+            linux_desktop::draw_text_evenly();
             #[cfg(target_os = "android")]
             android_keystore::init(app.handle(), app.path().app_data_dir()?.join("keys"));
             let mut dir = portable::data_dir(app.handle())?.join("vault");

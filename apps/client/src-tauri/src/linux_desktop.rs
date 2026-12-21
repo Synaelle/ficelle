@@ -44,28 +44,24 @@ pub fn paint_at_screen_rate() {
     }
 }
 
-/// Once GTK has started: text is drawn the way KDE's font settings say. On
-/// Wayland, GTK (and so the page) takes smoothing and hinting from GNOME's
-/// settings, which KDE leaves alone. Read once, a change shows at the next
-/// start.
-pub fn follow_kde_fonts() {
-    let file = config_home().map(|dir| dir.join("kdeglobals"));
-    let (true, Some(settings), Some(Ok(text))) = (
-        on_kde(),
-        gtk::Settings::default(),
-        file.map(fs::read_to_string),
-    ) else {
+/// Once GTK has started: text is drawn the same way on every system, close to
+/// Windows, where the look was made. Desktops, distributions and people set
+/// hinting each their own way, and full hinting puts every letter on a whole
+/// pixel: uneven gaps, and lines wider or narrower than they should be. Slight
+/// hinting keeps the letters where the font has them. The order of the
+/// screen's colours is a fact of the screen and stays as the system says; on
+/// Wayland GTK reads GNOME's, so KDE's is read from its own settings.
+pub fn draw_text_evenly() {
+    let Some(settings) = gtk::Settings::default() else {
         return;
     };
-    // what KDE does not say stays as GTK has it, both name the styles the same
-    if let Some(smooth) = kde_general(&text, "XftAntialias") {
-        settings.set_gtk_xft_antialias((smooth != "false").into());
-    }
-    if let Some(style) = kde_general(&text, "XftHintStyle") {
-        settings.set_gtk_xft_hinting((style != "hintnone").into());
-        settings.set_gtk_xft_hintstyle(Some(style));
-    }
-    if let Some(order) = kde_general(&text, "XftSubPixel") {
+    settings.set_gtk_xft_antialias(1);
+    settings.set_gtk_xft_hinting(1);
+    settings.set_gtk_xft_hintstyle(Some("hintslight"));
+    let file = config_home().map(|dir| dir.join("kdeglobals"));
+    if let (true, Some(Ok(text))) = (on_kde(), file.map(fs::read_to_string))
+        && let Some(order) = kde_general(&text, "XftSubPixel")
+    {
         settings.set_gtk_xft_rgba(Some(order));
     }
 }

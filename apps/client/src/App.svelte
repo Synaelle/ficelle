@@ -4,7 +4,7 @@
 <script lang="ts">
   import { documentDir } from '@tauri-apps/api/path'
   import { brand } from '@app/brand'
-  import { ANDROID, LINUX, PHONE, WEB } from './lib/platform'
+  import { ANDROID, PHONE, WEB } from './lib/platform'
   import { followBrowserBack } from './lib/browserBack.svelte'
   // file viewer
   import FileViewer from './fileViewer/InApp.svelte'
@@ -28,7 +28,7 @@
   import { captureLogs } from './lib/recentLogs'
   import NightlyWelcome from './lib/NightlyWelcome.svelte'
   import { setLocale, systemLocale, t } from './lib/i18n.svelte'
-  import { experimenting, persistPrefs, prefs } from './lib/prefs.svelte'
+  import { persistPrefs, prefs } from './lib/prefs.svelte'
   import { applyQuickShortcut } from './lib/quickNote'
   import Overlays from './lib/Overlays.svelte'
   import MoveTo from './workspace/MoveTo.svelte'
@@ -93,21 +93,7 @@
   $effect(() => applyUiSize(prefs.uiSize))
   $effect(() => applyDyslexicFont(prefs.dyslexicFont))
   applyChosenFonts()
-  // Linux's web view draws text thinner than Windows, where the look was
-  // made: every stroke 0.2 px thicker gives a paragraph the ink it has there.
-  // An experimental setting for now, shown on the nightly channel only
-  $effect(() => {
-    const thicker = LINUX && experimenting() && prefs.windowsText
-    document.documentElement.style.setProperty('--text-stroke', thicker ? '0.2px' : '0px')
-  })
   $effect(() => void applyQuickShortcut(prefs.quickNoteShortcut))
-  // the Arch package draws text with the system's libraries, the AppImage
-  // with the ones it carries: small text is spaced for the AppImage's
-  if (LINUX)
-    void backend
-      .appUpdatePacman()
-      .then((pacman) => document.documentElement.toggleAttribute('data-system-text', pacman))
-
   /** Waits before each new try while the page before a reload still has
    * the notes: a big note it was saving can take a few seconds. */
   const BUSY_WAITS = [250, 500, 1000, 2000, 3000]

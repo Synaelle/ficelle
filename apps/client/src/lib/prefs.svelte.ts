@@ -7,7 +7,7 @@ import type { Mode } from '@app/ui/theme'
 import type { NoteSort, Scope, UpdateChannel } from './backend'
 import { isLocale, type Locale } from './i18n.svelte'
 import { DEFAULT_SHORTCUTS, type ActionId } from './shortcuts'
-import { HANDHELD, NIGHTLY, WEB } from './platform'
+import { HANDHELD } from './platform'
 import type { UiSize } from './uiSize'
 
 /** What a typed -> may become, the first leaves it as typed. */
@@ -103,8 +103,6 @@ export interface Prefs {
   /** Dev and preview builds: the folder picked for issue reports on a
    * computer, null for the default. Phones keep theirs in the app (DevReports.kt). */
   reportFolder: string | null
-  /** Linux: text drawn as thick as on Windows (App.svelte), experimental. */
-  windowsText: boolean
   /** Every line of a note the same distance apart, like a notepad: no more
    * room between paragraphs and blocks than between lines. The nightlies
    * tried it as evenSpacing, off: that name is left behind, every install
@@ -162,7 +160,6 @@ export const DEFAULT_PREFS: Prefs = {
   sidesHidden: false,
   fullWidth: false,
   reportFolder: null,
-  windowsText: false,
   evenLines: true,
   font: 'default',
   codeFont: 'default',
@@ -231,12 +228,6 @@ export function persistPrefs() {
     }
   })
 }
-
-/** What Experimental in Settings holds applies: in the apps, when this
- * build is a nightly or a test build (dev and preview), where that section
- * shows. The channel chosen does not count: a stable build following Nightly
- * stays stable until a nightly is installed. */
-export const experimenting = () => !WEB && (NIGHTLY.test(__APP_VERSION__) || __APP_DEV_TOOLS__)
 
 export function shortcutFor(action: ActionId): string {
   return prefs.shortcuts[action] ?? DEFAULT_SHORTCUTS[action]

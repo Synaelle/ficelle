@@ -4,7 +4,7 @@
 // phone screen (PhoneSettings.svelte) lay the same list out their own way,
 // SettingsSection.svelte draws a section's rows for either.
 
-import { HANDHELD, LINUX, MOBILE, PHONE, WEB } from '../lib/platform'
+import { HANDHELD, MOBILE, PHONE, WEB } from '../lib/platform'
 import { channelChoice, updatesHere } from '../lib/appUpdate.svelte'
 import { backups } from '../lib/backups.svelte'
 import { biometricMethod } from '../lib/biometric'
@@ -23,7 +23,6 @@ import type { IconName } from '../lib/icons/sets'
 import { localSync } from '../lib/localSync.svelte'
 import {
   CODE_FONTS,
-  experimenting,
   LINE_SPACINGS,
   prefs,
   showTool,
@@ -53,7 +52,6 @@ export type SectionId =
   | 'sync'
   | 'data'
   | 'testTools'
-  | 'experimental'
   | 'updates'
   | 'about'
   // the phone's own, see phoneSections
@@ -541,15 +539,6 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
     page('data', 'backup'),
     // dev and preview builds only
     page('testTools', 'log', __APP_DEV_TOOLS__),
-    // what is still being tried, only where it applies and for those who
-    // follow the nightlies
-    page('experimental', 'flask', experimenting() && LINUX, {
-      groups: [
-        {
-          items: [flag('windowsText', 'textStyle', 'settings.windowsText')],
-        },
-      ],
-    }),
     // release builds only, the web version is always the one served
     page('updates', 'export', updatesHere),
     page('about', 'info'),
@@ -632,7 +621,7 @@ export function phoneSections(all: Section[], encrypted: boolean): Section[] {
     ...same('about', 'app', () =>
       updatesHere ? t('settings.phone.aboutLine', { version: __APP_VERSION__ }) : __APP_VERSION__,
     ),
-    ...(['updates', 'testTools', 'experimental'] as const).flatMap((id) => same(id, 'more')),
+    ...(['updates', 'testTools'] as const).flatMap((id) => same(id, 'more')),
   ]
 }
 

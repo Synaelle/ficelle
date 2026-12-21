@@ -152,6 +152,7 @@
   :global(:is(.prose span, .raw mark).find-current) {
     background: var(--color-accent);
     color: var(--color-accent-on);
+    -webkit-text-stroke-width: var(--accent-text-stroke);
   }
   :global(.find-match *) {
     color: inherit;

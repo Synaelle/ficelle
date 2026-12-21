@@ -7,9 +7,10 @@ import { brand } from '@app/brand'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { mount } from 'svelte'
 import { setLocale, systemLocale } from './lib/i18n.svelte'
-import { DESKTOP, HANDHELD, PLATFORM, WEB } from './lib/platform'
+import { DESKTOP, HANDHELD, LINUX, PLATFORM, WEB } from './lib/platform'
 import { prefs } from './lib/prefs.svelte'
 import { followScrollbars } from './lib/scrollbars'
+import { evenTextWeight } from './lib/textWeight'
 import { followVisibleHeight } from './lib/uiSize'
 import { isQuickWindow } from './lib/quickNote'
 import { windowKind } from './lib/windows'
@@ -25,6 +26,7 @@ document.title = brand.displayName
 // for styles that only some systems need (the scrollbars on a computer)
 document.documentElement.dataset.platform = PLATFORM
 if (DESKTOP) followScrollbars()
+if (LINUX) void evenTextWeight()
 if (PLATFORM === 'web' && HANDHELD) followVisibleHeight()
 
 // the language's texts are here before the first screen, never English first
