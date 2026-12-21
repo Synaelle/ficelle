@@ -204,9 +204,8 @@ class ChannelSwitch {
         this.step = 'android'
         return
       }
-      await backend.appUpdateInstall()
-      // pacman installs and the app keeps running: into the stable version
-      if (appUpdates.pacman) await backend.appUpdateRestart()
+      if (appUpdates.pacman) await appUpdates.runPackage(update.version)
+      else await backend.appUpdateInstall()
     } catch (err) {
       this.error = shownError(err, 'STABLE')
       this.step = 'failed'

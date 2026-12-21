@@ -20,8 +20,9 @@
 //! The Arch package (`tools/arch/PKGBUILD`, see [`pacman`]) has a file of its
 //! own in the list, `linux-x86_64-pacman`, which older apps never read. It is
 //! checked like the others, then installed with `pacman -U` through
-//! `pkexec`, which shows the system's password window, and the app offers to
-//! restart into it. It never takes the AppImage's way.
+//! `pkexec`, which shows the system's password window. What pacman says goes to
+//! the page line by line (`app-update-line`), which then restarts the app. It
+//! never takes the AppImage's way.
 //!
 //! Two lists: Stable's (`appUpdatesUrl`, GitHub's newest release, never a
 //! pre-release) and Nightly's (`appNightlyUpdatesUrl`, on the release tagged
@@ -698,13 +699,16 @@ mod platform {
     /// The AppImage the app runs from, replaced in place: written beside it
     /// first, then renamed over it, which the running app does not mind. The
     /// Arch package is installed by pacman instead, and the app keeps running
-    /// until the person restarts it.
+    /// until the page restarts it.
     #[cfg(target_os = "linux")]
     fn replace(app: &AppHandle, ready: &Ready) -> CommandResult<()> {
         use std::path::PathBuf;
+        use tauri::Emitter;
 
         if super::pacman() {
-            return super::pacman::install(&ready.bytes, &ready.info.version);
+            return super::pacman::install(&ready.bytes, &ready.info.version, &|line| {
+                let _ = app.emit("app-update-line", line);
+            });
         }
         let Some(current) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
             return Err(failed(
@@ -747,7 +751,7 @@ pub(crate) mod pacman {
 
     use std::ffi::OsStr;
     use std::fs;
-    use std::io::Write;
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
     use std::path::Path;
     use std::process::{Command, Stdio};
@@ -773,10 +777,13 @@ pub(crate) mod pacman {
         }
     }
 
+    /// Gets each line as it is said, errors from another thread.
+    type Said<'a> = &'a (dyn Fn(&str) + Sync);
+
     /// Installs `bytes`, the package of `version`, already checked against
     /// its signature.
-    pub fn install(bytes: &[u8], version: &str) -> CommandResult<()> {
-        install_with(&elevation(), &std::env::temp_dir(), bytes, version)
+    pub fn install(bytes: &[u8], version: &str, said: Said) -> CommandResult<()> {
+        install_with(&elevation(), &std::env::temp_dir(), bytes, version, said)
     }
 
     /// [`install`] with `program` (pacman and what runs it as root) and the
@@ -786,6 +793,7 @@ pub(crate) mod pacman {
         temp: &Path,
         bytes: &[u8],
         version: &str,
+        said: Said,
     ) -> CommandResult<()> {
         // a package is a zstd archive
         if !bytes.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
@@ -804,7 +812,7 @@ pub(crate) mod pacman {
             .mode(0o700)
             .create(&dir)
             .map_err(|e| failed("file", e))?;
-        let installed = write_and_run(program, &dir, bytes, version);
+        let installed = write_and_run(program, &dir, bytes, version, said);
         let _ = fs::remove_dir_all(&dir);
         installed
     }
@@ -814,6 +822,7 @@ pub(crate) mod pacman {
         dir: &Path,
         bytes: &[u8],
         version: &str,
+        said: Said,
     ) -> CommandResult<()> {
         let file = dir.join(format!(
             "{}_{}_x86_64.pkg.tar.zst",
@@ -838,15 +847,17 @@ pub(crate) mod pacman {
         let Some((first, rest)) = program.split_first() else {
             return Err(failed("unknown", "no program to install with"));
         };
-        let output = Command::new(first)
+        let child = Command::new(first)
             .args(rest)
             .args([OsStr::new("-U"), OsStr::new("--noconfirm")])
             .arg(&file)
             .env("LC_ALL", "C")
             .stdin(Stdio::null())
-            .output();
-        let output = match output {
-            Ok(output) => output,
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match child {
+            Ok(child) => child,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Err(failed(
                     "polkitMissing",
@@ -855,13 +866,17 @@ pub(crate) mod pacman {
             }
             Err(e) => return Err(failed("pacman", e)),
         };
-        if output.status.success() {
+        let (out, err) = (child.stdout.take(), child.stderr.take());
+        let (stdout, stderr) = std::thread::scope(|scope| {
+            let errors = scope.spawn(|| read_lines(err, said));
+            (read_lines(out, said), errors.join().unwrap_or_default())
+        });
+        let status = child.wait().map_err(|e| failed("pacman", e))?;
+        if status.success() {
             return Ok(());
         }
-        let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-        let stderr = said(&output.stderr);
         let elevated = program.len() > 1;
-        match output.status.code() {
+        match status.code() {
             Some(CANCELLED) if elevated => Err(failed(
                 "passwordCancelled",
                 "the password window was closed",
@@ -875,11 +890,21 @@ pub(crate) mod pacman {
                     Err(failed("notAllowed", line))
                 }
             }
-            _ => Err(failed(
-                "pacman",
-                last_lines(&format!("{}\n{stderr}", said(&output.stdout))),
-            )),
+            _ => Err(failed("pacman", last_lines(&format!("{stdout}\n{stderr}")))),
         }
+    }
+
+    /// Everything `from` says until it closes, each line told as it comes.
+    fn read_lines(from: Option<impl Read>, said: Said) -> String {
+        let mut all = String::new();
+        let lines = from.map(|from| BufReader::new(from).split(b'\n'));
+        for line in lines.into_iter().flatten().map_while(Result::ok) {
+            let line = String::from_utf8_lossy(&line);
+            said(line.trim_end());
+            all.push_str(&line);
+            all.push('\n');
+        }
+        all
     }
 
     /// What a failed run said last: pacman's `error:` lines, the last two,
@@ -1077,23 +1102,22 @@ pub async fn app_update_latest(
     .map_err(|e| failed("unknown", e))?
 }
 
-/// Desktop: installs the downloaded update and starts the app again. The
-/// portable exe and a Linux package open the release page instead.
+/// Desktop: installs the downloaded update and starts the app again, which
+/// the page does for the Arch package. The portable exe and a Linux package
+/// open the release page instead. Away from the main thread: pacman takes a
+/// while and the window must keep drawing.
 #[tauri::command]
-#[cfg_attr(
-    desktop,
-    expect(
-        clippy::needless_pass_by_value,
-        reason = "tauri hands commands the handle by value"
-    )
-)]
-pub fn app_update_install(app: tauri::AppHandle) -> CommandResult<()> {
+pub async fn app_update_install(app: tauri::AppHandle) -> CommandResult<()> {
     #[cfg(desktop)]
-    if page_only() {
-        return page::open();
-    }
-    #[cfg(desktop)]
-    return platform::install(&app);
+    return tauri::async_runtime::spawn_blocking(move || {
+        if page_only() {
+            page::open()
+        } else {
+            platform::install(&app)
+        }
+    })
+    .await
+    .map_err(|e| failed("unknown", e))?;
     #[cfg(not(desktop))]
     {
         drop(app);
@@ -1569,7 +1593,7 @@ mod tests {
         /// arguments after it.
         fn run(dir: &Path, script: &str) -> Result<(), (String, String)> {
             let program = ["sh", "-c", script, "pkexec", "/usr/bin/pacman"].map(OsStr::new);
-            install_with(&program, dir, PACKAGE, "0.9.0")
+            install_with(&program, dir, PACKAGE, "0.9.0", &|_| {})
                 .map_err(|e| (e.kind().to_owned(), e.message().to_owned()))
         }
 
@@ -1618,7 +1642,7 @@ mod tests {
                 OsStr::new("/nonexistent/pkexec"),
                 OsStr::new("/usr/bin/pacman"),
             ];
-            let (kind, _) = install_with(&missing, &dir, PACKAGE, "0.9.0")
+            let (kind, _) = install_with(&missing, &dir, PACKAGE, "0.9.0", &|_| {})
                 .map_err(|e| (e.kind(), e.message().to_owned()))
                 .unwrap_err();
             assert_eq!(kind, "polkitMissing");
@@ -1642,10 +1666,34 @@ mod tests {
         }
 
         #[test]
+        fn each_line_is_told_while_pacman_still_runs() {
+            let dir = temp("pacman-lines");
+            let seen = dir.join("seen");
+            // the shell goes on only once its first line was told
+            let script = format!(
+                "echo 'loading packages...'; i=0; until [ -e {0} ]; do i=$((i+1)); [ $i -gt 50 ] && exit 9; sleep 0.1; done; \
+                 echo 'warning: a note' >&2",
+                seen.display()
+            );
+            let program = ["sh", "-c", &script, "pkexec"].map(OsStr::new);
+            let lines = std::sync::Mutex::new(Vec::new());
+            install_with(&program, &dir, PACKAGE, "0.9.0", &|line| {
+                std::fs::write(&seen, "").unwrap();
+                lines.lock().unwrap().push(line.to_owned());
+            })
+            .unwrap();
+            assert_eq!(
+                lines.into_inner().unwrap(),
+                ["loading packages...", "warning: a note"]
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
         fn only_a_package_is_handed_to_pacman() {
             let dir = temp("pacman-elf");
             let program = ["sh", "-c", "exit 0", "pkexec"].map(OsStr::new);
-            let err = install_with(&program, &dir, b"\x7fELF", "0.9.0").unwrap_err();
+            let err = install_with(&program, &dir, b"\x7fELF", "0.9.0", &|_| {}).unwrap_err();
             assert_eq!(err.kind(), "update");
             assert_eq!(left(&dir), 0);
             std::fs::remove_dir_all(&dir).unwrap();
@@ -1679,7 +1727,7 @@ mod tests {
             let key = std::fs::read_to_string(var("UPDATE_KEY")).unwrap();
             let comment = verify(&bytes, &signature, &key).unwrap();
             assert!(signed_for(&comment, &version), "{comment}");
-            super::super::pacman::install(&bytes, &version).unwrap();
+            super::super::pacman::install(&bytes, &version, &|line| println!("{line}")).unwrap();
             // the package is the release's, whatever build runs the test
             let query = std::process::Command::new("pacman")
                 .args(["-Q", "ficelle"])

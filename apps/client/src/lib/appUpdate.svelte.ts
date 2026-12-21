@@ -6,7 +6,8 @@
 // progress in the card, then the card offers to restart into it. On Android
 // the system installer takes over from AppInstaller (MainActivity.kt) and
 // asks the person. The Arch package installs it with pacman, through the
-// system's password window, then the card offers to restart. A critical
+// system's password window, what it says shown meanwhile
+// (PackageInstall.svelte), then restarts. A critical
 // security fix is asked in the middle of the screen, unless that is turned
 // off, and never installs without a yes.
 //
@@ -24,6 +25,8 @@ import { ANDROID, LINUX, NIGHTLY, PLATFORM } from './platform'
 import { prefs } from './prefs.svelte'
 import { lastNotified, rememberNotified, worthNotifying } from './updateNotify'
 import { overlay } from './overlay.svelte'
+import { flushNoteWindows } from './windows'
+import { workspace } from './workspace.svelte'
 
 declare global {
   interface Window {
@@ -148,6 +151,8 @@ class AppUpdates {
   pacman = $state(false)
   /** pacman installed `ready`, waiting for a restart. */
   installed = $state(false)
+  /** pacman at work: the version it installs and the lines it said so far. */
+  packageRun: { version: string; lines: string[] } | null = $state(null)
   /** Bytes so far and the size, while it downloads. */
   progress: { done: number; total: number | null } | null = $state(null)
   /** The notes are open: the card waits while the app is locked. */
@@ -315,8 +320,7 @@ class AppUpdates {
   }
 
   /** Downloads first when it is not yet, then installs on the next press;
-   * a release page opens at once. The Arch package installs, then restarts
-   * on the press after. */
+   * a release page opens at once. */
   async install() {
     if (!this.ready) return
     if (!this.ready.page && !this.downloaded) return this.download()
@@ -335,25 +339,48 @@ class AppUpdates {
     }
   }
 
-  /** pacman installs the downloaded package, asking for the password in the
-   * system's window. Refused or failed, nothing changed and the card stays. */
+  /** Refused or failed, nothing changed and the card stays. Installed but
+   * not restarted, the card offers the restart. */
   private async installPackage() {
+    if (!this.ready) return
     this.error = null
     this.installing = true
     try {
-      await backend.appUpdateInstall()
-      this.installed = true
+      await this.runPackage(this.ready.version)
     } catch (err) {
-      this.error = shownError(err, 'INSTALL')
+      this.error = shownError(err, this.installed ? 'RESTART' : 'INSTALL')
     } finally {
       this.installing = false
     }
   }
 
+  /** pacman installs the downloaded package, asking for the password in the
+   * system's window, then the app restarts into it. */
+  async runPackage(version: string) {
+    const run = $state({ version, lines: [] as string[] })
+    this.packageRun = run
+    const stop = await listen<string>('app-update-line', (event) => run.lines.push(event.payload))
+    try {
+      await backend.appUpdateInstall()
+      this.installed = true
+      await this.saveAndRestart()
+    } finally {
+      stop()
+      this.packageRun = null
+    }
+  }
+
+  /** What was just typed is saved first, in every window. */
+  private async saveAndRestart() {
+    await workspace.flush()
+    await flushNoteWindows()
+    await backend.appUpdateRestart()
+  }
+
   private async restart() {
     this.installing = true
     try {
-      await backend.appUpdateRestart()
+      await this.saveAndRestart()
     } catch (err) {
       this.error = shownError(err, 'RESTART')
       this.installing = false
@@ -384,8 +411,6 @@ class AppUpdates {
     if (!this.ready) await this.check()
     if (this.ready && !this.ready.page && !this.downloaded) await this.download()
     if (this.downloaded || this.ready?.page) await this.install()
-    // "Update now" is the whole update, as the AppImage restarts on its own
-    if (this.installed) await this.install()
   }
 
   /** "Later" offers waiting for the next start or skipping this version;

@@ -14,6 +14,16 @@ import {
 } from './appUpdate.svelte'
 import { backend } from './backend'
 import { prefs } from './prefs.svelte'
+import { workspace } from './workspace.svelte'
+
+/** What the native side's events are handed to. */
+const told = vi.hoisted(() => ({ line: null as ((event: { payload: string }) => void) | null }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (_name: string, run: typeof told.line) => {
+    told.line = run
+    return () => {}
+  },
+}))
 
 beforeEach(() => {
   prefs.channel = 'stable'
@@ -166,17 +176,34 @@ describe('the Arch package', () => {
     expect(channel()).toBe('stable')
   })
 
-  it('installs, then restarts on the next press', async () => {
-    const install = vi.spyOn(backend, 'appUpdateInstall').mockResolvedValue()
-    const restart = vi.spyOn(backend, 'appUpdateRestart').mockResolvedValue()
+  it('shows what pacman says, saves, then restarts on its own', async () => {
+    const order: string[] = []
+    vi.spyOn(backend, 'appUpdateInstall').mockImplementation(async () => {
+      expect(appUpdates.packageRun).toEqual({ version: '0.9.0', lines: [] })
+      told.line?.({ payload: 'loading packages...' })
+      told.line?.({ payload: 'upgrading ficelle...' })
+      expect(appUpdates.packageRun?.lines).toEqual(['loading packages...', 'upgrading ficelle...'])
+      order.push('install')
+    })
+    vi.spyOn(workspace, 'flush').mockImplementation(async () => void order.push('save'))
+    vi.spyOn(backend, 'appUpdateRestart').mockImplementation(async () => void order.push('restart'))
     await appUpdates.install()
-    expect(install).toHaveBeenCalledOnce()
-    expect(restart).not.toHaveBeenCalled()
+    expect(order).toEqual(['install', 'save', 'restart'])
+    expect(appUpdates.packageRun).toBe(null)
+  })
+
+  it('offers the restart when it could not restart on its own', async () => {
+    const install = vi.spyOn(backend, 'appUpdateInstall').mockResolvedValue()
+    const restart = vi
+      .spyOn(backend, 'appUpdateRestart')
+      .mockRejectedValue({ kind: 'unknown', message: 'no' })
+    await appUpdates.install()
     expect(appUpdates.installed).toBe(true)
     expect(appUpdates.installing).toBe(false)
+    expect(appUpdates.error?.code).toMatch(/^RESTART/)
     await appUpdates.install()
     expect(install).toHaveBeenCalledOnce()
-    expect(restart).toHaveBeenCalledOnce()
+    expect(restart).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the card with the reason and a code when the password window is closed', async () => {
@@ -187,6 +214,7 @@ describe('the Arch package', () => {
     await appUpdates.install()
     expect(appUpdates.installed).toBe(false)
     expect(appUpdates.installing).toBe(false)
+    expect(appUpdates.packageRun).toBe(null)
     expect(appUpdates.downloaded).toBe(true)
     expect(appUpdates.error?.code).toBe('INSTALL-PASSWORD-CANCELLED')
     expect(appUpdates.error?.reason).toBe(

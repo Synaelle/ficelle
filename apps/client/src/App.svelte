@@ -33,6 +33,7 @@
   import Overlays from './lib/Overlays.svelte'
   import MoveTo from './workspace/MoveTo.svelte'
   import CriticalUpdate from './lib/CriticalUpdate.svelte'
+  import PackageInstall from './lib/PackageInstall.svelte'
   import Toasts from './lib/Toasts.svelte'
   import { toasts } from './lib/toast.svelte'
   import { backupError, backups } from './lib/backups.svelte'
@@ -324,6 +325,7 @@
 <CriticalUpdate />
 {#if errorCatch.open}<ErrorReport />{/if}
 {#if channelSwitch.open}<ChannelSwitch />{/if}
+{#if appUpdates.packageRun}<PackageInstall run={appUpdates.packageRun} />{/if}
 {#if encryptFlow.open}
   <!-- a dialog of its own, over the settings: the keys and the focus are its -->
   <div
