@@ -181,7 +181,7 @@
     position: fixed;
     width: 264px;
     max-width: calc(100vw - 8px);
-    max-height: min(440px, calc(100vh - 8px));
+    max-height: min(440px, calc(var(--window-height) - 8px));
     display: flex;
     flex-direction: column;
     padding: var(--space-2);

@@ -172,7 +172,7 @@
     width: min(820px, 100%);
     /* one size for every section: a percentage of the backdrop resolved to
        nothing and the window followed each section's length */
-    height: min(620px, calc(100dvh - 2 * var(--space-4)));
+    height: min(620px, calc(var(--window-height) - 2 * var(--space-4)));
     display: grid;
     grid-template-columns: 200px 1fr;
     background: var(--color-surface);

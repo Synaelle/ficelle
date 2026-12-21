@@ -172,7 +172,7 @@
     flex-direction: column;
     gap: var(--space-3);
     width: min(1100px, 100%);
-    max-height: calc(100dvh - 2 * var(--space-4));
+    max-height: calc(var(--window-height) - 2 * var(--space-4));
     padding: var(--space-4) var(--space-5);
     background: var(--color-surface);
     border: 1px solid var(--color-border-strong);
@@ -238,6 +238,12 @@
   .narrow footer {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+  /* a long choice takes two lines */
+  .narrow footer .btn {
+    height: auto;
+    min-height: 44px;
+    line-height: 1.25;
   }
   .narrow pre {
     max-height: none;

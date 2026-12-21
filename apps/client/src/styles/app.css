@@ -32,6 +32,13 @@
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235E5853' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
+/* the height a dialog has: what is in sight on the web version's phones, else
+   the window, over the page's own zoom, which applies to it again
+   (lib/uiSize.ts) */
+:root {
+  --window-height: var(--visible-height, calc(100dvh / var(--page-zoom, 1)));
+}
+
 /* what Linux's text lacks in weight, 0 elsewhere (lib/textWeight.ts): the
    page's text is light in the dark theme, text on the accent dark, and the
    other way round in the light one */

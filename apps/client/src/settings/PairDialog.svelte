@@ -315,7 +315,7 @@
   }
   .dialog {
     width: min(460px, 100%);
-    max-height: calc(100vh - 2 * var(--space-4));
+    max-height: calc(var(--window-height) - 2 * var(--space-4));
     overflow-y: auto;
     display: grid;
     gap: var(--space-3);

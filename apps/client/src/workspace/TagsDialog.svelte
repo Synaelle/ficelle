@@ -165,7 +165,7 @@
   }
   .dialog {
     width: min(620px, 100%);
-    max-height: calc(100vh - 2 * var(--space-4));
+    max-height: calc(var(--window-height) - 2 * var(--space-4));
     display: flex;
     flex-direction: column;
     gap: var(--space-3);

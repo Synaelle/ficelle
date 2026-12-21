@@ -72,7 +72,9 @@ export function applyUiSize(size: UiSize) {
       .catch(() => {})
   } else {
     // a browser page has no webview zoom: the page zooms itself
-    document.documentElement.style.zoom = String(scale)
+    const { style } = document.documentElement
+    style.zoom = String(scale)
+    style.setProperty('--page-zoom', String(scale))
     if (followingHeight) showVisibleHeight()
   }
 }

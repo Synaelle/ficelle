@@ -430,7 +430,7 @@
     z-index: 61;
     min-width: 200px;
     max-width: min(320px, calc(100vw - 8px));
-    max-height: calc(100vh - 8px);
+    max-height: calc(var(--window-height) - 8px);
     overflow: auto;
     padding: var(--space-1);
     background: var(--color-surface);
