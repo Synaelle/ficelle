@@ -388,6 +388,7 @@
     {#if workspace.hits}
       <VirtualList
         items={workspace.hits}
+        place={workspace.listPlace}
         key={(hit) => hit.noteId}
         label={t('list.label')}
         active={selected ?? undefined}
@@ -415,6 +416,7 @@
       <VirtualList
         bind:this={rows}
         items={listed}
+        place={workspace.listPlace}
         key={(note) => note.id}
         label={t('list.label')}
         active={selected ?? undefined}

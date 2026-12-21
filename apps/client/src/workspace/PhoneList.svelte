@@ -217,7 +217,12 @@
 
   <div class="notes">
     {#if workspace.hits}
-      <VirtualList items={workspace.hits} key={(hit) => hit.noteId} label={t('list.label')}>
+      <VirtualList
+        items={workspace.hits}
+        place={workspace.listPlace}
+        key={(hit) => hit.noteId}
+        label={t('list.label')}
+      >
         {#snippet row(hit, tabbable)}
           <button
             class="row"
@@ -237,7 +242,12 @@
         {/snippet}
       </VirtualList>
     {:else}
-      <VirtualList items={workspace.notes} key={(note) => note.id} label={t('list.label')}>
+      <VirtualList
+        items={workspace.notes}
+        place={workspace.listPlace}
+        key={(note) => note.id}
+        label={t('list.label')}
+      >
         {#snippet row(note, tabbable)}
           <SwipeRow {note}>
             <button

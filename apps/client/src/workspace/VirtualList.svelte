@@ -14,8 +14,12 @@
     empty,
     label,
     active,
+    place,
   }: {
     items: T[]
+    /** What the list shows, a folder or a search: another one starts at the
+     * top, the same one with a note changed keeps its place. */
+    place: string
     key: (item: T) => string
     /** The row, and whether it holds the list's Tab stop (tabindex 0, -1 otherwise). */
     row: Snippet<[T, boolean]>
@@ -119,11 +123,11 @@
   })
 
   // a new list (another folder, a search) starts at the top
-  let shown: T[] | undefined
+  let shown: string | undefined
   $effect(() => {
-    if (items !== shown && list) {
+    if (place !== shown && list) {
       if (shown !== undefined) list.scrollTop = 0
-      shown = items
+      shown = place
     }
   })
 </script>

@@ -199,6 +199,12 @@ class Workspace {
     this.notes = await backend.listNotes(this.scope, prefs.sort)
   }
 
+  /** What the list shows, for the list to know another one from the same
+   * one changed. */
+  get listPlace(): string {
+    return this.hits ? `search ${this.query}` : `${JSON.stringify(this.scope)} ${prefs.sort}`
+  }
+
   async setScope(scope: Scope) {
     await this.flush()
     this.files = false
