@@ -13,8 +13,9 @@ export const clock = $state<{ choice: 'system' | '24' | '12'; system24h: boolean
 
 /** The system's locale says 12 hours (en-US) or 24 (fr-FR, en-GB). */
 function locale12h(): boolean {
-  const cycle = new Intl.DateTimeFormat(navigator.language, { hour: 'numeric' }).resolvedOptions()
-    .hourCycle
+  // a Linux system with no language set says "C", which Intl refuses
+  const language = navigator.language === 'C' ? undefined : navigator.language
+  const cycle = new Intl.DateTimeFormat(language, { hour: 'numeric' }).resolvedOptions().hourCycle
   return cycle === 'h11' || cycle === 'h12'
 }
 
