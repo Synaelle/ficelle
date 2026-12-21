@@ -37,6 +37,7 @@
   import { copiedText, evenSerializer, pastedText, withBlankLines } from './clipboardText'
   import { ATTACHMENTS_CHANGED, setImageLayout, WRAPS, type Wrap } from './extensions/image'
   import { findKey, setFindCurrent, setFindQuery, type FindState } from './extensions/find'
+  import { SmoothTyping } from './extensions/smoothCaret'
   import type { SuggestEvent } from './extensions/wikiLink'
   import TableTools from './TableTools.svelte'
   import Toolbar from './Toolbar.svelte'
@@ -776,27 +777,34 @@
     if (TOUCH) window.addEventListener('resize', keepCaret)
     editor = new Editor({
       element,
-      extensions: createExtensions({
-        resolveSrc,
-        webImage: () => t('editor.webImage'),
-        keys: keyBindings(),
-        autoLists: prefs.autoLists,
-        // a phone keyboard has no quick way to a horizontal line, a desktop
-        // one types dashes it means as dashes
-        dashRule: HANDHELD,
-        emojiShortcodes: prefs.emojiShortcodes,
-        arrow: prefs.arrow,
-        placeholder: () => t('note.bodyPlaceholder'),
-        codeLabels: { picker: () => t('editor.codeLanguage'), plain: () => t('editor.plainText') },
-        wiki: {
-          suggest: suggestLinks,
-          onSuggest: (event) => {
-            if (event.phase === 'key') return suggestRef?.key(event.key) ?? false
-            suggest = event.phase === 'exit' ? null : event
-            return false
+      extensions: [
+        // a phone draws its caret with its own handle
+        ...(TOUCH ? [] : [SmoothTyping]),
+        ...createExtensions({
+          resolveSrc,
+          webImage: () => t('editor.webImage'),
+          keys: keyBindings(),
+          autoLists: prefs.autoLists,
+          // a phone keyboard has no quick way to a horizontal line, a desktop
+          // one types dashes it means as dashes
+          dashRule: HANDHELD,
+          emojiShortcodes: prefs.emojiShortcodes,
+          arrow: prefs.arrow,
+          placeholder: () => t('note.bodyPlaceholder'),
+          codeLabels: {
+            picker: () => t('editor.codeLanguage'),
+            plain: () => t('editor.plainText'),
           },
-        },
-      }),
+          wiki: {
+            suggest: suggestLinks,
+            onSuggest: (event) => {
+              if (event.phase === 'key') return suggestRef?.key(event.key) ?? false
+              suggest = event.phase === 'exit' ? null : event
+              return false
+            },
+          },
+        }),
+      ],
       content: markdown,
       contentType: 'markdown',
       editorProps: {

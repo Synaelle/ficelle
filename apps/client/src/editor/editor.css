@@ -13,6 +13,22 @@
   /* the whole note is one editable area, a frame around it only distracts */
   outline: none;
 }
+/* smooth typing (extensions/smoothCaret.ts): the caret drawn in place of the
+   browser's, and what hides the letters ahead of it */
+.smooth-typing > .prose {
+  caret-color: transparent;
+}
+.smooth-caret,
+.smooth-caret-cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.smooth-caret {
+  width: 1px;
+  background: var(--color-text);
+}
 /* no margins of their own: the space between blocks below is the only one,
    and a paragraph in a list item or a cell sits tight */
 .prose :where(p) {
