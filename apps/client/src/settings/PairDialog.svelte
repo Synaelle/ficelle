@@ -6,6 +6,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { backend } from '../lib/backend'
+  import ErrorCode from '../lib/ErrorCode.svelte'
   import Icon from '../lib/icons/Icon.svelte'
   import { t } from '../lib/i18n.svelte'
   import { errorCode, shownError, type ShownError } from '../lib/errors'
@@ -209,9 +210,7 @@
         {#if unreached && !pairing.reached}
           <p class="error small" role="status">
             {t('local.pairing.unreached')}
-            <span class="error-code"
-              >{t('common.errorCode', { code: errorCode('PAIR', 'unreached') })}</span
-            >
+            <ErrorCode code={errorCode('PAIR', 'unreached')} />
           </p>
         {/if}
         {#if pairing.address}
@@ -238,9 +237,6 @@
       {:else if pairing?.failed}
         <p class="error" role="alert">
           {t(`local.pairing.${pairing.failed}`)}
-          <span class="error-code"
-            >{t('common.errorCode', { code: errorCode('PAIR', pairing.failed) })}</span
-          >
         </p>
       {/if}
       {#if error}<p class="error" role="alert"><ErrorText {error} /></p>{/if}

@@ -2,6 +2,7 @@
 <!-- The messages of lib/toast, read out by screen readers as they come, and
      the app update and error cards on top of them. -->
 <script lang="ts">
+  import ErrorCode from './ErrorCode.svelte'
   import ErrorNotice from './ErrorNotice.svelte'
   import Icon from './icons/Icon.svelte'
   import UpdateNotice from './UpdateNotice.svelte'
@@ -17,8 +18,7 @@
       <span class="text"
         ><b>{toast.from}</b>
         {toast.text}
-        {#if toast.code}<span class="error-code">{t('common.errorCode', { code: toast.code })}</span
-          >{/if}</span
+        {#if toast.code}<ErrorCode code={toast.code} />{/if}</span
       >
       {#if toast.action}
         {@const action = toast.action}

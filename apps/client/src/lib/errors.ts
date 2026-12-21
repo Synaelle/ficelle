@@ -19,6 +19,23 @@ export interface ShownError {
 /** Kinds that name no reason: their message is the reason. */
 const UNNAMED = ['unknown', 'internal']
 const DETAIL_MAX = 160
+/** Mistakes the person fixes alone, like a wrong password: the reason says
+ * it all, a code would only be noise. */
+const PLAIN = [
+  'wrongPassword',
+  'notRemembered',
+  'cancelled',
+  'passwordCancelled',
+  'notBackup',
+  'notAnExport',
+  'notMarkdown',
+  'notText',
+  'tooLarge',
+  'program',
+]
+
+/** Whether `error` carries a code worth showing. */
+export const hasCode = (error: ShownError): boolean => !PLAIN.includes(error.kind)
 
 export function isBackendError(err: unknown): err is BackendError {
   return typeof err === 'object' && err !== null && 'kind' in err
@@ -73,4 +90,4 @@ export const namedError = (kind: string, area: string): ShownError => ({
 
 /** Reason and code as one text, for places that only show text. */
 export const errorLine = (error: ShownError): string =>
-  `${error.reason} ${t('common.errorCode', { code: error.code })}`
+  hasCode(error) ? `${error.reason} ${t('common.errorCode', { code: error.code })}` : error.reason

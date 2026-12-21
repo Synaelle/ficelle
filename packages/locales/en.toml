@@ -11,6 +11,7 @@ close = "Close"
 cancel = "Cancel"
 ok = "OK"
 errorCode = "Error code {code}"
+errorDetails = "Details"
 never = "never"
 
 [errors]

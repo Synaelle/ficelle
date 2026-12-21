@@ -19,6 +19,7 @@
   import { protocolGap, protocolRange, versionGap } from '../lib/serverVersion'
   import Icon from '../lib/icons/Icon.svelte'
   import { errorCode, errorDetail, errorReason, shownError, type ShownError } from '../lib/errors'
+  import ErrorCode from '../lib/ErrorCode.svelte'
   import ErrorText from '../lib/ErrorText.svelte'
   import {
     isSyncError,
@@ -671,11 +672,7 @@
             {:else if status.state === 'error' && status.error}
               <p class="settings-help detail">
                 {status.error}
-                <span class="error-code"
-                  >{t('common.errorCode', {
-                    code: errorCode('SYNC', status.errorKind ?? 'failed'),
-                  })}</span
-                >
+                <ErrorCode code={errorCode('SYNC', status.errorKind ?? 'failed')} />
               </p>
             {/if}
             {#if status.rejected > 0}
@@ -732,9 +729,7 @@
       {#if linkedServer}
         {#if protocolProblem}<p class="error" role="alert">
             {t(`sync.error.${protocolProblem}`)}
-            <span class="error-code"
-              >{t('common.errorCode', { code: errorCode('SYNC', protocolProblem) })}</span
-            >
+            <ErrorCode code={errorCode('SYNC', protocolProblem)} />
           </p>{/if}
         {#if versionNote(linkedServer)}<p class="settings-help">{versionNote(linkedServer)}</p>{/if}
       {/if}

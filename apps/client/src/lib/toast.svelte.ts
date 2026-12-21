@@ -3,7 +3,7 @@
 // like a backup that failed. Each says what it is about, and a source shows
 // a few at most, so one cannot cover the window.
 
-import type { ShownError } from './errors'
+import { hasCode, type ShownError } from './errors'
 
 export interface Toast {
   id: number
@@ -34,7 +34,13 @@ class Toasts {
     const toast: Toast =
       typeof text === 'string'
         ? { id: next++, from, text: text.slice(0, 300), action }
-        : { id: next++, from, text: text.reason.slice(0, 300), code: text.code, action }
+        : {
+            id: next++,
+            from,
+            text: text.reason.slice(0, 300),
+            code: hasCode(text) ? text.code : undefined,
+            action,
+          }
     this.list.push(toast)
     setTimeout(() => this.dismiss(toast.id), toast.code ? ERROR_SHOWN_MS : SHOWN_MS)
   }

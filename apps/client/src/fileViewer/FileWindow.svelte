@@ -35,6 +35,7 @@
     writeOpenedFile,
     type OpenedFile,
   } from './files'
+  import ErrorCode from '../lib/ErrorCode.svelte'
   import { errorCode, errorKind, isBackendError, shownError } from '../lib/errors'
   import Unlock from '../screens/Unlock.svelte'
 
@@ -318,15 +319,15 @@
     <p class="problem" role="alert">
       <span
         >{t(`file.${problem}`)}
-        {#if problem === 'notSaved'}<span class="error-code">{t('common.errorCode', { code })}</span
-          >{/if}</span
+        {#if problem === 'notSaved'}<ErrorCode {code} />{/if}</span
       >
     </p>
   {/if}
 
   {#if failed}
     <p class="empty" role="alert">
-      {t(`file.${failed}`)} <span class="error-code">{t('common.errorCode', { code })}</span>
+      {t(`file.${failed}`)}
+      <ErrorCode {code} />
     </p>
   {:else if file}
     {#key revision}
