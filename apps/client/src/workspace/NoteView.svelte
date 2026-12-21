@@ -480,9 +480,14 @@
         {/if}
       </span>
       {#if oneBar}
-        <button class="raw" aria-pressed={source} onclick={() => (source = !source)}>
-          <Icon name="code" size={16} />
-          {t('note.raw')}
+        <button
+          class="icon-btn"
+          aria-label={t('note.raw')}
+          title={t('note.raw')}
+          aria-pressed={source}
+          onclick={() => (source = !source)}
+        >
+          <Icon name="code" />
         </button>
       {/if}
       {#if undoable}
@@ -763,29 +768,6 @@
   /* the first icon on the margin of the files under the note */
   .view:not(.narrow) > .one-bar {
     padding-left: var(--space-5);
-  }
-  .raw {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-2);
-    height: 32px;
-    padding: 0 var(--space-2);
-    border: 0;
-    border-radius: var(--radius-control);
-    background: none;
-    color: var(--color-text-muted);
-  }
-  .raw[aria-pressed='true'] {
-    color: var(--color-accent-text);
-  }
-  @media (hover: hover) {
-    .raw:hover {
-      background: var(--color-surface-2);
-    }
-    .raw:not([aria-pressed='true']):hover {
-      color: var(--color-text);
-    }
   }
   /* the arrow and the last icon on the page's margins, as in the list */
   .narrow > header {
