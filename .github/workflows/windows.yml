@@ -19,7 +19,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    # a fixed one: latest moves to new build tools on its own
+    runs-on: windows-2025
     env:
       # OpenSSL, built from source for SQLCipher, needs a full Perl: Git's,
       # first in bash's path, lacks modules it uses

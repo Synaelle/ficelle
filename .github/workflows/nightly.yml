@@ -28,7 +28,8 @@ on:
 
 permissions:
   contents: write
-  actions: read
+  # plan keeps the scheduled workflows on
+  actions: write
 
 concurrency:
   group: nightly
@@ -45,6 +46,16 @@ jobs:
       n: ${{ steps.plan.outputs.n }}
       last_commit: ${{ steps.plan.outputs.last_commit }}
     steps:
+      # GitHub turns scheduled workflows off after 60 days without a commit;
+      # turning them on again starts the count over
+      - name: stay scheduled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for workflow in nightly.yml advisories.yml; do
+            gh api -X PUT "repos/$GH_REPO/actions/workflows/$workflow/enable"
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # enough history to find the newest commit CI ran on
