@@ -26,6 +26,7 @@
   import type { ActionId } from '../lib/shortcuts'
   import { workspace } from '../lib/workspace.svelte'
   import { isMarkdownFile } from '../lib/importing'
+  import { droppedNote } from '../lib/noteDrag'
   import { createExtensions } from './extensions'
   import { aroundEdit, asWritten } from './asWritten'
   import { deleteLine } from './deleteLine'
@@ -642,6 +643,25 @@
   }
 
   /** Notes for [[query, or headings of a note for [[Note#query. */
+  /** A note dragged from the list in as a link where it was dropped. Links
+   * go by title: a note with none has nothing to link by. */
+  async function linkNote(id: string, at: number) {
+    const title = (await backend.getNote(id)).title.trim()
+    if (!title || !editor) return
+    // set apart from a word it lands against
+    const before = at > 0 ? editor.state.doc.textBetween(at - 1, at, '\n', '\n') : ''
+    const apart = before && !/\s/.test(before) ? [{ type: 'text', text: ' ' }] : []
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(at, [
+        ...apart,
+        { type: 'wikiLink', attrs: { target: title, heading: null } },
+        { type: 'text', text: ' ' },
+      ])
+      .run()
+  }
+
   async function suggestLinks(query: string) {
     if (loose) return []
     const hash = query.indexOf('#')
@@ -860,6 +880,13 @@
           return true
         },
         handleDrop: (view, event) => {
+          const linked = loose ? null : droppedNote(event)
+          if (linked) {
+            event.preventDefault()
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+            if (at !== undefined && linked !== noteId) void linkNote(linked, at)
+            return true
+          }
           const files = [...(event.dataTransfer?.files ?? [])]
           if (files.length === 0) return false
           event.preventDefault()

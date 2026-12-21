@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Dragging notes from the list onto tags and the trash, and tags onto tags.
+// Dragging notes from the list onto tags, the trash and the open note, and
+// tags onto tags.
 
 import type { Action } from 'svelte/action'
 import type { Id } from './backend'
@@ -14,6 +15,12 @@ function start(event: DragEvent, type: string, value: string) {
 }
 
 export const startNoteDrag = (event: DragEvent, id: Id) => start(event, NOTE_TYPE, id)
+
+/** The note a drop carries, by id, when it carries one. */
+export const droppedNote = (event: DragEvent): Id | null =>
+  event.dataTransfer?.types.includes(NOTE_TYPE)
+    ? event.dataTransfer.getData(NOTE_TYPE) || null
+    : null
 
 /** A tag, by its name: dropped on another tag it goes inside it. */
 export const startTagDrag = (event: DragEvent, name: string) => start(event, TAG_TYPE, name)
