@@ -19,7 +19,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { listen } from '@tauri-apps/api/event'
   import { DESKTOP, LINUX, PHONE, WEB } from '../lib/platform'
-  import { askToKeep, backupDue } from '../lib/webBackups'
+  import { askToKeep } from '../lib/webBackups'
   import { onHandOver } from '../lib/backend/web'
   import { toasts } from '../lib/toast.svelte'
   import { loadPart } from '../lib/pageParts'
@@ -88,7 +88,6 @@
 
   void workspace.load().then(() => workspace.openLast())
   onMount(() => {
-    if (WEB && backupDue()) toasts.push(t('backups.title'), t('backups.webReminder'))
     // scheduled backups run while the notes are open
     backups.start()
     return () => backups.stop()

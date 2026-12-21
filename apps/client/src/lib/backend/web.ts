@@ -12,7 +12,7 @@ import { pageScope } from '../webScope'
 import { download, showOrDownload } from '../download'
 import { coreMissing } from '../pageParts'
 import { pickedFile } from '../pick'
-import { backupMade, notesMade } from '../webBackups'
+import { askToKeep } from '../webBackups'
 import { storageFull } from '../storageTrouble'
 import { createTauriBackend } from './tauri'
 import type { Attachment, AttachmentFile, SearchHit } from './types'
@@ -278,7 +278,7 @@ export function coreBackend(send: Send): Backend {
     },
     vaultCreate: async (way, password, pin) => {
       await commands.vaultCreate(way, password, pin)
-      notesMade()
+      void askToKeep()
     },
     vaultLock: async () => {
       forgetUrls()
@@ -358,7 +358,6 @@ export function coreBackend(send: Send): Backend {
     },
     backupWrite: async (path, password) => {
       download(await send('backup_write', { password }, { binary: true }), path)
-      backupMade()
       return send('last_report')
     },
     backupEncrypted: async (path) =>
