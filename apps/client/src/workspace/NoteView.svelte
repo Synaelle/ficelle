@@ -884,8 +884,10 @@
   article {
     /* the page is the whole pane, and at least its height, so a tap on the
        blank part under the text lands here. The lines stop at some 90
-       letters: longer, the eye loses the next one */
-    --line: 656px;
+       letters on a laptop, longer, the eye loses the next one. A wide
+       window, full screen on a large monitor, lends them more, not a page
+       of empty margins */
+    --line: clamp(656px, 75%, 1100px);
     min-height: 100%;
     padding: var(--space-5) max(var(--space-6), (100% - var(--line)) / 2) 120px;
   }
