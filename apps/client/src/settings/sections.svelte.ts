@@ -4,7 +4,7 @@
 // phone screen (PhoneSettings.svelte) lay the same list out their own way,
 // SettingsSection.svelte draws a section's rows for either.
 
-import { HANDHELD, MOBILE, PHONE, WEB } from '../lib/platform'
+import { HANDHELD, MOBILE, PHONE, TOUCH, WEB } from '../lib/platform'
 import { channelChoice, updatesHere } from '../lib/appUpdate.svelte'
 import { backups } from '../lib/backups.svelte'
 import { biometricMethod } from '../lib/biometric'
@@ -293,6 +293,7 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
                     }
                   : null,
             }),
+            flag('smoothTyping', 'caret', 'settings.smoothTyping', { here: !TOUCH }),
           ],
         },
         { items: [flag('haptics', 'vibrate', 'settings.haptics', { here: MOBILE })] },
@@ -572,7 +573,7 @@ export function phoneSections(all: Section[], encrypted: boolean): Section[] {
       value: () => [theme(), t(`settings.uiSize_${prefs.uiSize}`), language()].join(', '),
       groups: [
         group('settings.group.colours', 'theme', 'pureBlack'),
-        group('settings.group.text', 'uiSize', 'font', 'dyslexicFont'),
+        group('settings.group.text', 'uiSize', 'font', 'dyslexicFont', 'smoothTyping'),
         group('settings.phone.languageTime', 'language', 'clock'),
       ],
     },

@@ -64,6 +64,8 @@ export interface Prefs {
   scopedSearch: boolean
   /** A note left without a title takes its first attachment's name. */
   nameFromAttachment: boolean
+  /** The caret glides along the line while typing (editor, computers only). */
+  smoothTyping: boolean
   /** The app opens on the note that was open when it closed. */
   openLastNote: boolean
   /** Formatting buttons left out of the toolbar, by their icon
@@ -142,6 +144,7 @@ export const DEFAULT_PREFS: Prefs = {
   openNoteFirst: false,
   scopedSearch: false,
   nameFromAttachment: true,
+  smoothTyping: true,
   openLastNote: false,
   hiddenTools: [],
   lastNote: null,

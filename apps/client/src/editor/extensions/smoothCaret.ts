@@ -2,12 +2,13 @@
 // Smooth typing: the browser's caret is hidden and one drawn in its place
 // glides along the line. Letters typed ahead of it stay covered until it
 // reaches them, or it would trail behind the text. The browser's own caret
-// comes back wherever this one has no place: while an input method composes,
-// and when the system asks for less motion.
+// comes back wherever this one has no place: with the setting off, while an
+// input method composes, and when the system asks for less motion.
 
 import { Extension } from '@tiptap/core'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import { prefs } from '../../lib/prefs.svelte'
 import { pageZoom } from '../../lib/uiSize'
 import { step, type Spring } from '../spring'
 
@@ -110,6 +111,7 @@ class SmoothCaret {
   private stands(): boolean {
     const { selection } = this.view.state
     return (
+      prefs.smoothTyping &&
       selection instanceof TextSelection &&
       selection.empty &&
       !this.composing &&
