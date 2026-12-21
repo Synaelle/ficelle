@@ -87,6 +87,7 @@ fn image_files(text: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(desktop)]
 fn described(paths: &[PathBuf]) -> Vec<NoteFile> {
     paths
         .iter()
