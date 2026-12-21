@@ -5,7 +5,7 @@ Ficelle has no analytics, tracking or crash reports. Requests carry no account, 
 ## The apps
 
 - Updates come from GitHub releases, checked on unlock and every few hours. An update downloads only when you ask for it.
-- OpenDyslexic, Ubuntu and JetBrains Mono download once, when first used, from ficelle.synaelle.com, else jsDelivr.
+- The usual fonts come with the app. Three others download once, only if you pick them in Settings. They are OpenDyslexic, Ubuntu and JetBrains Mono, from ficelle.synaelle.com, else jsDelivr.
 - An error can be copied as a report to mail to me. Nothing is sent on its own, and the window shows what it holds.
 
 ## Sync
@@ -21,6 +21,8 @@ Notes stay in the browser, encrypted once you set a password, and never reach th
 ## On your devices
 
 Notes, files and backups are encrypted once you turn on encryption in Settings, Security. Markdown exports never are.
+
+A daily backup goes to your Documents folder, or the phone's backup folder, from the first start. Turn it off in Settings, Data and backups.
 
 ## Servers
 
