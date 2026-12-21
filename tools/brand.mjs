@@ -392,72 +392,6 @@ volumes:
 `
 }
 
-/** The server as a system service, without Docker. */
-function systemd() {
-  const env = brand.envPrefix
-  return `# ${header}
-#
-# ${brand.displayName} as a system service, without Docker. It runs as its own
-# user, ${brand.slug}, and may write only to its data folder,
-# /var/lib/${brand.slug} (made by systemd). The config file is
-# /etc/${brand.slug}/${brand.configFile}, owned by ${brand.slug}, mode 600. The web pages
-# go in /usr/local/share/${brand.slug}/web.
-#
-#   sudo cp ${brand.serverBinary}.service /etc/systemd/system/
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now ${brand.serverBinary}
-#
-# A backup folder elsewhere on this machine needs a ReadWritePaths= line
-# (sudo systemctl edit ${brand.serverBinary}).
-
-[Unit]
-Description=${brand.displayName} server
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=${brand.slug}
-Group=${brand.slug}
-ExecStart=/usr/local/bin/${brand.serverBinary} --config /etc/${brand.slug}/${brand.configFile}
-WorkingDirectory=/var/lib/${brand.slug}
-Environment=${env}_STORAGE__DATA_DIR=/var/lib/${brand.slug}
-Environment=${env}_SERVER__WEB_DIR=/usr/local/share/${brand.slug}/web
-StateDirectory=${brand.slug}
-StateDirectoryMode=0700
-UMask=0077
-Restart=on-failure
-RestartSec=5
-
-# the server needs its port, its folder and the network, nothing more
-NoNewPrivileges=yes
-CapabilityBoundingSet=
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectClock=yes
-ProtectHostname=yes
-ProtectProc=invisible
-RestrictNamespaces=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-SystemCallArchitectures=native
-SystemCallFilter=@system-service
-SystemCallFilter=~@privileged @resources
-
-[Install]
-WantedBy=multi-user.target
-`
-}
-
 /**
  * Each target returns the new file content from the current one.
  * @type {Array<[string, (current: string) => string]>}
@@ -564,7 +498,6 @@ const targets = [
     () => compose({ name: brand.slug, tag: followedTag(), port: 8080, subnet: 80 }),
   ],
   ['deploy/traefik/compose.yml', traefik],
-  [`deploy/systemd/${brand.serverBinary}.service`, systemd],
 ]
 
 let drift = false
