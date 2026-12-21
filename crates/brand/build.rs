@@ -78,16 +78,19 @@ fn main() {
 }
 
 /// A release's build number, as tools/version.mjs `androidVersionCode`:
-/// `(major * 1000 + minor) * 100000 + micro * 100`, plus a beta's number or
-/// 99 for the release. 0 for anything else.
+/// `(major * 1000 + minor) * 100000 + micro * 100`, plus a beta's number,
+/// 20 times a release candidate's or 99 for the release. 0 for anything else.
 fn release_build(version: &str) -> u64 {
-    let (numbers, beta) = match version.split_once("-beta.") {
-        Some((numbers, n)) => (numbers, n.parse().unwrap_or(0)),
-        None => (version, 99),
+    let (numbers, early) = if let Some((numbers, n)) = version.split_once("-beta.") {
+        (numbers, n.parse().unwrap_or(0))
+    } else if let Some((numbers, n)) = version.split_once("-rc.") {
+        (numbers, n.parse().unwrap_or(0) * 20)
+    } else {
+        (version, 99)
     };
     let parts: Vec<u64> = numbers.split('.').filter_map(|n| n.parse().ok()).collect();
     match parts[..] {
-        [major, minor, micro] => (major * 1000 + minor) * 100_000 + micro * 100 + beta,
+        [major, minor, micro] => (major * 1000 + minor) * 100_000 + micro * 100 + early,
         _ => 0,
     }
 }

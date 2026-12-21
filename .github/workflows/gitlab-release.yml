@@ -37,7 +37,7 @@ jobs:
       - name: copy the release
         run: |
           set -euo pipefail
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a stable release tag: $TAG"; exit 1; }
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo "not a stable release tag: $TAG"; exit 1; }
           if [ -z "$GITLAB_TOKEN" ]; then
             echo "::warning::no GITLAB_TOKEN secret, release not copied"
             exit 0

@@ -72,23 +72,28 @@ export function buildDate() {
 }
 
 /**
- * Android's version code: it only updates to a higher one, and a beta comes
- * before its release. `(major * 1000 + minor) * 100000 + micro * 100`, plus
- * the beta's number, or 99 for the release: 0.4.0-beta.1 is 400001, 0.4.0
- * is 400099, both above the old scheme's 0.3.3 (3003).
+ * Android's version code: it only updates to a higher one, and a beta or
+ * a release candidate comes before its release. `(major * 1000 + minor) * 100000 + micro * 100`, plus
+ * the beta's number, 20 times the candidate's, or 99 for the release:
+ * 0.4.0-beta.1 is 400001, 1.0.0-rc.1 is 100000020, 0.4.0 is 400099, all above the old scheme's 0.3.3 (3003).
  */
 /** @param {string} version */
 export function androidVersionCode(version) {
   const parts = versionParts(version)
   if (!parts) throw new Error(`not an app version: ${version}`)
-  const [major, minor, micro, , beta] = parts
-  if (minor > 999 || micro > 999 || (beta !== Infinity && (beta < 1 || beta > 98)))
+  const [major, minor, micro, stage, n] = parts
+  const early = stage === STAGE.rc ? n * RC_ROOM : n
+  if (minor > 999 || micro > 999 || (early !== Infinity && (early < 1 || early > 98)))
     throw new Error(`no room in the version code for ${version}`)
-  return (major * 1000 + minor) * 100000 + micro * 100 + (beta === Infinity ? 99 : beta)
+  return (major * 1000 + minor) * 100000 + micro * 100 + (early === Infinity ? 99 : early)
 }
 
-/** Before a release come its betas. */
-const STAGE = { beta: 1, release: 2 }
+/** Before a release come its betas, then its release candidates. */
+const STAGE = { beta: 1, rc: 2, release: 3 }
+
+/** The build numbers between two release candidates, for the nightlies made
+ * after the first. Same in crates/protocol/src/releases.rs. */
+const RC_ROOM = 20
 
 /**
  * `major.minor.micro`, the stage and its number (`Infinity` for a release),
@@ -97,15 +102,15 @@ const STAGE = { beta: 1, release: 2 }
  * @returns {[number, number, number, number, number] | null}
  */
 function versionParts(version) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(beta)\.(\d+))?$/.exec(version.trim())
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?$/.exec(version.trim())
   if (!m) return null
-  const stage = m[4] === 'beta' ? STAGE.beta : STAGE.release
+  const stage = m[4] === 'beta' ? STAGE.beta : m[4] === 'rc' ? STAGE.rc : STAGE.release
   const n = m[5] === undefined ? Infinity : Number(m[5])
   return [Number(m[1]), Number(m[2]), Number(m[3]), stage, n]
 }
 
 /**
- * `a` comes out after `b`: numbers in order, betas before their release.
+ * `a` comes out after `b`: numbers in order, betas and candidates before their release.
  * @param {string} a
  * @param {string} b
  */
@@ -121,16 +126,19 @@ export function isNewer(a, b) {
  * The build number of the `n`th nightly after `release`: its version code
  * plus `n`. Nightlies take the numbers betas had, between a release and the
  * next (0.6.0 is 600099, 0.6.1 is 600199), so the first nightly after a
- * release numbers above every nightly before it. 99 at most, then a release
- * is due.
+ * release numbers above every nightly before it. 99 at most, 19 after a
+ * release candidate, then a release is due.
  * @param {string} release
  * @param {number} n
  */
 export function nightlyBuild(release, n) {
-  if (!Number.isInteger(n) || n < 1 || n > 99)
-    throw new Error(`nightly ${n} after ${release}: only 99 fit before the next release, make one`)
   const parts = versionParts(release)
-  if (!parts || parts[3] !== STAGE.release) throw new Error(`not a release: ${release}`)
+  if (!parts || parts[3] === STAGE.beta) throw new Error(`not a release: ${release}`)
+  const most = parts[3] === STAGE.rc ? RC_ROOM - 1 : 99
+  if (!Number.isInteger(n) || n < 1 || n > most)
+    throw new Error(
+      `nightly ${n} after ${release}: only ${most} fit before the next release, make one`,
+    )
   return androidVersionCode(release) + n
 }
 

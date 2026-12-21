@@ -10,14 +10,14 @@ name: release
 # releases.json, which releases-list.yml signs here; a tag pushed without one
 # gets a plain draft, its notes edited on GitHub before running this again.
 #
-# A tag vX.Y.Z becomes the latest release, the list stable apps read
-# (releases/latest/download/latest.json). Apps and servers from the betas
-# read the list of the fixed "beta" release, which each newer release
-# replaces, so they reach the stable release too.
+# A tag vX.Y.Z, or a release candidate's vX.Y.Z-rc.N, becomes the latest
+# release, the list stable apps read (releases/latest/download/latest.json).
+# Apps and servers from the betas read the list of the fixed "beta" release,
+# which each newer release replaces, so they reach the stable release too.
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 
 permissions:
   contents: write

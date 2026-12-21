@@ -263,7 +263,8 @@ mod list {
         pub url: String,
     }
 
-    /// `major.minor.micro` and a beta's number, a leading `v` allowed.
+    /// `major.minor.micro` and a beta's or release candidate's number, a
+    /// leading `v` allowed.
     fn parts(version: &str) -> Option<(u64, u64, u64, u64)> {
         app_protocol::releases::version_parts(version.trim().trim_start_matches('v'))
     }
@@ -514,7 +515,9 @@ mod list {
             matches!(before, Some('_' | '-'))
                 && !fix
                 && (after.starts_with(['_', '.'])
-                    || (after.starts_with('-') && !after.starts_with("-beta.")))
+                    || (after.starts_with('-')
+                        && !after.starts_with("-beta.")
+                        && !after.starts_with("-rc.")))
         })
     }
 
@@ -1318,6 +1321,11 @@ mod tests {
         assert!(newer("0.4.0", "0.4.0-beta.3"));
         assert!(newer("0.4.0-beta.1", "0.3.3"));
         assert!(!newer("0.4.0-beta.3", "0.4.0"));
+        // a release candidate reaches the next one and the release
+        assert!(newer("1.0.0-rc.1", "0.8.8"));
+        assert!(newer("1.0.0-rc.2", "1.0.0-rc.1"));
+        assert!(newer("1.0.0", "1.0.0-rc.4"));
+        assert!(!newer("1.0.0-rc.1", "1.0.0"));
     }
 
     #[test]
@@ -1341,6 +1349,11 @@ mod tests {
         assert!(newer(&nightly("nightly-2999-11-16.2", fix), first));
         assert!(!newer(&nightly("nightly-2999-11-16", first), fix));
         assert!(newer(&list("0.6.1", None), fix));
+        // the first nightly after a release candidate, 1.0.0-rc.1 is 100000020
+        assert_eq!(rank("1.0.0-rc.1", None), Some(100_000_020));
+        let after_rc = nightly("nightly-2999-11-16", Some(100_000_021));
+        assert!(newer(&after_rc, rank("1.0.0-rc.1", None)));
+        assert!(older(&after_rc, rank("1.0.0-rc.2", None)));
         // a nightly is newer than the release before it, older than the next
         assert!(newer(
             &nightly("nightly-2999-11-16", first),
@@ -1422,6 +1435,9 @@ mod tests {
             "a beta's file passed off as the release"
         );
         assert!(!signed_for(beta, "0.5.0-beta.2"));
+        let candidate = "timestamp:1\tfile:ficelle-1.0.0-rc.1-android.apk";
+        assert!(signed_for(candidate, "1.0.0-rc.1"));
+        assert!(!signed_for(candidate, "1.0.0"));
         assert!(signed_for(
             "timestamp:1\tfile:Ficelle_0.5.0-beta.1_x64-setup.exe",
             "0.5.0-beta.1"

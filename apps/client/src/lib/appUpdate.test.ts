@@ -32,6 +32,7 @@ describe('isBigJump', () => {
     expect(isBigJump('0.5.0', '0.4.3')).toBe(false)
     expect(isBigJump('0.5.0', '0.4.0-beta.2')).toBe(false)
     expect(isBigJump('0.4.1', '0.4.0')).toBe(false)
+    expect(isBigJump('1.0.0', '1.0.0-rc.1')).toBe(false)
     expect(isBigJump('0.6.0', 'dev-abc')).toBe(false)
   })
 })
@@ -49,6 +50,7 @@ describe('isFix', () => {
     expect(isFix('0.4.0-beta.3', '0.4.0-beta.2')).toBe(false)
     // the release a beta led to is new to its tester too
     expect(isFix('0.4.0', '0.4.0-beta.3')).toBe(false)
+    expect(isFix('1.0.0', '1.0.0-rc.1')).toBe(false)
     expect(isFix('0.4.1', 'dev-abc')).toBe(false)
   })
 })
@@ -66,6 +68,7 @@ describe('channels', () => {
     expect(waitingForStable('nightly-2026-11-16.2')).toBe(true)
     expect(waitingForStable('0.4.0-beta.2')).toBe(true)
     expect(waitingForStable('0.6.0')).toBe(false)
+    expect(waitingForStable('1.0.0-rc.1')).toBe(false)
   })
 })
 

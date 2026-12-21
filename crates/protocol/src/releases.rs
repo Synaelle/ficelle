@@ -61,20 +61,27 @@ pub fn signed_message(release: &Release) -> Vec<u8> {
 }
 
 /// A version as numbers that order the way releases come out:
-/// `major.minor.micro`, and a beta's number last, a stable release above
-/// all its betas (`0.4.0-beta.2` < `0.4.0`). `None` for anything else: a
+/// `major.minor.micro`, and a beta's or release candidate's number last, a
+/// stable release above them all (`0.4.0-beta.2` < `0.4.0`). A candidate's is
+/// 20 times its own, `1.0.0-rc.2` is 40: the nightlies made after it come
+/// between it and the next (tools/version.mjs). `None` for anything else: a
 /// dev or preview build compares with nothing.
 pub fn version_parts(version: &str) -> Option<(u64, u64, u64, u64)> {
-    let (base, beta) = match version.trim().split_once("-beta.") {
-        Some((base, n)) => (base, Some(number(n)?)),
-        None => (version.trim(), None),
+    let version = version.trim();
+    let (base, early) = if let Some((base, n)) = version.split_once("-beta.") {
+        (base, Some(number(n)?))
+    } else if let Some((base, n)) = version.split_once("-rc.") {
+        let n = number(n).filter(|n| (1..=4).contains(n))?;
+        (base, Some(n * 20))
+    } else {
+        (version, None)
     };
     let mut parts = base.split('.').map(number);
     let found = (parts.next()??, parts.next()??, parts.next()??);
     parts
         .next()
         .is_none()
-        .then_some((found.0, found.1, found.2, beta.unwrap_or(u64::MAX)))
+        .then_some((found.0, found.1, found.2, early.unwrap_or(u64::MAX)))
 }
 
 /// A run of digits as a number, nothing else.
@@ -84,7 +91,8 @@ fn number(part: &str) -> Option<u64> {
         .flatten()
 }
 
-/// The version is a beta, `0.4.0-beta.2`.
+/// The version comes before its release: a beta, `0.4.0-beta.2`, or a
+/// release candidate, `1.0.0-rc.1`.
 pub fn is_beta(version: &str) -> bool {
     version_parts(version).is_some_and(|parts| parts.3 != u64::MAX)
 }
@@ -153,6 +161,11 @@ mod tests {
         assert!(version_parts("0.4.0-beta.10") > version_parts("0.4.0-beta.9"));
         assert!(version_parts("0.4.0-beta.9") < version_parts("0.4.0"));
         assert!(version_parts("0.4.0-beta.1") > version_parts("0.3.9"));
+        // release candidates come before their release too
+        assert!(version_parts("1.0.0-rc.1") < version_parts("1.0.0-rc.2"));
+        assert!(version_parts("1.0.0-rc.4") < version_parts("1.0.0"));
+        assert!(version_parts("1.0.0-rc.1") > version_parts("0.8.8"));
+        assert!(is_beta("1.0.0-rc.1"));
         assert!(is_beta("0.4.0-beta.1") && !is_beta("0.4.0") && !is_beta("dev"));
         for odd in [
             "dev-064ce22d6-dirty",
@@ -164,7 +177,9 @@ mod tests {
             "1..3",
             "0.4.0-beta",
             "0.4.0-beta.",
-            "0.4.0-rc.1",
+            "0.4.0-rc",
+            "0.4.0-rc.0",
+            "0.4.0-rc.5",
             "0.4.0-beta.x",
         ] {
             assert_eq!(version_parts(odd), None, "{odd}");

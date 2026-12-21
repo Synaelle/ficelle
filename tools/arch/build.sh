@@ -19,7 +19,9 @@ image=archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a79631373
 name="$(jq -r .displayName "$root/packages/brand/brand.json" | tr ' ' '-')_${version}_x86_64.pkg.tar.zst"
 
 # a nightly's has its build number after the release's: 0.8.7.800802
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "not a release version: $version" >&2; exit 1; }
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?(\.[0-9]+)?$ ]] || { echo "not a release version: $version" >&2; exit 1; }
+# pacman takes no dash in a version, and sorts 1.0.0rc1 before 1.0.0
+pkgver=${version/-rc./rc}
 for path in usr/bin/ficelle usr/share/applications/Ficelle.desktop usr/share/icons; do
   [ -e "$files/$path" ] || { echo "missing in $files: $path" >&2; exit 1; }
 done
@@ -27,9 +29,9 @@ mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp -r "$files/usr" "$work/usr"
-sed "s/@VERSION@/$version/" "$here/PKGBUILD" > "$work/PKGBUILD"
+sed "s/@VERSION@/$pkgver/" "$here/PKGBUILD" > "$work/PKGBUILD"
 
-echo "== makepkg $version $(date +%T)"
+echo "== makepkg $pkgver $(date +%T)"
 # makepkg refuses to run as root: a user of the host's id builds. The
 # dependencies are the system's, so none is installed here (--nodeps)
 timeout 600 $docker run --rm -v "$work:/build" -e HOST_UID="$(id -u)" "$image" bash -euc '
@@ -38,7 +40,7 @@ timeout 600 $docker run --rm -v "$work:/build" -e HOST_UID="$(id -u)" "$image" b
   cd /build
   su builder -c "makepkg --nodeps --noconfirm"
 '
-built=$(find "$work" -maxdepth 1 -name "ficelle-$version-1-x86_64.pkg.tar.zst")
+built=$(find "$work" -maxdepth 1 -name "ficelle-$pkgver-1-x86_64.pkg.tar.zst")
 [ -n "$built" ] || { echo "makepkg made no package" >&2; exit 1; }
 mv "$built" "$out/$name"
 echo "== $out/$name"

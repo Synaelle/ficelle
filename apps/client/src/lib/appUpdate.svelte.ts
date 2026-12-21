@@ -82,13 +82,14 @@ export const thisVersion = pretendRelease ? '0.4.0-beta.1' : __APP_VERSION__
  * MainActivity.kt: it updates it. The APK F-Droid builds is F-Droid's. */
 const store = ANDROID ? window.AppInstaller?.store?.() || (__APP_STORE__ ? 'F-Droid' : '') : ''
 
-/** Only numbered releases of the apps have updates, betas included. Dev
+/** Only numbered releases of the apps have updates, betas and release
+ * candidates included. Dev
  * and preview builds don't (unless they pretend, with nothing downloaded),
  * nor the web version, which is always the one served. A store or a package
  * manager may bring them instead, see `AppUpdates.elsewhere`. */
 export const updatesHere =
   (PLATFORM !== 'web' &&
-    (/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(thisVersion) || NIGHTLY.test(thisVersion))) ||
+    (/^\d+\.\d+\.\d+(-(beta|rc)\.\d+)?$/.test(thisVersion) || NIGHTLY.test(thisVersion))) ||
   !!pretend?.has('updates')
 
 /** Stable or Nightly can be chosen: nightlies are built for Linux and
@@ -104,15 +105,16 @@ export function channel(): UpdateChannel {
   return channelChoice ? prefs.channel : 'stable'
 }
 
-/** `major.minor.micro` and a beta's number, null for anything else. */
+/** `major.minor.micro` and a beta's or release candidate's number, null for
+ * anything else. */
 function parts(version: string): [number, number, number, number | null] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(version.trim())
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-(?:beta|rc)\.(\d+))?$/.exec(version.trim())
   if (!match) return null
   return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] ? Number(match[4]) : null]
 }
 
 /** `next` only fixes `current`: the same `major.minor`, neither a beta. A
- * changed middle number, or a beta, is a new version. */
+ * changed middle number, a beta or a release candidate is a new version. */
 export function isFix(next: string, current: string = thisVersion): boolean {
   const n = parts(next)
   const c = parts(current)
@@ -129,9 +131,10 @@ export function isBigJump(next: string, current: string = thisVersion): boolean 
 }
 
 /** This version is a beta and Stable is chosen: nothing comes until a
- * stable version is newer, never a step back. */
+ * stable version is newer, never a step back. A release candidate is on
+ * Stable already. */
 export const waitingForStable = (current: string = thisVersion) =>
-  channel() === 'stable' && (parts(current)?.[3] != null || NIGHTLY.test(current))
+  channel() === 'stable' && (current.includes('-beta.') || NIGHTLY.test(current))
 
 /** The phone is on mobile data, as Android tells it (the web view cannot). */
 const onMobileData = () => ANDROID && (window.AppInstaller?.metered?.() ?? false)
