@@ -13,6 +13,7 @@
   import { onBack } from '../lib/back'
   import { modal } from '../lib/modal'
   import { backend, type NoteSummary, type NoteVersion } from '../lib/backend'
+  import { keepPlace, placeOf } from '../lib/notePlaces'
   import { keepCaret } from '../lib/caret'
   import { currentLocale, t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
@@ -87,6 +88,50 @@
       box.scrollTop = top
     }
     requestAnimationFrame(keep)
+  })
+  // a long note opens where it was left, once its text is there
+  $effect(() => {
+    const id = note?.id
+    const box = scroller
+    if (!id || !box) return
+    // a link to a heading goes there instead
+    const top = untrack(() => (workspace.pendingHeading ? 0 : placeOf(id)))
+    let settled = !top
+    /** Where the note is now, not kept yet. */
+    let left: number | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const keep = () => {
+      clearTimeout(timer)
+      if (left !== null) keepPlace(id, left)
+      left = null
+    }
+    const until = performance.now() + 2000
+    const reach = () => {
+      if (settled) return
+      const filled = !!box.querySelector('.ProseMirror, textarea')
+      if (filled && box.scrollHeight - box.clientHeight >= top) box.scrollTop = top
+      else if (performance.now() < until) return void requestAnimationFrame(reach)
+      settled = true
+    }
+    reach()
+    // the person going somewhere first has the last word
+    const settle = () => (settled = true)
+    const moved = () => {
+      if (!settled) return
+      left = box.scrollTop
+      clearTimeout(timer)
+      timer = setTimeout(keep, 200)
+    }
+    const ending = new AbortController()
+    const { signal } = ending
+    box.addEventListener('scroll', moved, { passive: true, signal })
+    for (const name of ['wheel', 'pointerdown', 'keydown'])
+      box.addEventListener(name, settle, { passive: true, signal })
+    return () => {
+      settled = true
+      keep()
+      ending.abort()
+    }
   })
   // A mouse selecting text past the top or bottom of the note scrolls it,
   // faster the further the pointer goes: the web view's own scrolling there
