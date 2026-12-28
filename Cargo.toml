@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/server", "apps/client/src-tauri"]
+members = ["crates/*", "apps/server", "apps/client/src-tauri", "apps/desktop"]
 
 [workspace.package]
 # the release number, shown as is in release builds and as dev-{commit} otherwise
@@ -16,6 +16,10 @@ app-protocol = { path = "crates/protocol" }
 app-repo = { path = "crates/repo" }
 
 axum = "0.8.9"
+# the desktop interface. Before 1.0 an update can break code, so the version
+# is the one GPUI Kit pins and both are raised together
+gpui = "=0.3.0"
+gpui-kit = "1.1.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # the default features less dynamic-acl: permissions are checked when building
@@ -64,6 +68,11 @@ opt-level = 3
 # test runs it over many megabytes: unoptimized, that test alone took four
 # minutes of every CI run
 [profile.dev.package.app-repo]
+opt-level = 2
+
+# every key goes through the editor: unoptimized, a note of ten thousand lines
+# took 60 ms a key, which says nothing about the real one
+[profile.dev.package.app-editor]
 opt-level = 2
 
 # the release keeps password hashing at full speed: unlocking waits on it
