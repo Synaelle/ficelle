@@ -27,9 +27,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Action, App, Bounds, Context, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Hsla,
-    KeyBinding, Keystroke, MouseButton, Pixels, Point, SharedString, Task, TextRun, UTF16Selection,
-    Window, actions, div, px,
+    Action, App, Bounds, Context, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
+    FontFallbacks, Hsla, KeyBinding, Keystroke, MouseButton, Pixels, Point, SharedString, Task,
+    TextRun, UTF16Selection, Window, actions, div, px,
 };
 
 use crate::document::Place;
@@ -261,12 +261,18 @@ pub struct Look {
     pub font: SharedString,
     /// The font of code and of what is shown as written.
     pub code_font: SharedString,
+    /// Where the letters are that these two lack.
+    pub fallbacks: Option<FontFallbacks>,
     /// The font of what is said around the words, as the name of a language.
     pub ui_font: SharedString,
     /// The size of the words. Everything else goes by it.
     pub size: Pixels,
     /// The height of a line, in sizes of the words.
     pub leading: f32,
+    /// No more room between two paragraphs than between two lines. Copied and
+    /// pasted, an empty line is then one of the note, else it is the room
+    /// between two paragraphs.
+    pub even: bool,
     /// How wide the lines get.
     pub measure: Measure,
     /// Said in an empty note.

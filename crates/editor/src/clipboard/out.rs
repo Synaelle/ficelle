@@ -10,11 +10,15 @@ use crate::document::Document;
 use crate::rich::{Object, Rich, Style};
 use crate::row::{Align, Item, Kind, Level, Marker, Row};
 
-/// `markdown` as HTML.
+/// `markdown` as HTML. With `even`, paragraphs say that there is no room
+/// between them: other apps draw some around each that says nothing.
 #[must_use]
-pub fn to_html(markdown: &str) -> String {
+pub fn to_html(markdown: &str, even: bool) -> String {
     let document = Document::new(markdown.trim_end_matches(['\r', '\n']));
-    let mut page = Page::default();
+    let mut page = Page {
+        even,
+        ..Page::default()
+    };
     let first = document.row(0);
     if document.len() == 1 && first.kind == Kind::Paragraph && first.levels.is_empty() {
         // a few words go in a line, not on one of their own
@@ -61,6 +65,8 @@ struct Page {
     events: Vec<Event<'static>>,
     /// The quotes and the items open, the outermost first.
     open: Vec<Level>,
+    /// No room around paragraphs.
+    even: bool,
 }
 
 impl Page {
@@ -158,7 +164,11 @@ impl Page {
         if tight {
             return self.words(&row.rich);
         }
-        self.push(Event::Start(Tag::Paragraph));
+        if self.even {
+            self.push(Event::Html("<p style=\"margin:0\">".into()));
+        } else {
+            self.push(Event::Start(Tag::Paragraph));
+        }
         if let Some(Level::Item(Item {
             label: Some(label),
             first: true,
@@ -173,7 +183,11 @@ impl Page {
             self.push(Event::HardBreak);
         }
         self.words(&row.rich);
-        self.push(Event::End(TagEnd::Paragraph));
+        self.push(if self.even {
+            Event::Html("</p>\n".into())
+        } else {
+            Event::End(TagEnd::Paragraph)
+        });
     }
 
     fn code(&mut self, kind: CodeBlockKind<'static>, row: &Row) {
@@ -322,7 +336,7 @@ mod tests {
     use crate::clipboard::from_html;
 
     fn html(markdown: &str) -> String {
-        to_html(markdown).replace('\n', "")
+        to_html(markdown, false).replace('\n', "")
     }
 
     #[test]
@@ -405,7 +419,7 @@ mod tests {
     #[test]
     fn code_is_as_it_was() {
         assert_eq!(
-            to_html("```rust\nif a < b {\n    c\n}\n```"),
+            to_html("```rust\nif a < b {\n    c\n}\n```", false),
             "<pre><code class=\"language-rust\">if a &lt; b {\n    c\n}</code></pre>\n"
         );
     }
@@ -418,7 +432,7 @@ mod tests {
             "> a\n>\n> - b\n\n```js\nc\n  d\n```",
             "| a | b |\n| --- | --- |\n| c | d |",
         ] {
-            assert_eq!(from_html(&to_html(note), None).trim_end(), note);
+            assert_eq!(from_html(&to_html(note, true), None).trim_end(), note);
         }
     }
 }

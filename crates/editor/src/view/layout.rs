@@ -858,6 +858,7 @@ fn run(row: &Row, style: &Style, look: &Look) -> TextRun {
         } else {
             FontStyle::Normal
         },
+        fallbacks: look.fallbacks.clone(),
         ..font(family.clone())
     };
     let note = matches!(

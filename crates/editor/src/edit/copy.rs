@@ -89,6 +89,34 @@ impl Editing {
         out
     }
 
+    /// What is selected as plain text. A paragraph is a line of it, or with
+    /// `even` off, two of them are an empty line apart.
+    #[must_use]
+    pub fn copied_text(&self, even: bool) -> String {
+        if even || self.document.raw() {
+            return self.selected_text();
+        }
+        let mut out = String::new();
+        let mut above: Option<usize> = None;
+        for (row, range) in self.parts() {
+            if let Some(above) = above {
+                let close = |row: usize| {
+                    let here = self.document.row(row);
+                    here.kind.cell() || matches!(here.levels.last(), Some(Level::Item(_)))
+                };
+                let gap = if close(above) && close(row) {
+                    "\n"
+                } else {
+                    "\n\n"
+                };
+                out.push_str(gap);
+            }
+            out.push_str(&self.document.row(row).rich.slice(range).said());
+            above = Some(row);
+        }
+        out
+    }
+
     /// Whether the caret is where Markdown is read, not in code nor in the raw
     /// view.
     #[must_use]
@@ -230,6 +258,13 @@ mod tests {
         );
         let section = "<details>\n<summary>a</summary>\n\nb\n\n</details>";
         assert_eq!(copied(section, (0, 0), (1, 1)), section);
+    }
+
+    #[test]
+    fn copies_as_text_with_the_lines_as_they_are_drawn() {
+        let editing = at("a\n\nb\n\n- c\n- d", (0, 0), (3, 1));
+        assert_eq!(editing.copied_text(true), "a\nb\nc\nd");
+        assert_eq!(editing.copied_text(false), "a\n\nb\n\nc\nd");
     }
 
     #[test]

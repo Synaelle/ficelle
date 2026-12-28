@@ -138,9 +138,22 @@ pub fn from_html(html: &str, plain: Option<&str>) -> String {
 }
 
 /// Plain text as Markdown that reads as exactly that text, each line a
-/// paragraph of its own, empty lines kept.
+/// paragraph of its own, empty lines kept. With `even` off, an empty line is
+/// what parts two paragraphs, and a line stays in its own.
 #[must_use]
-pub fn from_plain(text: &str) -> String {
+pub fn from_plain(text: &str, even: bool) -> String {
+    if !even {
+        let text = lines(text).collect::<Vec<_>>().join("\n");
+        let parts = text.split("\n\n").map(|part| {
+            let lines: Vec<_> = part
+                .trim_matches('\n')
+                .split('\n')
+                .map(plain_line)
+                .collect();
+            lines.join("\\\n")
+        });
+        return parts.collect::<Vec<_>>().join("\n\n");
+    }
     // past the blank line between two paragraphs, two line breaks are an
     // empty row, and so is an empty paragraph between two others
     let lines: Vec<String> = lines(text).map(plain_line).collect();

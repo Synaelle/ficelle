@@ -320,16 +320,17 @@ fn empty_lines_come_from_the_text_beside() {
 
 #[test]
 fn plain_text_reads_as_it_was() {
-    assert_eq!(from_plain("Milk\r\nEggs"), "Milk\n\nEggs");
-    assert_eq!(from_plain("a\n\nb\n"), "a\n\n\n\nb\n\n");
+    assert_eq!(from_plain("Milk\r\nEggs", true), "Milk\n\nEggs");
+    assert_eq!(from_plain("a\n\nb\n", true), "a\n\n\n\nb\n\n");
     assert_eq!(
-        from_plain("- a\n# b\n**c**"),
+        from_plain("- a\n# b\n**c**", true),
         "\\- a\n\n\\# b\n\n\\*\\*c\\*\\*"
     );
     assert_eq!(
-        from_plain("\tx\n  y"),
+        from_plain("\tx\n  y", true),
         "\u{a0}\u{a0}\u{a0}\u{a0}x\n\n\u{a0}\u{a0}y"
     );
+    assert_eq!(from_plain("a\nb\n\nc", false), "a\\\nb\n\nc");
 }
 
 #[test]

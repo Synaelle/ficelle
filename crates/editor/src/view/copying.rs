@@ -32,13 +32,14 @@ impl Editor {
             return;
         }
         // what it is in Markdown goes with it, for a paste in a note
-        let text = self.editing.selected_text();
+        let even = self.look.even;
+        let text = self.editing.copied_text(even);
         let markdown = self.editing.selected_markdown();
         if let Some(clipboard) = self.clipboard.clone() {
             let html = if self.raw() {
                 String::new()
             } else {
-                clipboard::to_html(&markdown)
+                clipboard::to_html(&markdown, even)
             };
             return clipboard.write(&text, &html, &markdown, cx);
         }
@@ -64,12 +65,15 @@ impl Editor {
             return;
         };
         let text = text.replace("\r\n", "\n").replace(['\u{c}', '\u{b}'], "\n");
+        let even = self.look.even;
         self.change(cx, |editing| match own {
             // code takes it as it is
             _ if !editing.takes_markdown() => editing.paste(&text),
             Some(markdown) if !plain => editing.paste_markdown(&markdown),
             _ if !plain && clipboard::looks_like_markdown(&text) => editing.paste_markdown(&text),
-            _ if text.contains('\n') => editing.paste_markdown(&clipboard::from_plain(&text)),
+            _ if text.contains('\n') => {
+                editing.paste_markdown(&clipboard::from_plain(&text, even));
+            }
             _ => editing.paste(&text),
         });
     }
@@ -77,9 +81,11 @@ impl Editor {
     /// Puts in what was copied from a page or a document. `plain` is the text
     /// that came with it.
     pub fn paste_html(&mut self, html: &str, plain: Option<&str>, cx: &mut Context<Self>) {
+        // the room between two paragraphs is their empty line otherwise
+        let blanks = plain.filter(|_| self.look.even);
         self.change(cx, |editing| match plain {
             Some(plain) if !editing.takes_markdown() => editing.paste(plain),
-            _ => editing.paste_markdown(&clipboard::from_html(html, plain)),
+            _ => editing.paste_markdown(&clipboard::from_html(html, blanks)),
         });
     }
 

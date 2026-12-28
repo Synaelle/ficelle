@@ -614,13 +614,20 @@ impl Editor {
             _ => false,
         };
         let opened = opened(shared);
-        let mut room = opened + closed;
-        if own(row) || own(over) || table || opened > 0. || closed > 0. {
-            room += self.look.leading - 1.;
+        let boxed = own(row) || own(over) || table || opened > 0. || closed > 0.;
+        let around = if boxed {
+            self.look.leading - 1.
         } else if over.kind == Kind::Title {
-            room += 0.25;
-        }
-        unit * room
+            0.25
+        } else {
+            0.
+        };
+        let apart = if self.look.even {
+            0.
+        } else {
+            apart(over, row, shared, self.look.leading)
+        };
+        unit * (opened + closed + around.max(apart))
     }
 
     pub(super) fn full_height(
@@ -813,6 +820,32 @@ impl Editor {
             self.set_shift(first, x - seen + near);
         }
     }
+}
+
+/// The room between two rows that are not close together, in sizes of the
+/// words: paragraphs, and more around headings and after lists. The items of
+/// a list stay close.
+fn apart(over: &Row, row: &Row, shared: usize, leading: f32) -> f32 {
+    if row.kind == Kind::Source || row.kind.cell() && over.kind.cell() {
+        return 0.;
+    }
+    let heading = |row: &Row, part: f32| match row.kind {
+        Kind::Heading(_) => part * scale(row),
+        _ => 0.,
+    };
+    let headings = heading(over, 0.4).max(heading(row, 1.4));
+    let around = &row.levels[..shared];
+    let inside = around.iter().any(|level| !matches!(level, Level::Quote));
+    let same_list = match (over.levels.get(shared), row.levels.get(shared)) {
+        (Some(Level::Item(a)), Some(Level::Item(b))) => a.marker.same_list(b.marker),
+        _ => false,
+    };
+    if inside || same_list {
+        return headings;
+    }
+    // a list or a quote that ends leaves a line's height under it
+    let ended = if over.levels.len() > shared { 1. } else { 0. };
+    ((leading - 1.) * 1.15).max(ended).max(headings)
 }
 
 /// The room a callout or a section leaves above and below what is in it, in
