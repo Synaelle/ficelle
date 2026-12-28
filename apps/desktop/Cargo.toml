@@ -23,6 +23,8 @@ serde.workspace = true
 serde_json.workspace = true
 # the language of the system
 sys-locale = "0.3.2"
+# a key is wiped from the memory once it is used
+zeroize = "1.9.1"
 
 # Windows' own clock format. The features are those Windows Hello needs too:
 # each set of them builds everything drawn on the screen again
@@ -35,6 +37,8 @@ windows = { version = "0.62.2", features = [
   "Security_Cryptography",
   "Storage_Streams",
 ] }
+# finds a window of the system and brings it forward
+winsafe = { version = "0.0.29", features = ["user"] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

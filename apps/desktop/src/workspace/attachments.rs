@@ -143,7 +143,7 @@ pub fn mention(file: &Attachment) -> String {
 
 fn attach_one(notes: &Notes, note: NoteId, source: &Source) -> Result<Attachment, Failure> {
     // a copy of the shelf: the notes are not held while a film is copied
-    let blobs = notes.with(|s| Ok(s.blobs.clone()))?;
+    let blobs = notes.quietly(|s| Ok(s.blobs.clone()))?;
     let (name, mime, size, sha) = match source {
         Source::Path(path) => {
             let about = path.metadata()?;
@@ -165,7 +165,7 @@ fn attach_one(notes: &Notes, note: NoteId, source: &Source) -> Result<Attachment
 
 fn read_blob(notes: &Notes, sha: &str) -> Result<app_core::blobs::BlobReader, Failure> {
     notes
-        .with(|s| s.blobs.open(sha))?
+        .quietly(|s| s.blobs.open(sha))?
         .ok_or_else(|| Failure::new("notFound", "the file is not on this device yet"))
 }
 
@@ -234,7 +234,7 @@ pub fn clean_opened() {
 impl Workspace {
     /// The files of a note.
     pub fn files_of(&mut self, note: NoteId, cx: &mut Context<Self>) -> Vec<NoteFileHere> {
-        let listed = self.notes_here.with(|s| {
+        let listed = self.notes_here.quietly(|s| {
             let refused = s.store.files_refused()?;
             let files = s.store.list_attachments(note)?;
             files
@@ -257,7 +257,7 @@ impl Workspace {
 
     /// The files of every note not in the trash, the newest first.
     pub fn all_files(&mut self, cx: &mut Context<Self>) -> Vec<NoteAttachment> {
-        let listed = self.notes_here.with(|s| s.store.all_attachments());
+        let listed = self.notes_here.quietly(|s| s.store.all_attachments());
         listed.unwrap_or_else(|err| {
             self.report(&err, "FILES", cx);
             Vec::new()
@@ -287,6 +287,7 @@ impl Workspace {
                         Err(err) => this.report(&err, "ATTACH", cx),
                     }
                 }
+                cx.emit(WorkspaceEvent::Wrote);
                 cx.emit(WorkspaceEvent::FilesChanged);
             });
             attached
@@ -295,7 +296,7 @@ impl Workspace {
 
     /// Takes a file off its note. It is kept a while, for the other devices.
     pub fn remove_file(&mut self, id: AttachmentId, cx: &mut Context<Self>) {
-        if let Err(err) = self.notes_here.with(|s| s.store.remove_attachment(id)) {
+        if let Err(err) = self.write(cx, |s| s.store.remove_attachment(id)) {
             self.report(&err, "FILES", cx);
         }
         cx.emit(WorkspaceEvent::FilesChanged);
@@ -352,8 +353,12 @@ impl Workspace {
 
     /// Gives a note without a title the name of its first file. True when it
     /// has one now.
-    pub(super) fn name_after_file(&self, id: NoteId) -> Result<bool, Failure> {
-        self.notes_here.with(|s| {
+    pub(super) fn name_after_file(
+        &self,
+        id: NoteId,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, Failure> {
+        self.write(cx, |s| {
             let files = s.store.list_attachments(id)?;
             let first = files.iter().min_by_key(|file| file.created_at);
             let name = first.map(|file| {

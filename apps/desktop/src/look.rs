@@ -13,8 +13,9 @@ use gpui_kit::{App, Global, Hsla, Pixels, Rems, Rgba, SharedString, px, rems, rg
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::hub::{Hub, hub};
 use crate::settings::{Mode, Prefs, prefs};
-use crate::text::t;
+use crate::text::{speak, t};
 
 const THEME: &str = include_str!("../../../packages/ui/themes/darkroom.json");
 
@@ -171,6 +172,22 @@ pub fn apply(cx: &mut App) {
     Theme::update(cx, |kit| kit.apply_config(&Rc::new(config)));
     cx.set_global(dressed(palette, &theme.fonts, &prefs, still));
     cx.refresh_windows();
+}
+
+/// The settings changed from `before`: everything that shows them follows.
+/// The views of a note do by themselves, as they watch the skin.
+pub fn follow(before: &Prefs, cx: &mut App) {
+    let now = prefs(cx).clone();
+    if now.language != before.language {
+        speak(now.language.as_deref());
+    }
+    if now.shortcuts != before.shortcuts {
+        crate::keys::change(&before.shortcuts, cx);
+    }
+    if now.auto_lock_minutes != before.auto_lock_minutes {
+        hub(cx).update(cx, Hub::lock_later);
+    }
+    apply(cx);
 }
 
 /// The colours of the ready-made controls.

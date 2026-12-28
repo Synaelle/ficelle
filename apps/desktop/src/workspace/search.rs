@@ -45,7 +45,7 @@ impl Workspace {
         let (notes, words) = (self.notes_here.clone(), query.to_owned());
         let found = cx
             .background_executor()
-            .spawn(async move { notes.with(|s| s.store.search(&words, limit)) });
+            .spawn(async move { notes.quietly(|s| s.store.search(&words, limit)) });
         // the one before is dropped with its answer
         self.searching = cx.spawn(async move |this, cx| {
             let found = found.await;

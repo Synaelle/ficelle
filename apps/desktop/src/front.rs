@@ -2,19 +2,19 @@
 
 //! What the main window opens on: the notes, or why they cannot be opened.
 
-use std::path::PathBuf;
-
 use gpui_kit::{
     Context, Entity, FontWeight, Render, Role, TestSupportExt as _, Window, div, prelude::*,
 };
 
 use crate::desk::Desk;
 use crate::errors::shown;
+use crate::hub::{Hub, HubEvent, Stage, hub};
 use crate::icons::{Icon, icon};
 use crate::look::{s, skin};
-use crate::session::{self, Failure};
+use crate::session::Failure;
 use crate::text::{fill, t};
 use crate::ui::button;
+use crate::workspace::Place;
 
 enum Shown {
     Desk(Entity<Desk>),
@@ -22,27 +22,54 @@ enum Shown {
 }
 
 pub struct Front {
-    data: Option<PathBuf>,
     shown: Shown,
+    /// Where the window was when the notes were locked.
+    place: Option<Place>,
 }
 
 impl Front {
-    pub fn new(data: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let shown = Self::open(data.as_ref(), window, cx);
-        Self { data, shown }
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let hub = hub(cx);
+        cx.subscribe_in(&hub, window, |this, _, event, window, cx| {
+            if *event == HubEvent::Stage {
+                this.follow(window, cx);
+            }
+        })
+        .detach();
+        cx.observe_window_activation(window, |_, window, cx| {
+            if window.is_window_active() {
+                // the time may have run out while the computer slept
+                let _ = crate::hub::hub(cx).update(cx, Hub::lock_when_due);
+            }
+        })
+        .detach();
+        let mut front = Self {
+            shown: Shown::Problem(Failure::new("locked", "")),
+            place: None,
+        };
+        front.follow(window, cx);
+        front
     }
 
-    fn open(data: Option<&PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Shown {
-        let opened = data
-            .ok_or_else(|| Failure::new("file", "the system names no folder for the app"))
-            .and_then(|data| session::open(data));
-        match opened {
-            Ok(notes) => Shown::Desk(cx.new(|cx| Desk::new(notes, window, cx))),
-            Err(failure) => {
-                eprintln!("the notes did not open: {}", failure.detail);
-                Shown::Problem(failure)
+    /// Shows the notes, or why they do not show.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hub = hub(cx);
+        let (stage, notes) = (hub.read(cx).stage().clone(), hub.read(cx).notes());
+        if let Shown::Desk(desk) = &self.shown {
+            if stage == Stage::Open {
+                return;
             }
+            self.place = Some(desk.read(cx).place(cx));
         }
+        self.shown = match (stage, notes) {
+            (Stage::Open, Some(notes)) => {
+                let place = self.place.take();
+                Shown::Desk(cx.new(|cx| Desk::new(notes, place, window, cx)))
+            }
+            (Stage::Problem(failure), _) => Shown::Problem(failure),
+            _ => Shown::Problem(Failure::new("locked", "the notes are locked")),
+        };
+        cx.notify();
     }
 
     fn problem(failure: &Failure, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -99,11 +126,7 @@ impl Front {
                     .child(
                         button("again", t("unlock.retry"))
                             .primary()
-                            .on_press(cx.listener(|this, _, window, cx| {
-                                let data = this.data.clone();
-                                this.shown = Self::open(data.as_ref(), window, cx);
-                                cx.notify();
-                            })),
+                            .on_press(|_, _, cx| hub(cx).update(cx, Hub::start)),
                     ),
             )
     }
@@ -111,9 +134,17 @@ impl Front {
 
 impl Render for Front {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match &self.shown {
+        let shown = match &self.shown {
             Shown::Desk(desk) => desk.clone().into_any_element(),
             Shown::Problem(failure) => Self::problem(&failure.clone(), cx).into_any_element(),
-        }
+        };
+        div()
+            .id("front")
+            .size_full()
+            // whoever is here keeps the notes open
+            .capture_any_mouse_down(|_, _, cx| hub(cx).update(cx, |hub, _| hub.touched()))
+            .capture_key_down(|_, _, cx| hub(cx).update(cx, |hub, _| hub.touched()))
+            .on_scroll(|_, _, cx| hub(cx).update(cx, |hub, _| hub.touched()))
+            .child(shown)
     }
 }

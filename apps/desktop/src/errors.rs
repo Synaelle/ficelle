@@ -14,7 +14,18 @@ const UNNAMED: [&str; 2] = ["unknown", "internal"];
 
 /// Mistakes the person mends alone: the reason says it all, a code would only
 /// be noise.
-const PLAIN: [&str; 5] = ["cancelled", "notMarkdown", "notText", "program", "tooLarge"];
+const PLAIN: [&str; 10] = [
+    "cancelled",
+    "notAnExport",
+    "notBackup",
+    "notMarkdown",
+    "notRemembered",
+    "notText",
+    "passwordCancelled",
+    "program",
+    "tooLarge",
+    "wrongPassword",
+];
 
 /// The longest message shown.
 const DETAIL_MAX: usize = 160;

@@ -195,6 +195,23 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
+/// Takes what `key` does away. `None` for one that is none.
+#[must_use]
+pub fn unbound(key: &str) -> Option<KeyBinding> {
+    readable(key).map(|key| KeyBinding::new(key, gpui::NoAction {}, Some(CONTEXT)))
+}
+
+/// `key` when it is one. GPUI only takes a name that lasts, and ends the app
+/// on one it cannot read. A few bytes for each key someone chooses.
+fn readable(key: &str) -> Option<&'static str> {
+    let key: &'static str = key.to_owned().leak();
+    let mut strokes = key.split_whitespace().peekable();
+    strokes.peek()?;
+    strokes
+        .all(|stroke| Keystroke::parse(stroke).is_ok())
+        .then_some(key)
+}
+
 /// Another key for one of the actions a person can choose the key of: `bold`,
 /// `italic`, `strike`, `code`, `link`, `checklist` or `deleteLine`. `None`
 /// for any other, or a `key` that is none.
@@ -203,13 +220,7 @@ pub fn bound(action: &str, key: &str) -> Option<KeyBinding> {
     fn bind(key: &'static str, action: impl Action) -> KeyBinding {
         KeyBinding::new(key, action, Some(CONTEXT))
     }
-    // GPUI only takes a name that lasts, and ends the app on one it cannot
-    // read. A few bytes for each key someone chooses
-    let key: &'static str = key.to_owned().leak();
-    let mut strokes = key.split_whitespace().peekable();
-    if strokes.peek().is_none() || !strokes.all(|stroke| Keystroke::parse(stroke).is_ok()) {
-        return None;
-    }
+    let key = readable(key)?;
     Some(match action {
         "bold" => bind(key, Bold),
         "italic" => bind(key, Italic),

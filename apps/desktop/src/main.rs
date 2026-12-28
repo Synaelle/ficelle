@@ -21,6 +21,9 @@ mod files;
 mod find;
 mod folder_window;
 mod front;
+#[cfg(windows)]
+mod hello;
+mod hub;
 mod icons;
 mod keys;
 mod links;
@@ -37,6 +40,7 @@ mod sidebar;
 mod text;
 mod toasts;
 mod ui;
+mod unlocking;
 mod when;
 mod workspace;
 
@@ -76,7 +80,9 @@ fn main() {
     app.run(|cx| {
         let data = session::data_dir();
         let kept = data.as_ref().map(|data| data.join("settings.json"));
+        cx.set_app_identity(app_brand::IDENTIFIER, app_brand::DISPLAY_NAME);
         settings::init(kept, cx);
+        settings::on_choice(look::follow, cx);
         if std::env::var_os("LIGHT").is_some() {
             settings::change(cx, |prefs| prefs.mode = settings::Mode::Light);
         }
@@ -97,10 +103,12 @@ fn main() {
             }
             None => data,
         };
+        hub::init(opened, cx);
+        hub::hub(cx).update(cx, hub::Hub::start);
         workspace::clean_opened();
         let options = options(1100., 720., cx);
         gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| front::Front::new(opened, window, cx))
+            cx.new(|cx| front::Front::new(window, cx))
         })
         .detach_and_log_err(cx);
         quit_when_alone(cx);

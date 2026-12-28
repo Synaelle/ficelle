@@ -209,7 +209,7 @@ impl Workspace {
             let made = read.and_then(|text| {
                 let read = parse(&name, &text);
                 let (folder, body) = placed(here.as_deref(), &read.tags, read.body);
-                self.notes_here.with(|s| {
+                self.write(cx, |s| {
                     s.store.create_note(&NewNote {
                         title: read.title,
                         body,

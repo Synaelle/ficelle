@@ -6,7 +6,7 @@
 use app_core::id::NoteId;
 use app_core::model::NoteSummary;
 use app_core::store::Resolution;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Position};
 use gpui_kit::{
     AnyElement, App, Context, Entity, Focusable, FontWeight, IntoElement, Render, Role,
     TestSupportExt as _, Window, div, prelude::*, px,
@@ -19,6 +19,26 @@ use crate::move_to;
 use crate::text::{count, fill, t};
 use crate::ui::{button, placed};
 use crate::workspace::{Workspace, leaf, name_of, parent, path_said};
+
+/// Where a caret `at` letters into `old` is in `new`: in the same words, or
+/// before what changed.
+fn follows(old: &str, new: &str, at: usize) -> usize {
+    let (old, new): (Vec<_>, Vec<_>) = (old.chars().collect(), new.chars().collect());
+    let same = |(a, b): &(&char, &char)| a == b;
+    let before = old.iter().zip(&new).take_while(same).count();
+    if at <= before {
+        return at;
+    }
+    let room = old.len().min(new.len()) - before;
+    let pairs = old.iter().rev().zip(new.iter().rev());
+    let after = pairs.take(room).take_while(same).count();
+    let left = old.len().saturating_sub(at);
+    if left <= after {
+        new.len() - left
+    } else {
+        new.len() - after
+    }
+}
 
 /// Enter was pressed in the title: the text comes next.
 pub struct ToText;
@@ -72,8 +92,17 @@ impl Head {
         let called = name_of("", &note.first_line);
         let changed = self.given.as_ref() != Some(&now);
         self.title.update(cx, |field, cx| {
-            if changed && field.value() != now.1 {
+            let old = field.value();
+            if changed && old != now.1 {
+                // named elsewhere while someone is in it
+                let at = field.focus_handle(cx).is_focused(window).then(|| {
+                    let at = field.cursor_position().character as usize;
+                    follows(&old, &now.1, at)
+                });
                 field.set_value(now.1.clone(), window, cx);
+                if let Some(at) = at.and_then(|at| u32::try_from(at).ok()) {
+                    field.set_cursor_position(Position::new(0, at), window, cx);
+                }
             }
             field.set_placeholder(called, window, cx);
         });
@@ -323,5 +352,20 @@ impl Render for Foot {
                     .child(count("note.backlinks", self.links.len(), &[])),
             )
             .children(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_caret_stays_in_its_words_when_the_title_changes() {
+        assert_eq!(follows("Beans", "Green beans", 5), 11);
+        assert_eq!(follows("Été beans", "Été green beans", 3), 3);
+        assert_eq!(follows("Été beans", "Été green beans", 6), 12);
+        assert_eq!(follows("one two", "one", 7), 3);
+        assert_eq!(follows("aa", "aaa", 2), 2);
+        assert_eq!(follows("", "new", 0), 0);
     }
 }

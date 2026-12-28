@@ -63,23 +63,27 @@ pub struct Keys<'a> {
     reason = "independent facts the ui reads as plain json fields"
 )]
 pub struct VaultStatus {
-    exists: bool,
-    encrypted: bool,
-    unlocked: bool,
-    way: Way,
+    /// There is a vault.
+    pub exists: bool,
+    /// Its files cannot be read without a key.
+    pub encrypted: bool,
+    /// It is open.
+    pub unlocked: bool,
+    /// How it opens day to day.
+    pub way: Way,
     /// A password opens it: every vault but the old ones.
-    has_password: bool,
+    pub has_password: bool,
     /// This device can verify the user (Windows Hello, a fingerprint).
-    biometric_available: bool,
+    pub biometric_available: bool,
     /// This device can keep a key (its key store works), needed for a PIN.
-    device_available: bool,
+    pub device_available: bool,
     /// A recovery key can open the vault.
-    recovery: bool,
+    pub recovery: bool,
     /// Wrong PINs left before the password is needed, with the PIN way.
-    pin_tries_left: Option<u8>,
+    pub pin_tries_left: Option<u8>,
     /// This check found an encryption a crash cut short: the notes stayed
     /// unencrypted.
-    encryption_undone: bool,
+    pub encryption_undone: bool,
 }
 
 impl VaultStatus {

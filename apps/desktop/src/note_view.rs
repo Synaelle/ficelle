@@ -27,7 +27,7 @@ use crate::find::{Closed, FindBar};
 use crate::icons::{Icon, icon};
 use crate::keys;
 use crate::links::{allowed, on_the_web, slug, whole};
-use crate::look::{s, skin};
+use crate::look::{Skin, s, skin};
 use crate::menus::{self, Item, row};
 use crate::move_to;
 use crate::settings::{self, prefs};
@@ -127,8 +127,9 @@ impl NoteView {
                     this.note = this.workspace.read(cx).current.as_ref().map(|note| note.id);
                     this.refresh_files(window, cx);
                 }
+                WorkspaceEvent::Merged => this.take_in(cx),
                 WorkspaceEvent::FilesChanged => this.refresh_files(window, cx),
-                WorkspaceEvent::Toast(_) => {}
+                WorkspaceEvent::Wrote | WorkspaceEvent::Toast(_) => {}
             },
         )
         .detach();
@@ -168,12 +169,13 @@ impl NoteView {
             narrow: false,
         };
         view.obey(cx);
+        cx.observe_global::<Skin>(Self::obey).detach();
         view.show(window, cx);
         view
     }
 
     /// Takes in the settings that are about notes.
-    pub fn obey(&mut self, cx: &mut Context<Self>) {
+    fn obey(&mut self, cx: &mut Context<Self>) {
         let look = skin(cx).note.clone();
         let prefs = prefs(cx).clone();
         self.editor.update(cx, |editor, cx| {
@@ -258,6 +260,19 @@ impl NoteView {
         if fresh == Some(id) {
             self.head
                 .update(cx, |head, cx| head.focus_title(window, cx));
+        }
+    }
+
+    /// Puts an edit made elsewhere in the text: the caret, the scroll and
+    /// what can be undone stay.
+    fn take_in(&mut self, cx: &mut Context<Self>) {
+        let note = self.workspace.read(cx).current.as_ref();
+        let note = note.filter(|note| Some(note.id) == self.note);
+        if let Some(body) = note.map(|note| note.body.clone()) {
+            self.editor
+                .update(cx, |editor, cx| editor.take_in(&body, cx));
+            self.look_for_files(cx);
+            cx.notify();
         }
     }
 

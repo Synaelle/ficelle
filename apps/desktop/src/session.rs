@@ -5,12 +5,15 @@
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use app_core::blobs::BlobStore;
+use app_core::commands;
 use app_core::disk::NativeDisk;
 use app_core::store::{PeerDevice, Store};
 use app_core::vault::{Encryption, Vault};
+
+use crate::unlocking;
 
 /// A failure as the app says it: its kind, and the words of what failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,31 +44,230 @@ impl From<std::io::Error> for Failure {
     }
 }
 
-/// The open notes.
+/// Notes that are open.
 pub struct Session {
+    pub vault: Vault,
     pub store: Store,
     pub blobs: BlobStore,
+    /// The trash past its time waits for a sync to find this device's clock
+    /// right, see [`Notes::clock_checked`].
+    trash_waits: bool,
 }
 
-/// The open notes, for the threads that save and search while the window
-/// goes on.
+struct Inner {
+    dir: PathBuf,
+    /// `None` while they are locked.
+    session: Mutex<Option<Session>>,
+    /// Told after each use of the notes: what was written may go to a server.
+    used: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Kept as long as the app runs, see [`hold`].
+    _held: Option<File>,
+}
+
+/// The notes of this device, open or locked, for every window and the threads
+/// that save, search and sync.
 #[derive(Clone)]
-pub struct Notes {
-    session: Arc<Mutex<Session>>,
-    /// Kept as long as the notes are open, see [`hold`].
-    _held: Arc<Option<File>>,
+pub struct Notes(Arc<Inner>);
+
+/// How the notes are when the app starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    Open {
+        /// They were just made.
+        first: bool,
+        /// A crash cut their encryption short: they are still unencrypted.
+        undone: bool,
+    },
+    Locked,
+    /// Notes from before every vault had a password: they are open, and get
+    /// one before they show.
+    NeedsPassword,
+}
+
+/// What opens locked notes.
+pub enum Key {
+    Password(String),
+    Pin(String),
+    /// Windows Hello asks.
+    Guarded,
 }
 
 impl Notes {
-    /// Does something with the notes.
+    /// Holds the notes in `data` for this copy of the app.
+    pub fn find(data: &Path) -> Result<Self, Failure> {
+        let dir = data.join("vault");
+        std::fs::create_dir_all(data)?;
+        let held = hold(&dir)?;
+        Ok(Self(Arc::new(Inner {
+            dir,
+            session: Mutex::new(None),
+            used: OnceLock::new(),
+            _held: held,
+        })))
+    }
+
+    /// The folder they are in.
+    pub fn dir(&self) -> &Path {
+        &self.0.dir
+    }
+
+    /// Has `told` called after each use of the notes. The first one stays.
+    pub fn on_use(&self, told: impl Fn() + Send + Sync + 'static) {
+        let _ = self.0.used.set(Box::new(told));
+    }
+
+    /// The open notes, or `None`. Held for a moment only, a window may wait.
+    pub fn session(&self) -> MutexGuard<'_, Option<Session>> {
+        // every write is a transaction: a call that panicked left it whole
+        self.0
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.session().is_some()
+    }
+
+    /// Does something with the notes, and tells who listens.
     pub fn with<T>(
         &self,
         run: impl FnOnce(&mut Session) -> app_core::Result<T>,
     ) -> Result<T, Failure> {
-        // every write is a transaction: a call that panicked left it whole
-        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(run(&mut session)?)
+        let done = self.quietly(run);
+        if let Some(told) = self.0.used.get() {
+            told();
+        }
+        done
     }
+
+    /// The same without telling anyone, for the threads that listen.
+    pub fn quietly<T>(
+        &self,
+        run: impl FnOnce(&mut Session) -> app_core::Result<T>,
+    ) -> Result<T, Failure> {
+        let mut session = self.session();
+        let session = session.as_mut().ok_or_else(locked)?;
+        Ok(run(session)?)
+    }
+
+    fn place(&self) -> String {
+        self.dir().display().to_string()
+    }
+
+    /// The vault, before anything opens it.
+    ///
+    /// Nothing is ever made in the place of notes that are damaged or missing
+    /// a part: those are a failure that says which.
+    pub fn vault(&self) -> Result<Vault, Failure> {
+        if Vault::meta_missing(self.dir()) {
+            return Err(Failure::new("vaultMissing", self.place()));
+        }
+        let vault = Vault::open(self.dir()).map_err(|err| match err {
+            app_core::Error::Corrupt(_) => Failure::new("vaultDamaged", self.place()),
+            err => err.into(),
+        })?;
+        if vault.notes_missing() {
+            return Err(Failure::new("notesMissing", self.place()));
+        }
+        if !writable(self.dir()) {
+            return Err(Failure::new("readOnly", self.place()));
+        }
+        Ok(vault)
+    }
+
+    /// Opens the notes that need no password, made here when there are none.
+    pub fn start(&self) -> Result<Start, Failure> {
+        if !Vault::exists(self.dir()) && !Vault::meta_missing(self.dir()) {
+            let (vault, store) =
+                Vault::create_on(Arc::new(NativeDisk), self.dir(), Encryption::Off)?;
+            self.open(vault, store)?;
+            return Ok(Start::Open {
+                first: true,
+                undone: false,
+            });
+        }
+        let vault = self.vault()?;
+        if !vault.is_encrypted() {
+            let undone = vault.encryption_undone();
+            let store = vault.unlock_plain()?;
+            self.open(vault, store)?;
+            return Ok(Start::Open {
+                first: false,
+                undone,
+            });
+        }
+        if vault.has_password() {
+            return Ok(Start::Locked);
+        }
+        let store = commands::vault::unlock(&vault, None, &unlocking::keys())?;
+        self.open(vault, store)?;
+        Ok(Start::NeedsPassword)
+    }
+
+    /// Opens locked notes. It takes a moment, or waits for someone: never on
+    /// the window's thread.
+    pub fn unlock(&self, key: &Key) -> Result<(), Failure> {
+        let vault = self.vault()?;
+        let keys = unlocking::keys();
+        let store = match key {
+            Key::Password(password) => commands::vault::unlock(&vault, Some(password), &keys)?,
+            Key::Pin(pin) => commands::vault::unlock_with_pin(&vault, pin, &keys)?,
+            Key::Guarded => {
+                let guarded = keys
+                    .guarded
+                    .as_ref()
+                    .ok_or_else(|| Failure::new("unsupported", "no Windows Hello here"))?;
+                vault.unlock_with_device(guarded)?
+            }
+        };
+        self.open(vault, store)
+    }
+
+    /// Takes in an unlocked store, without what a last run left behind.
+    pub fn open(&self, vault: Vault, mut store: Store) -> Result<(), Failure> {
+        // a clock set ahead would empty the trash early, and pass that on to
+        // the other devices: with some, only a sync that found the clock
+        // right does
+        let syncs = store.server_linked()? || store.peer_devices()?.iter().any(PeerDevice::active);
+        if !syncs {
+            store.purge_expired_trash()?;
+        }
+        store.discard_blank_notes()?;
+        store.discard_left_imports()?;
+        let blobs = vault.blobs(&mut store)?;
+        *self.session() = Some(Session {
+            vault,
+            store,
+            blobs,
+            trash_waits: syncs,
+        });
+        if let Some(told) = self.0.used.get() {
+            told();
+        }
+        Ok(())
+    }
+
+    /// Closes the notes, and with them every key in the memory.
+    pub fn close(&self) -> Option<Session> {
+        self.session().take()
+    }
+
+    /// A sync found this device's clock right: the trash past its time that
+    /// waited for it goes. How many notes went.
+    pub fn clock_checked(&self) -> Result<usize, Failure> {
+        self.quietly(|s| {
+            if std::mem::take(&mut s.trash_waits) {
+                s.store.purge_expired_trash()
+            } else {
+                Ok(0)
+            }
+        })
+    }
+}
+
+fn locked() -> Failure {
+    Failure::new("locked", "the notes are locked")
 }
 
 /// The folder this build keeps everything in, one for each identity: a build
@@ -138,50 +340,12 @@ fn writable(dir: &Path) -> bool {
     made
 }
 
-/// Opens the notes in `data`, made there when there are none yet.
-///
-/// Nothing is ever made in the place of notes that are damaged, missing a
-/// part or encrypted: those are a failure that says which.
+/// The notes in `data`, open, for the tests of what uses them.
+#[cfg(test)]
 pub fn open(data: &Path) -> Result<Notes, Failure> {
-    let dir = data.join("vault");
-    std::fs::create_dir_all(data)?;
-    let held = hold(&dir)?;
-    let place = || dir.display().to_string();
-    if Vault::meta_missing(&dir) {
-        return Err(Failure::new("vaultMissing", place()));
-    }
-    let (vault, mut store) = if Vault::exists(&dir) {
-        let vault = Vault::open(&dir).map_err(|err| match err {
-            app_core::Error::Corrupt(_) => Failure::new("vaultDamaged", place()),
-            err => err.into(),
-        })?;
-        if vault.notes_missing() {
-            return Err(Failure::new("notesMissing", place()));
-        }
-        if !writable(&dir) {
-            return Err(Failure::new("readOnly", place()));
-        }
-        if vault.is_encrypted() {
-            return Err(Failure::new("encrypted", place()));
-        }
-        let store = vault.unlock_plain()?;
-        (vault, store)
-    } else {
-        Vault::create_on(Arc::new(NativeDisk), &dir, Encryption::Off)?
-    };
-    // a clock set ahead would empty the trash early, and pass that on to the
-    // other devices: with some, only a sync that found the clock right does
-    let syncs = store.server_linked()? || store.peer_devices()?.iter().any(PeerDevice::active);
-    if !syncs {
-        store.purge_expired_trash()?;
-    }
-    store.discard_blank_notes()?;
-    store.discard_left_imports()?;
-    let blobs = vault.blobs(&mut store)?;
-    Ok(Notes {
-        session: Arc::new(Mutex::new(Session { store, blobs })),
-        _held: Arc::new(held),
-    })
+    let notes = Notes::find(data)?;
+    notes.start()?;
+    Ok(notes)
 }
 
 #[cfg(test)]
@@ -205,6 +369,24 @@ mod tests {
             notes.with(|s| s.store.note(id)).unwrap().title,
             "Weekly plan"
         );
+    }
+
+    #[test]
+    fn encrypted_notes_wait_for_their_password() {
+        let data = tempfile::tempdir().unwrap();
+        let notes = open(data.path()).unwrap();
+        let session = notes.close().unwrap();
+        drop(session.blobs);
+        let encrypted = commands::vault::encrypt(session.vault, session.store, Some("cedar"), None);
+        drop(encrypted.map_err(|failed| failed.error).unwrap());
+        assert_eq!(notes.start().unwrap(), Start::Locked);
+        assert_eq!(notes.with(|_| Ok(())).err().unwrap().kind, "locked");
+        let wrong = notes.unlock(&Key::Password("oak".into()));
+        assert_eq!(wrong.err().unwrap().kind, "wrongPassword");
+        notes.unlock(&Key::Password("cedar".into())).unwrap();
+        assert!(notes.is_open());
+        drop(notes.close());
+        assert!(!notes.is_open());
     }
 
     #[test]

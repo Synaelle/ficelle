@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the windows have in common: whether the notes are open, what one
+//! window wrote for the others to show, and the time after which the notes
+//! lock.
+
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, Task, WeakEntity};
+
+use crate::session::{Failure, Notes, Start};
+use crate::settings::prefs;
+use crate::workspace::{self, Workspace, WorkspaceEvent};
+
+/// The longest wait before the time to lock is looked at again: a computer
+/// that slept locks soon after it wakes.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
+
+/// Whether the notes are open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stage {
+    /// They cannot be opened.
+    Problem(Failure),
+    Locked,
+    /// They are open and wait for a password of their own.
+    NeedsPassword,
+    Open,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HubEvent {
+    /// The notes opened, locked or cannot be opened.
+    Stage,
+    /// A crash cut the encryption of the notes short.
+    EncryptionUndone,
+    /// The notes were just made: this is the first start.
+    FirstStart,
+}
+
+pub struct Hub {
+    data: Option<PathBuf>,
+    notes: Option<Notes>,
+    stage: Stage,
+    /// The notes have a way to be locked.
+    lockable: bool,
+    /// What each window shows.
+    shown: Vec<WeakEntity<Workspace>>,
+    /// The last press or key in any window. A clock's time: a timer stands
+    /// still while the computer sleeps.
+    active: SystemTime,
+    locking: Task<()>,
+}
+
+impl EventEmitter<HubEvent> for Hub {}
+
+struct Shared(Entity<Hub>);
+
+impl Global for Shared {}
+
+/// The one hub.
+pub fn hub(cx: &App) -> Entity<Hub> {
+    cx.global::<Shared>().0.clone()
+}
+
+/// Makes the hub, before any window.
+pub fn init(data: Option<PathBuf>, cx: &mut App) {
+    let hub = cx.new(|_| Hub {
+        data,
+        notes: None,
+        stage: Stage::Locked,
+        lockable: false,
+        shown: Vec::new(),
+        active: SystemTime::now(),
+        locking: Task::ready(()),
+    });
+    cx.set_global(Shared(hub));
+}
+
+impl Hub {
+    /// Finds the notes and opens them when they need no password. Again after
+    /// a failure that was mended.
+    pub fn start(&mut self, cx: &mut Context<Self>) {
+        // another copy of the app may have let go of them since
+        if self.notes.is_none() {
+            let found = self
+                .data
+                .as_ref()
+                .ok_or_else(|| Failure::new("file", "the system names no folder for the app"))
+                .and_then(|data| Notes::find(data));
+            match found {
+                Ok(notes) => self.notes = Some(notes),
+                Err(failure) => return self.set(Stage::Problem(failure), cx),
+            }
+        }
+        let Some(notes) = &self.notes else {
+            return;
+        };
+        match notes.start() {
+            Ok(Start::Open { first, undone }) => {
+                self.opened(cx);
+                if first {
+                    cx.emit(HubEvent::FirstStart);
+                }
+                if undone {
+                    cx.emit(HubEvent::EncryptionUndone);
+                }
+            }
+            Ok(Start::Locked) => self.set(Stage::Locked, cx),
+            Ok(Start::NeedsPassword) => self.set(Stage::NeedsPassword, cx),
+            Err(failure) => {
+                eprintln!("the notes did not open: {}", failure.detail);
+                self.set(Stage::Problem(failure), cx);
+            }
+        }
+    }
+
+    pub fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    /// The notes, unless their folder could not be held.
+    pub fn notes(&self) -> Option<Notes> {
+        self.notes.clone()
+    }
+
+    /// Whether the notes are encrypted, so that locking them means something.
+    pub fn lockable(&self) -> bool {
+        self.lockable
+    }
+
+    fn set(&mut self, stage: Stage, cx: &mut Context<Self>) {
+        self.stage = stage;
+        cx.emit(HubEvent::Stage);
+        cx.notify();
+    }
+
+    /// The notes were just opened, or encrypted.
+    pub fn opened(&mut self, cx: &mut Context<Self>) {
+        let encrypted = self
+            .notes
+            .as_ref()
+            .and_then(|notes| notes.quietly(|s| Ok(s.vault.is_encrypted())).ok());
+        self.lockable = encrypted == Some(true);
+        self.active = SystemTime::now();
+        self.lock_later(cx);
+        self.set(Stage::Open, cx);
+    }
+
+    /// Locks the notes, once what is typed in every window is saved. False
+    /// when something could not be: it is only here, so they stay open, and
+    /// the window it is in says why.
+    pub fn lock(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.lockable || self.stage != Stage::Open {
+            return false;
+        }
+        let mut saved = true;
+        for shown in self.live() {
+            saved &= shown.update(cx, |workspace, cx| {
+                workspace.flush(cx);
+                !workspace.unsaved
+            });
+        }
+        if !saved {
+            return false;
+        }
+        if let Some(notes) = &self.notes {
+            drop(notes.close());
+        }
+        workspace::clean_opened();
+        self.set(Stage::Locked, cx);
+        true
+    }
+
+    // --- locking after a while
+
+    /// A press, a key or the wheel, in any window.
+    pub fn touched(&mut self) {
+        self.active = SystemTime::now();
+    }
+
+    /// Starts counting again: the notes opened, or another time was chosen.
+    pub fn lock_later(&mut self, cx: &mut Context<Self>) {
+        self.locking = Task::ready(());
+        if !self.lockable || prefs(cx).auto_lock_minutes == 0 {
+            return;
+        }
+        let wait = self.left(cx).min(LOOK_AGAIN).max(Duration::from_secs(1));
+        self.locking = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                // one that cannot be saved is tried again
+                if !this.lock_when_due(cx) {
+                    this.lock_later(cx);
+                }
+            });
+        });
+    }
+
+    fn left(&self, cx: &App) -> Duration {
+        let after = Duration::from_secs(u64::from(prefs(cx).auto_lock_minutes) * 60);
+        // a clock set back counts as no time at all
+        let since = self.active.elapsed().unwrap_or_default();
+        after.saturating_sub(since)
+    }
+
+    /// Locks when the time is up. A window looks too as it is shown again.
+    pub fn lock_when_due(&mut self, cx: &mut Context<Self>) -> bool {
+        let counts = self.lockable && prefs(cx).auto_lock_minutes > 0;
+        counts && self.left(cx).is_zero() && self.lock(cx)
+    }
+
+    // --- what the windows show
+
+    fn live(&mut self) -> Vec<Entity<Workspace>> {
+        self.shown.retain(|shown| shown.upgrade().is_some());
+        self.shown.iter().filter_map(WeakEntity::upgrade).collect()
+    }
+
+    /// What a window writes, the others show.
+    pub fn join(&mut self, workspace: &Entity<Workspace>, cx: &mut Context<Self>) {
+        self.shown.push(workspace.downgrade());
+        cx.subscribe(workspace, |this, from, event, cx| {
+            if matches!(event, WorkspaceEvent::Wrote) {
+                for shown in this.live() {
+                    if shown != from {
+                        shown.update(cx, Workspace::changed_elsewhere);
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// A sync, a restore or an import wrote to the notes.
+    pub fn changed(&mut self, cx: &mut Context<Self>) {
+        for shown in self.live() {
+            shown.update(cx, Workspace::changed_elsewhere);
+        }
+    }
+}

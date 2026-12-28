@@ -92,7 +92,7 @@ impl Work {
             in_trash: false,
         };
         let saved = self.notes.with(|s| update(s, self.id, sent)).map(|note| {
-            let lists = self.notes.with(|s| {
+            let lists = self.notes.quietly(|s| {
                 Ok(Lists {
                     notes: s.store.list_notes(self.scope, self.sort)?,
                     conflicted: s.store.conflicted_notes()?,
@@ -128,7 +128,7 @@ fn update(session: &mut Session, id: NoteId, sent: NoteChange) -> app_core::Resu
 enum Stage {
     Waits(Work),
     Runs,
-    Done(Done),
+    Done(Box<Done>),
     Taken,
 }
 
@@ -162,7 +162,7 @@ impl Job {
         };
         if let Stage::Waits(work) = work {
             let done = work.run();
-            *self.stage() = Stage::Done(done);
+            *self.stage() = Stage::Done(Box::new(done));
             self.done.notify_all();
         }
     }
@@ -179,7 +179,7 @@ impl Job {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         match std::mem::replace(&mut *stage, Stage::Taken) {
-            Stage::Done(done) => Some(done),
+            Stage::Done(done) => Some(*done),
             _ => None,
         }
     }
@@ -207,6 +207,7 @@ impl Workspace {
     fn save_soon(&mut self, cx: &mut Context<Self>) {
         self.dirty = true;
         let now = cx.background_executor().now();
+        self.typed_at = Some(now);
         let since = *self.edited_since.get_or_insert(now);
         let left = SAVE_AT_MOST.saturating_sub(now.saturating_duration_since(since));
         self.save_in(left.min(SAVE_AFTER), cx);
@@ -305,21 +306,33 @@ impl Workspace {
             }
         };
         self.unsaved = false;
+        cx.emit(WorkspaceEvent::Wrote);
         if std::mem::take(&mut self.save_failed) {
             // a full disk, say, that no longer is
             self.error = None;
         }
         let queued = !self.pending.is_empty();
+        // an edit made elsewhere was merged into it
+        let merged = done
+            .typed
+            .title
+            .as_ref()
+            .is_some_and(|sent| *sent != saved.title)
+            || done
+                .typed
+                .body
+                .as_ref()
+                .is_some_and(|sent| *sent != saved.body);
         if let Some(note) = self.current.as_mut().filter(|note| note.id == done.id) {
-            note.first_line = saved.first_line;
+            note.first_line.clone_from(&saved.first_line);
             note.trashed_at = saved.trashed_at;
             if !queued {
                 note.updated_at = saved.updated_at;
                 self.dirty = false;
             }
-            // The note goes on from the text it sent. When an edit made
-            // elsewhere was merged into it, the next save is still the change
-            // of this text, and nothing is merged a second time
+            // Unless the merge is shown, the note goes on from the text it
+            // sent: the next save is still the change of this text, and
+            // nothing is merged a second time
             if let Some(base) = &mut self.base {
                 if let Some(title) = done.typed.title {
                     base.title = title;
@@ -328,6 +341,9 @@ impl Workspace {
                     base.body = body;
                 }
             }
+        }
+        if merged && !queued && self.follows {
+            self.adopt(&saved, cx);
         }
         match lists {
             Ok(lists) if done.listed == (self.scope.into(), prefs(cx).sort, self.reads) => {
@@ -355,7 +371,7 @@ impl Workspace {
 
     /// The open note was deleted for good while it was typed in: what is
     /// shown becomes a new note instead of going with it.
-    fn keep_as_new(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn keep_as_new(&mut self, cx: &mut Context<Self>) {
         self.forget_edit();
         let Some(note) = self.current.clone() else {
             return;
@@ -371,7 +387,7 @@ impl Workspace {
             tags: note.tags,
             pinned: note.pinned,
         };
-        match self.notes_here.with(|s| s.store.create_note(&new)) {
+        match self.write(cx, |s| s.store.create_note(&new)) {
             Ok(kept) => {
                 self.base = Some(Text::of(&kept));
                 self.say(

@@ -29,7 +29,7 @@ fn desk(cx: &mut TestAppContext) -> Desk {
     let dir = tempfile::tempdir().unwrap();
     let notes = open(dir.path()).unwrap();
     cx.update(|cx| settings::init(None, cx));
-    let workspace = cx.new(|cx| Workspace::new(notes.clone(), cx));
+    let workspace = cx.new(|cx| Workspace::new(notes.clone(), None, cx));
     let said = Rc::new(RefCell::new(Vec::new()));
     let heard = said.clone();
     cx.update(|cx| {
@@ -60,6 +60,11 @@ impl Desk {
     fn stored(&self, id: NoteId) -> (String, String) {
         let note = self.notes.with(|s| s.store.note(id)).unwrap();
         (note.title, note.body)
+    }
+
+    fn tag(&self, name: &str) -> app_core::id::TagId {
+        let tags = self.notes.with(|s| s.store.list_tags()).unwrap();
+        tags.iter().find(|tag| tag.name == name).unwrap().id
     }
 
     fn there(&self, id: NoteId) -> bool {
@@ -643,7 +648,7 @@ fn the_app_opens_on_the_last_note_only_when_asked(cx: &mut TestAppContext) {
     });
     for asked in [false, true] {
         cx.update(|cx| settings::change(cx, |prefs| prefs.open_last_note = asked));
-        let again = cx.new(|cx| Workspace::new(desk.notes.clone(), cx));
+        let again = cx.new(|cx| Workspace::new(desk.notes.clone(), None, cx));
         again.read_with(cx, |w, _| {
             assert_eq!(w.current.is_some(), asked);
             assert_eq!(w.shown_folder().is_some(), asked);
@@ -683,4 +688,204 @@ fn markdown_files_become_notes_in_the_folder_shown(cx: &mut TestAppContext) {
         assert_eq!(w.notes.len(), 1);
         assert!(w.error.is_some());
     });
+}
+
+// --- other windows and other devices
+
+/// The open note follows, as with a device paired.
+fn following(cx: &mut TestAppContext, body: &str) -> (Desk, NoteId) {
+    let desk = desk(cx);
+    let id = desk.note("Beans", body, Some("Garden"));
+    act!(desk, cx, |w, cx| {
+        w.follows = true;
+        w.open(Some(id), cx);
+    });
+    (desk, id)
+}
+
+fn shown(desk: &Desk, cx: &TestAppContext) -> String {
+    desk.workspace.read_with(cx, |w, _| {
+        w.current.as_ref().map(|note| note.body.clone()).unwrap()
+    })
+}
+
+#[gpui_kit::test]
+fn an_edit_of_another_device_shows_in_the_open_note(cx: &mut TestAppContext) {
+    let (desk, id) = following(cx, "alpha\n\nbravo");
+    desk.elsewhere(id, "alpha\n\nbravo\n\ncharlie");
+    act!(desk, cx, Workspace::changed_elsewhere);
+    assert_eq!(shown(&desk, cx), "alpha\n\nbravo\n\ncharlie");
+    assert!(desk.said.borrow().contains(&WorkspaceEvent::Merged));
+    // what is typed after it is the change of that text
+    act!(desk, cx, |w, cx| {
+        w.edit_body("alpha one\n\nbravo\n\ncharlie", cx);
+        w.flush(cx);
+    });
+    assert_eq!(desk.stored(id).1, "alpha one\n\nbravo\n\ncharlie");
+}
+
+#[gpui_kit::test]
+fn what_is_typed_is_saved_before_the_note_follows(cx: &mut TestAppContext) {
+    let (desk, id) = following(cx, "alpha\n\nbravo");
+    act!(desk, cx, |w, cx| w.edit_body("alpha one\n\nbravo", cx));
+    desk.elsewhere(id, "alpha\n\nbravo\n\ncharlie");
+    act!(desk, cx, Workspace::changed_elsewhere);
+    assert_eq!(shown(&desk, cx), "alpha one\n\nbravo\n\ncharlie");
+    assert_eq!(desk.stored(id).1, "alpha one\n\nbravo\n\ncharlie");
+}
+
+#[gpui_kit::test]
+fn a_merge_made_by_a_save_shows_once_nothing_more_is_typed(cx: &mut TestAppContext) {
+    let (desk, id) = following(cx, "alpha\n\nbravo");
+    desk.elsewhere(id, "alpha\n\nbravo\n\ncharlie");
+    act!(desk, cx, |w, cx| w.edit_body("alpha one\n\nbravo", cx));
+    wait(cx, SAVE_AFTER);
+    assert_eq!(shown(&desk, cx), "alpha one\n\nbravo\n\ncharlie");
+    desk.elsewhere(id, "alpha one\n\nbravo\n\ncharlie\n\ndelta");
+    act!(desk, cx, |w, cx| {
+        w.edit_body("alpha one two\n\nbravo\n\ncharlie", cx);
+        w.begin_save(cx);
+        w.edit_body("alpha one two three\n\nbravo\n\ncharlie", cx);
+    });
+    cx.run_until_parked();
+    // typed meanwhile: the merge waits for the next save
+    assert_eq!(shown(&desk, cx), "alpha one two three\n\nbravo\n\ncharlie");
+    wait(cx, SAVE_AFTER);
+    let all = "alpha one two three\n\nbravo\n\ncharlie\n\ndelta";
+    assert_eq!(desk.stored(id).1, all);
+    assert_eq!(shown(&desk, cx), all);
+}
+
+#[gpui_kit::test]
+fn a_note_that_does_not_follow_stays_as_it_is_shown(cx: &mut TestAppContext) {
+    let (desk, id) = following(cx, "alpha\n\nbravo");
+    act!(desk, cx, |w, _| w.follows = false);
+    desk.elsewhere(id, "alpha\n\nbravo\n\ncharlie");
+    act!(desk, cx, Workspace::changed_elsewhere);
+    assert_eq!(shown(&desk, cx), "alpha\n\nbravo");
+    act!(desk, cx, |w, cx| {
+        w.edit_body("alpha one\n\nbravo", cx);
+        w.flush(cx);
+    });
+    assert_eq!(desk.stored(id).1, "alpha one\n\nbravo\n\ncharlie");
+    assert_eq!(shown(&desk, cx), "alpha one\n\nbravo");
+}
+
+#[gpui_kit::test]
+fn a_note_trashed_elsewhere_closes_unless_it_is_typed_in(cx: &mut TestAppContext) {
+    let (desk, id) = following(cx, "alpha");
+    desk.notes.with(|s| s.store.trash_note(id)).unwrap();
+    act!(desk, cx, Workspace::changed_elsewhere);
+    assert_eq!(desk.open_id(cx), None);
+    assert_eq!(desk.toasts(), [t("note.trashedElsewhere").as_ref()]);
+    let other = desk.note("Peas", "", None);
+    act!(desk, cx, |w, cx| {
+        w.open(Some(other), cx);
+        w.edit_body("green", cx);
+    });
+    desk.notes.with(|s| s.store.trash_note(other)).unwrap();
+    act!(desk, cx, Workspace::changed_elsewhere);
+    assert_eq!(desk.open_id(cx), Some(other));
+    assert_eq!(desk.stored(other).1, "green");
+    let trashed = desk.workspace.read_with(cx, |w, _| {
+        w.current.as_ref().is_some_and(|n| n.trashed_at.is_some())
+    });
+    assert!(trashed);
+}
+
+#[gpui_kit::test]
+fn a_note_deleted_elsewhere_closes_or_goes_on_as_a_new_one(cx: &mut TestAppContext) {
+    let (desk, id) = following(cx, "alpha");
+    desk.notes.with(|s| s.store.trash_note(id)).unwrap();
+    desk.notes.with(|s| s.store.purge_note(id)).unwrap();
+    act!(desk, cx, Workspace::changed_elsewhere);
+    assert_eq!(desk.open_id(cx), None);
+    let other = desk.note("Peas", "", None);
+    act!(desk, cx, |w, cx| {
+        w.open(Some(other), cx);
+        w.edit_body("green", cx);
+    });
+    desk.notes.with(|s| s.store.trash_note(other)).unwrap();
+    desk.notes.with(|s| s.store.purge_note(other)).unwrap();
+    act!(desk, cx, Workspace::changed_elsewhere);
+    let kept = desk.open_id(cx).unwrap();
+    assert_ne!(kept, other);
+    assert_eq!(desk.stored(kept), ("Peas".into(), "green".into()));
+}
+
+#[gpui_kit::test]
+fn the_title_the_folder_and_the_pin_follow(cx: &mut TestAppContext) {
+    let (desk, id) = following(cx, "alpha");
+    desk.notes
+        .with(|s| {
+            s.store.set_pinned(id, true)?;
+            s.store.set_note_tags(id, &["Work".into()])?;
+            let change = NoteChange {
+                title: Some("Green beans".into()),
+                ..NoteChange::default()
+            };
+            s.store.update_note(id, change)
+        })
+        .unwrap();
+    act!(desk, cx, Workspace::changed_elsewhere);
+    desk.workspace.read_with(cx, |w, _| {
+        let note = w.current.as_ref().unwrap();
+        assert_eq!(
+            (&*note.title, note.pinned, &note.tags[..]),
+            ("Green beans", true, &["Work".to_owned()][..])
+        );
+    });
+}
+
+/// The folder shown is another one after a sync: the list goes with it.
+#[gpui_kit::test]
+fn a_folder_renamed_or_moved_elsewhere_stays_in_view(cx: &mut TestAppContext) {
+    for to in ["Yard", "Home/Garden"] {
+        let desk = desk(cx);
+        desk.note("Beans", "", Some("Garden/Seeds"));
+        let garden = desk.tag("Garden/Seeds");
+        act!(desk, cx, |w, cx| {
+            w.refresh(cx);
+            w.set_scope(Scope::Tag { id: garden }, cx);
+        });
+        // as a sync does it: another folder with another id
+        desk.notes
+            .with(|s| {
+                let id = s
+                    .store
+                    .list_notes(app_core::model::NoteScope::All, prefs_sort())?[0]
+                    .id;
+                s.store.set_note_tags(id, &[format!("{to}/Seeds")])?;
+                let tags = s.store.list_tags()?;
+                let old = tags.iter().find(|tag| tag.name == "Garden").unwrap();
+                s.store.delete_tag(old.id)
+            })
+            .unwrap();
+        act!(desk, cx, Workspace::changed_elsewhere);
+        let name = desk
+            .workspace
+            .read_with(cx, |w, _| w.shown_folder().map(|tag| tag.name.clone()));
+        assert_eq!(name, Some(format!("{to}/Seeds")));
+    }
+}
+
+#[gpui_kit::test]
+fn a_folder_deleted_elsewhere_leaves_the_notes_in_none(cx: &mut TestAppContext) {
+    let desk = desk(cx);
+    desk.note("Beans", "", Some("Garden"));
+    let garden = desk.tag("Garden");
+    act!(desk, cx, |w, cx| {
+        w.refresh(cx);
+        w.set_scope(Scope::Tag { id: garden }, cx);
+    });
+    desk.notes.with(|s| s.store.delete_tag(garden)).unwrap();
+    act!(desk, cx, Workspace::changed_elsewhere);
+    assert_eq!(
+        desk.workspace.read_with(cx, |w, _| w.scope),
+        Scope::Untagged
+    );
+}
+
+fn prefs_sort() -> app_core::model::NoteSort {
+    app_core::model::NoteSort::UpdatedDesc
 }

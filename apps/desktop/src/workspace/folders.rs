@@ -66,7 +66,7 @@ impl Workspace {
 
     pub(super) fn refresh_tags(&mut self, cx: &mut Context<Self>) {
         self.reads += 1;
-        match self.notes_here.with(|s| s.store.list_tags()) {
+        match self.notes_here.quietly(|s| s.store.list_tags()) {
             Ok(tags) => self.took_tags(tags, cx),
             Err(err) => self.report(&err, "TAG", cx),
         }
@@ -89,7 +89,7 @@ impl Workspace {
     /// is no folder.
     pub fn move_note(&mut self, id: NoteId, folder: Option<&str>, cx: &mut Context<Self>) {
         let names: Vec<_> = folder.map(str::to_owned).into_iter().collect();
-        let moved = self.notes_here.with(|s| {
+        let moved = self.write(cx, |s| {
             s.store.set_note_tags(id, &names)?;
             s.store.note(id)
         });
@@ -107,14 +107,14 @@ impl Workspace {
 
     /// Makes a folder that stays without notes.
     pub fn create_folder(&mut self, path: &str, cx: &mut Context<Self>) {
-        let made = self.notes_here.with(|s| s.store.create_tag(path));
+        let made = self.write(cx, |s| s.store.create_tag(path));
         self.changed_folders(made.map(drop), cx);
     }
 
     /// Renames a folder, moves it with another path, or merges it into the
     /// one that has that path. Its notes and the folders in it follow.
     pub fn rename_folder(&mut self, id: TagId, path: &str, cx: &mut Context<Self>) {
-        let renamed = self.notes_here.with(|s| s.store.rename_tag(id, path));
+        let renamed = self.write(cx, |s| s.store.rename_tag(id, path));
         self.changed_folders(renamed, cx);
     }
 
@@ -141,13 +141,13 @@ impl Workspace {
     }
 
     pub fn set_folder_color(&mut self, id: TagId, color: Option<&str>, cx: &mut Context<Self>) {
-        let done = self.notes_here.with(|s| s.store.set_tag_color(id, color));
+        let done = self.write(cx, |s| s.store.set_tag_color(id, color));
         self.changed_folders(done, cx);
     }
 
     /// Deletes a folder and those in it. Their notes stay.
     pub fn delete_folder(&mut self, id: TagId, cx: &mut Context<Self>) {
-        let done = self.notes_here.with(|s| s.store.delete_tag(id));
+        let done = self.write(cx, |s| s.store.delete_tag(id));
         self.changed_folders(done, cx);
     }
 
@@ -156,7 +156,7 @@ impl Workspace {
     fn changed_folders(&mut self, done: Result<(), Failure>, cx: &mut Context<Self>) {
         if let Some(note) = &mut self.current {
             let id = note.id;
-            if let Ok(now) = self.notes_here.with(|s| s.store.note(id)) {
+            if let Ok(now) = self.notes_here.quietly(|s| s.store.note(id)) {
                 note.tags = now.tags;
             }
         }

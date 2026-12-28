@@ -32,7 +32,8 @@ fn read(source: &str) -> Table {
             && let Ok(text) = serde_json::from_str::<String>(value.trim())
         {
             let text = text.replace("{appName}", app_brand::DISPLAY_NAME);
-            table.insert(format!("{section}.{}", key.trim()), text.into());
+            let key = key.trim().trim_matches('"');
+            table.insert(format!("{section}.{key}"), text.into());
         }
     }
     table

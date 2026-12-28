@@ -4,6 +4,7 @@
 //! `Mod+Shift+K` with Mod for Ctrl, and the choice is the same file as
 //! before.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, SharedString, actions};
@@ -88,12 +89,37 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys(app.into_iter().flatten());
     let editor: Vec<_> = EDITOR
         .iter()
-        .filter_map(|(name, _)| {
-            let key = written(prefs(cx).shortcuts.get(*name)?);
-            app_editor::bound(name, &key)
-        })
+        .filter_map(|(name, default)| app_editor::bound(name, &written(&chosen(name, default, cx))))
         .collect();
     cx.bind_keys(editor);
+}
+
+/// The choice of keys changed from `before`: the old ones do nothing any more.
+pub fn change(before: &BTreeMap<String, String>, cx: &mut App) {
+    let old = |name: &str, default: &str| {
+        let key = before.get(name).map_or(default, String::as_str);
+        written(key)
+    };
+    let context = KeyBindingContextPredicate::parse(CONTEXT).ok().map(Rc::new);
+    let app: Vec<_> = APP
+        .iter()
+        .filter_map(|(name, default, _)| {
+            let nothing = Box::new(gpui_kit::NoAction {});
+            KeyBinding::load(
+                &old(name, default),
+                nothing,
+                context.clone(),
+                false,
+                None,
+                cx,
+            )
+            .ok()
+        })
+        .collect();
+    cx.bind_keys(app);
+    let editor = EDITOR.iter().map(|(name, default)| old(name, default));
+    cx.bind_keys(editor.filter_map(|key| app_editor::unbound(&key)));
+    bind(cx);
 }
 
 /// The key of `name`, as the keyboard of the app's language has it.

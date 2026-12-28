@@ -9,6 +9,7 @@
 
 mod attachments;
 mod folders;
+mod follow;
 mod import;
 mod saving;
 mod search;
@@ -27,7 +28,7 @@ use app_editor::Suggestion;
 use gpui_kit::{Context, EventEmitter, SharedString, Task};
 
 use crate::errors::{Shown, shown};
-use crate::session::{Failure, Notes};
+use crate::session::{Failure, Notes, Session};
 use crate::settings::{self, Scope, prefs};
 use crate::text::{fill, t};
 
@@ -62,6 +63,10 @@ pub enum WorkspaceEvent {
     Shown,
     /// The open note goes on as a new one, with the same text.
     Kept,
+    /// The open note has an edit made elsewhere too.
+    Merged,
+    /// This window changed the notes.
+    Wrote,
     /// The files of the open note are others.
     FilesChanged,
     Toast(Toast),
@@ -106,11 +111,22 @@ pub struct Workspace {
     timer: Task<()>,
     /// When what waits began.
     edited_since: Option<Instant>,
+    /// The last key in the open note.
+    typed_at: Option<Instant>,
+    /// Edits of other devices show in the open note as they come.
+    pub follows: bool,
     saving: Option<Arc<Job>>,
     searching: Task<()>,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
+
+/// Where a window was, to be there again after the notes were locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub scope: Option<Scope>,
+    pub note: Option<NoteId>,
+}
 
 /// What a note is called: its title, or the first line of its text.
 pub fn name_of(title: &str, first_line: &str) -> SharedString {
@@ -121,7 +137,9 @@ pub fn name_of(title: &str, first_line: &str) -> SharedString {
 }
 
 impl Workspace {
-    pub fn new(notes: Notes, cx: &mut Context<Self>) -> Self {
+    /// Opens on `place`, else on the note open when the app closed if the
+    /// setting asks for it.
+    pub fn new(notes: Notes, place: Option<Place>, cx: &mut Context<Self>) -> Self {
         let mut workspace = Self {
             notes_here: notes,
             tags: Rc::default(),
@@ -146,22 +164,27 @@ impl Workspace {
             base: None,
             timer: Task::ready(()),
             edited_since: None,
+            typed_at: None,
+            follows: false,
             saving: None,
             searching: Task::ready(()),
         };
         workspace.refresh(cx);
-        workspace.open_last(cx);
+        workspace.open_last(place, cx);
         workspace
     }
 
     /// The note open when the app closed, when the setting asks for it and it
     /// is still there, in the list it was opened from.
-    fn open_last(&mut self, cx: &mut Context<Self>) {
+    fn open_last(&mut self, place: Option<Place>, cx: &mut Context<Self>) {
         let prefs = prefs(cx);
-        if !prefs.open_last_note {
+        let last = prefs.open_last_note.then_some(Place {
+            scope: prefs.last_scope,
+            note: prefs.last_note,
+        });
+        let Some(Place { scope, note }) = place.or(last) else {
             return;
-        }
-        let (scope, note) = (prefs.last_scope, prefs.last_note);
+        };
         let there = |scope: &Scope| match scope {
             Scope::Tag { id } => self.tags.iter().any(|tag| tag.id == *id),
             _ => true,
@@ -170,10 +193,30 @@ impl Workspace {
             self.scope = scope;
             self.refresh_notes(cx);
         }
-        let note = note.and_then(|id| self.notes_here.with(|s| s.store.note(id)).ok());
+        let note = note.and_then(|id| self.notes_here.quietly(|s| s.store.note(id)).ok());
         if let Some(note) = note.filter(|note| note.trashed_at.is_none()) {
             self.show(Some(note), cx);
         }
+    }
+
+    pub fn place(&self) -> Place {
+        Place {
+            scope: Some(self.scope),
+            note: self.current.as_ref().map(|note| note.id),
+        }
+    }
+
+    /// Changes the notes, which the other windows and a sync hear.
+    fn write<T>(
+        &self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut Session) -> app_core::Result<T>,
+    ) -> Result<T, Failure> {
+        let done = self.notes_here.with(run);
+        if done.is_ok() {
+            cx.emit(WorkspaceEvent::Wrote);
+        }
+        done
     }
 
     // --- what is listed
@@ -188,7 +231,7 @@ impl Workspace {
     pub fn refresh_notes(&mut self, cx: &mut Context<Self>) {
         self.reads += 1;
         let (scope, sort) = (self.scope.into(), prefs(cx).sort);
-        match self.notes_here.with(|s| s.store.list_notes(scope, sort)) {
+        match self.notes_here.quietly(|s| s.store.list_notes(scope, sort)) {
             Ok(notes) => self.notes = notes.into(),
             Err(err) => self.report(&err, "LIST", cx),
         }
@@ -197,7 +240,7 @@ impl Workspace {
 
     fn refresh_conflicts(&mut self, cx: &mut Context<Self>) {
         self.reads += 1;
-        match self.notes_here.with(|s| s.store.conflicted_notes()) {
+        match self.notes_here.quietly(|s| s.store.conflicted_notes()) {
             Ok(conflicted) => self.took_conflicted(conflicted, cx),
             Err(err) => self.report(&err, "CONFLICT", cx),
         }
@@ -208,7 +251,7 @@ impl Workspace {
         let open = self.current.as_ref().map(|note| note.id);
         let waits = open.filter(|id| self.conflicted.contains(id));
         self.conflict = waits.and_then(|id| {
-            let asked = self.notes_here.with(|s| s.store.note_conflict(id));
+            let asked = self.notes_here.quietly(|s| s.store.note_conflict(id));
             asked.unwrap_or_else(|err| {
                 self.report(&err, "CONFLICT", cx);
                 None
@@ -251,7 +294,7 @@ impl Workspace {
             self.heading = None;
             return false;
         }
-        let note = match id.map(|id| self.notes_here.with(|s| s.store.note(id))) {
+        let note = match id.map(|id| self.notes_here.quietly(|s| s.store.note(id))) {
             None => None,
             Some(Ok(note)) => Some(note),
             Some(Err(err)) => {
@@ -270,6 +313,7 @@ impl Workspace {
         settings::change(cx, |prefs| prefs.last_note = id);
         self.base = note.as_ref().map(Text::of);
         self.current = note;
+        self.typed_at = None;
         self.refresh_conflicts(cx);
         cx.emit(WorkspaceEvent::Shown);
         cx.notify();
@@ -294,7 +338,7 @@ impl Workspace {
             return true;
         }
         if prefs(cx).name_from_attachment {
-            match self.name_after_file(id) {
+            match self.name_after_file(id, cx) {
                 Ok(false) => {}
                 Ok(true) => {
                     self.refresh_notes(cx);
@@ -304,7 +348,7 @@ impl Workspace {
             }
         }
         if blank {
-            match self.notes_here.with(|s| s.store.discard_if_blank(id)) {
+            match self.write(cx, |s| s.store.discard_if_blank(id)) {
                 Ok(true) => self.refresh_notes(cx),
                 Ok(false) => {}
                 Err(err) => self.report(&err, "NOTE", cx),
@@ -326,7 +370,7 @@ impl Workspace {
     /// Opens the note called `title`, at a heading in it. False when no note
     /// is called that.
     pub fn open_by_title(&mut self, title: &str, heading: &str, cx: &mut Context<Self>) -> bool {
-        let found = self.notes_here.with(|s| s.store.resolve_link(title));
+        let found = self.notes_here.quietly(|s| s.store.resolve_link(title));
         match found {
             Ok(Some(id)) => {
                 self.heading = (!heading.is_empty()).then(|| heading.to_owned());
@@ -372,7 +416,7 @@ impl Workspace {
             tags: self.folder_shown(),
             ..NewNote::default()
         };
-        match self.notes_here.with(|s| s.store.create_note(&new)) {
+        match self.write(cx, |s| s.store.create_note(&new)) {
             Ok(note) => {
                 self.trail.clear();
                 self.fresh = Some(note.id);
@@ -389,7 +433,7 @@ impl Workspace {
         if !self.leave(cx) {
             return;
         }
-        let copied = self.notes_here.with(|s| {
+        let copied = self.write(cx, |s| {
             let source = s.store.note(id)?;
             let name = name_of(&source.title, &source.first_line);
             let copy = s.store.create_note(&NewNote {
@@ -422,11 +466,11 @@ impl Workspace {
     pub fn markdown_of(&mut self, id: NoteId, cx: &mut Context<Self>) -> Result<NoteFile, Failure> {
         self.flush(cx);
         self.notes_here
-            .with(|s| Ok(app_core::export::note_file(&s.store.note(id)?)))
+            .quietly(|s| Ok(app_core::export::note_file(&s.store.note(id)?)))
     }
 
     pub fn set_pinned(&mut self, id: NoteId, pinned: bool, cx: &mut Context<Self>) {
-        if let Err(err) = self.notes_here.with(|s| s.store.set_pinned(id, pinned)) {
+        if let Err(err) = self.write(cx, |s| s.store.set_pinned(id, pinned)) {
             self.report(&err, "PIN", cx);
         } else if let Some(note) = self.current.as_mut().filter(|note| note.id == id) {
             note.pinned = pinned;
@@ -444,7 +488,7 @@ impl Workspace {
                 return;
             }
         }
-        let trashed = self.notes_here.with(|s| {
+        let trashed = self.write(cx, |s| {
             s.store.trash_note(id)?;
             s.store.note(id)
         });
@@ -480,7 +524,7 @@ impl Workspace {
     pub fn restore(&mut self, id: NoteId, cx: &mut Context<Self>) {
         // what was typed in it while it was in the trash
         self.flush(cx);
-        if let Err(err) = self.notes_here.with(|s| s.store.restore_note(id)) {
+        if let Err(err) = self.write(cx, |s| s.store.restore_note(id)) {
             self.report(&err, "RESTORE", cx);
         } else if let Some(note) = self.current.as_mut().filter(|note| note.id == id) {
             note.trashed_at = None;
@@ -494,7 +538,7 @@ impl Workspace {
             self.forget_edit();
             self.show(None, cx);
         }
-        if let Err(err) = self.notes_here.with(|s| s.store.purge_note(id)) {
+        if let Err(err) = self.write(cx, |s| s.store.purge_note(id)) {
             self.report(&err, "PURGE", cx);
         }
         self.refresh_notes(cx);
@@ -511,7 +555,7 @@ impl Workspace {
             self.show(None, cx);
         }
         let now = app_core::clock::Clock::now(&app_core::clock::SystemClock);
-        if let Err(err) = self.notes_here.with(|s| s.store.purge_trashed_before(now)) {
+        if let Err(err) = self.write(cx, |s| s.store.purge_trashed_before(now)) {
             self.report(&err, "PURGE", cx);
         }
         self.refresh_notes(cx);
@@ -526,7 +570,7 @@ impl Workspace {
             return Vec::new();
         };
         self.flush(cx);
-        match self.notes_here.with(|s| s.store.list_versions(id)) {
+        match self.notes_here.quietly(|s| s.store.list_versions(id)) {
             Ok(mut versions) => {
                 versions.retain(|v| !v.title.trim().is_empty() || !v.body.trim().is_empty());
                 versions
@@ -544,7 +588,7 @@ impl Workspace {
         if self.unsaved {
             return;
         }
-        match self.notes_here.with(|s| s.store.restore_version(id)) {
+        match self.write(cx, |s| s.store.restore_version(id)) {
             Ok(note) => self.show(Some(note), cx),
             Err(err) => self.report(&err, "HISTORY", cx),
         }
@@ -561,7 +605,7 @@ impl Workspace {
         if self.unsaved {
             return;
         }
-        let settled = self.notes_here.with(|s| {
+        let settled = self.write(cx, |s| {
             s.store.resolve_conflict(id, keep)?;
             s.store.note(id)
         });
@@ -577,7 +621,7 @@ impl Workspace {
         let Some(id) = self.current.as_ref().map(|note| note.id) else {
             return Vec::new();
         };
-        let found = self.notes_here.with(|s| s.store.backlinks(id));
+        let found = self.notes_here.quietly(|s| s.store.backlinks(id));
         found.unwrap_or_else(|err| {
             self.report(&err, "LINKS", cx);
             Vec::new()
@@ -586,7 +630,7 @@ impl Workspace {
 
     /// The title of a note, `None` for one that has none.
     pub fn title_of(&self, id: NoteId) -> Option<String> {
-        let note = self.notes_here.with(|s| s.store.note(id)).ok()?;
+        let note = self.notes_here.quietly(|s| s.store.note(id)).ok()?;
         Some(note.title.trim().to_owned()).filter(|title| !title.is_empty())
     }
 
@@ -596,7 +640,7 @@ impl Workspace {
         /// Those offered at once.
         const OFFERED: usize = 8;
         let own = self.current.as_ref().map(|note| note.id);
-        let found = self.notes_here.with(|s| {
+        let found = self.notes_here.quietly(|s| {
             let Some((title, heading)) = typed.split_once('#') else {
                 let notes = s.store.link_suggestions(typed, OFFERED + 1)?;
                 let others = notes.into_iter().filter(|note| Some(note.id) != own);

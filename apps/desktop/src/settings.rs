@@ -138,6 +138,9 @@ pub struct Prefs {
     /// A note left without a title takes its first file's name.
     pub name_from_attachment: bool,
     pub animations: bool,
+    /// Minutes with no key and no press after which encrypted notes lock, 0
+    /// for never.
+    pub auto_lock_minutes: u32,
     /// The caret glides along its line.
     pub smooth_typing: bool,
     /// The app opens on the note it closed on.
@@ -178,6 +181,7 @@ impl Default for Prefs {
             scoped_search: false,
             name_from_attachment: true,
             animations: true,
+            auto_lock_minutes: 15,
             smooth_typing: true,
             open_last_note: false,
             hidden_tools: Vec::new(),
@@ -194,6 +198,21 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    /// The choices alone, without what only says where the person was.
+    fn choices(&self) -> Self {
+        let none = Self::default();
+        Self {
+            last_note: none.last_note,
+            last_scope: none.last_scope,
+            sidebar_width: none.sidebar_width,
+            list_width: none.list_width,
+            sides_hidden: none.sides_hidden,
+            places: none.places,
+            rest: none.rest,
+            ..self.clone()
+        }
+    }
+
     /// Reads what was saved. A value this version cannot read, a newer
     /// one's, is the default again and takes no other with it.
     fn read(source: &str) -> Self {
@@ -238,6 +257,8 @@ struct Settings {
     /// Changes the file does not have yet.
     waits: bool,
     writing: Task<()>,
+    /// What shows the choices, told the ones before.
+    followed: fn(&Prefs, &mut App),
 }
 
 impl Global for Settings {}
@@ -271,12 +292,18 @@ pub fn init(file: Option<PathBuf>, cx: &mut App) {
         file,
         waits: false,
         writing: Task::ready(()),
+        followed: |_, _| {},
     });
     cx.on_app_quit(|cx| {
         cx.global_mut::<Settings>().write();
         async {}
     })
     .detach();
+}
+
+/// Has `followed` called after each choice, with the choices before it.
+pub fn on_choice(followed: fn(&Prefs, &mut App), cx: &mut App) {
+    cx.global_mut::<Settings>().followed = followed;
 }
 
 /// The settings as they are.
@@ -293,6 +320,11 @@ pub fn change(cx: &mut App, change: impl FnOnce(&mut Prefs)) {
             return;
         }
         settings.waits = true;
+        if settings.prefs.choices() != before.choices() {
+            // once it is let go of, all that follows it reads it again
+            let (before, followed) = (before.clone(), settings.followed);
+            cx.defer(move |cx| followed(&before, cx));
+        }
         settings.writing = cx.spawn(async move |cx| {
             cx.background_executor().timer(WRITE_AFTER).await;
             cx.update(|cx| cx.global_mut::<Settings>().write());

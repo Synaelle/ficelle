@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 
 use crate::file_list::FileList;
+use crate::hub::hub;
 use crate::icons::Icon;
 use crate::keys;
 use crate::look::{s, skin};
@@ -23,7 +24,7 @@ use crate::sidebar::{Picked, Sidebar};
 use crate::text::t;
 use crate::toasts::Toasts;
 use crate::ui::{Seen, icon_button};
-use crate::workspace::Workspace;
+use crate::workspace::{Place, Workspace};
 
 // widths before the size of the interface is counted. The note keeps at
 // least its own: narrower, its title and its buttons no longer fit
@@ -84,8 +85,14 @@ pub struct Desk {
 }
 
 impl Desk {
-    pub fn new(notes: Notes, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let workspace = cx.new(|cx| Workspace::new(notes, cx));
+    pub fn new(
+        notes: Notes,
+        place: Option<Place>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let workspace = cx.new(|cx| Workspace::new(notes, place, cx));
+        hub(cx).update(cx, |hub, cx| hub.join(&workspace, cx));
         let list = cx.new(|cx| NoteList::new(workspace.clone(), window, cx));
         cx.subscribe(&list, |this, _, _: &OpenFolders, cx| {
             this.folders_open = true;
@@ -173,9 +180,14 @@ impl Desk {
     }
 
     /// Saves what is typed and where the note is, before the window goes.
-    fn leave(&mut self, cx: &mut Context<Self>) {
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.note.update(cx, |note, cx| note.keep_place(cx));
         self.workspace.update(cx, Workspace::flush);
+    }
+
+    /// Where it is, to open there again.
+    pub fn place(&self, cx: &App) -> Place {
+        self.workspace.read(cx).place()
     }
 
     fn room(window: &Window, cx: &App) -> f32 {

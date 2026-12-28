@@ -2676,6 +2676,8 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "windows 0.62.2",
+ "winsafe",
+ "zeroize",
 ]
 
 [[package]]
