@@ -78,7 +78,7 @@ describe('damagedError', () => {
     await setLocale('en')
     const shown = damagedError(['fence quote.pdf', 'garden.jpg'])
     expect(shown.code).toBe('BACKUP-DAMAGED-FILE')
-    expect(shown.reason).toContain('2 attachments are damaged')
+    expect(shown.reason).toContain('2 damaged attachments')
     expect(shown.reason).toContain('fence quote.pdf, garden.jpg')
   })
 })

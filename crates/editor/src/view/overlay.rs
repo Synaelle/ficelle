@@ -102,21 +102,19 @@ impl Default for Texts {
             row_below: "Row below".into(),
             column_left: "Column left".into(),
             column_right: "Column right".into(),
-            remove: "Remove from the table".into(),
-            delete_row: "Delete this row".into(),
-            delete_column: "Delete this column".into(),
-            delete_table: "Delete the table".into(),
-            notes: "Notes to link".into(),
-            no_note: "No matching note".into(),
-            image: "Image layout".into(),
-            in_text: "In the text".into(),
-            wrap_left: "Wrap left".into(),
-            wrap_right: "Wrap right".into(),
+            remove: "Remove".into(),
+            delete_row: "Delete row".into(),
+            delete_column: "Delete column".into(),
+            delete_table: "Delete table".into(),
+            notes: "Notes".into(),
+            no_note: "No matches".into(),
+            image: "Layout".into(),
+            in_text: "Inline".into(),
+            wrap_left: "Left".into(),
+            wrap_right: "Right".into(),
             centered: "Centered".into(),
             full_width: "Full width".into(),
-            on_the_web: "Picture from the web, not loaded so the site never learns when this \
-                         note is opened"
-                .into(),
+            on_the_web: "Web image, not loaded for privacy".into(),
         }
     }
 }

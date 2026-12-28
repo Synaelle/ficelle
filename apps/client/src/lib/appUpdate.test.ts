@@ -94,15 +94,13 @@ describe('updateLines', () => {
 
   it('reads a message from a newer release as a new version, once', () => {
     expect(updateLines(update(['tomorrow', 'later', 'fixes']))).toEqual([
-      'A new version is out.',
+      'New version.',
       'Fixes and small improvements.',
     ])
   })
 
   it('names a new language in the app language from its code', () => {
-    expect(updateLines(update(['newLanguage:de']))).toEqual([
-      `${brand.displayName} now speaks German.`,
-    ])
+    expect(updateLines(update(['newLanguage:de']))).toEqual([`${brand.displayName} in German.`])
   })
 
   it('has nothing to say for a release before the messages', () => {
@@ -217,9 +215,7 @@ describe('the Arch package', () => {
     expect(appUpdates.packageRun).toBe(null)
     expect(appUpdates.downloaded).toBe(true)
     expect(appUpdates.error?.code).toBe('INSTALL-PASSWORD-CANCELLED')
-    expect(appUpdates.error?.reason).toBe(
-      'The password window was closed, so nothing was installed.',
-    )
+    expect(appUpdates.error?.reason).toBe('Cancelled, nothing was installed.')
   })
 
   it("says pacman's own error", async () => {
@@ -230,7 +226,7 @@ describe('the Arch package', () => {
     await appUpdates.install()
     expect(appUpdates.error?.code).toBe('INSTALL-PACMAN')
     expect(appUpdates.error?.reason).toBe(
-      'pacman could not install the update. It said “error: failed to init transaction (unable to lock database)”.',
+      'pacman failed, “error: failed to init transaction (unable to lock database)”.',
     )
   })
 

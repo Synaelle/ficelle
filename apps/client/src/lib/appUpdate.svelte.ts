@@ -476,7 +476,7 @@ const MESSAGES = [
 
 /** A release's messages in the app's language. Each is a key, or a key and
  * what fills it in (`platform:Linux`). A key this version does not know,
- * from a newer release, reads as "A new version is out", once. */
+ * from a newer release, reads as "New version", once. */
 export function updateLines(update: AppUpdate): string[] {
   const lines = (update.messages ?? []).map((message) => {
     const [key = '', value = ''] = message.split(/:(.*)/s)

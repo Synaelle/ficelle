@@ -15,7 +15,7 @@ describe('shownError', () => {
     await setLocale('en')
     expect(shownError({ kind: 'notBackup', message: 'not a backup' }, 'RESTORE')).toEqual({
       kind: 'notBackup',
-      reason: 'This file is not a backup.',
+      reason: 'Not a backup file.',
       code: 'RESTORE-NOT-BACKUP',
     })
     expect(namedError('notMarkdown', 'IMPORT').code).toBe('IMPORT-NOT-MARKDOWN')
@@ -26,13 +26,13 @@ describe('shownError', () => {
     const crash = shownError(new TypeError('x is\n  undefined'), 'SAVE')
     expect(crash.code).toBe('SAVE-UNKNOWN')
     expect(crash.reason).toContain('x is undefined')
-    expect(crash.reason).not.toBe('An unexpected error happened.')
+    expect(crash.reason).not.toBe('Unexpected error.')
     // a kind with no text of its own is unexpected too, its message said
     const odd = shownError({ kind: 'internal', message: 'task panicked' }, 'SYNC')
     expect(odd.code).toBe('SYNC-INTERNAL')
     expect(odd.reason).toContain('task panicked')
     // nothing to say: the plain lead, never a blank
-    expect(shownError(null, 'APP').reason).toBe('An unexpected error happened.')
+    expect(shownError(null, 'APP').reason).toBe('Unexpected error.')
   })
 
   it('keeps the code out of the reason', async () => {
