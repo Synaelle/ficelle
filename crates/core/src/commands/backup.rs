@@ -12,9 +12,10 @@ use crate::store::Store;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inspected {
-    manifest: Manifest,
+    /// What the backup says of itself.
+    pub manifest: Manifest,
     /// Notes of the backup already in this vault, left as they are.
-    present: usize,
+    pub present: usize,
 }
 
 /// The name offered for a new backup made at `now`, in unix milliseconds.

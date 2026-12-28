@@ -19,7 +19,7 @@ use serde::Serialize;
 
 use crate::clock::{Timestamp, to_rfc3339};
 use crate::error::{Error, Result};
-use crate::model::{Note, NoteScope, NoteSort};
+use crate::model::{Attachment, Note, NoteScope, NoteSort};
 use crate::store::{Store, called, tag_key};
 
 /// Where attachment content comes from, by SHA-256.
@@ -39,6 +39,23 @@ pub struct NoAttachments;
 impl AttachmentSource for NoAttachments {
     fn read(&self, _sha256: &str) -> Result<Option<Vec<u8>>> {
         Ok(None)
+    }
+}
+
+/// The notes an export reads, each call for a moment: an app that shares them
+/// with its windows lets go of them in between.
+pub trait Notes {
+    /// Reads something of the store.
+    ///
+    /// # Errors
+    ///
+    /// Those of `read`, and any of getting at the store.
+    fn read<T>(&self, read: impl FnOnce(&Store) -> Result<T>) -> Result<T>;
+}
+
+impl Notes for Store {
+    fn read<T>(&self, read: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+        read(self)
     }
 }
 
@@ -157,17 +174,30 @@ impl<W: Write> Out for ZipOut<W> {
 
 /// The export of every live note under `out`, through `to`.
 fn export_into(
-    store: &Store,
+    notes: &impl Notes,
     out: &Path,
     to: &mut dyn Out,
     files: &dyn AttachmentSource,
 ) -> Result<ExportReport> {
     let mut report = ExportReport::default();
     let mut names = UsedNames::default();
-    let tag_dirs = create_tag_dirs(store, out, to, &mut names, &mut report)?;
+    let (tags, listed) = notes.read(|store| {
+        Ok((
+            store.list_tags()?,
+            store.list_notes(NoteScope::All, NoteSort::TitleAsc)?,
+        ))
+    })?;
+    let tags = tags.into_iter().map(|t| t.name).collect();
+    let tag_dirs = create_tag_dirs(tags, out, to, &mut names, &mut report)?;
 
-    for summary in store.list_notes(NoteScope::All, NoteSort::TitleAsc)? {
-        let note = store.note(summary.id)?;
+    for summary in listed {
+        let read =
+            notes.read(|store| Ok((store.note(summary.id)?, store.list_attachments(summary.id)?)));
+        let (note, attachments) = match read {
+            // deleted since it was listed
+            Err(Error::NotFound(_)) => continue,
+            read => read?,
+        };
         let dir = note
             .tags
             .first()
@@ -180,7 +210,8 @@ fn export_into(
         );
         // files first: one renamed on disk (a name taken by another note of
         // the folder, a character the system refuses) is renamed in the text
-        let renamed = export_attachments(store, &note, &dir, to, files, &mut names, &mut report)?;
+        let renamed =
+            export_attachments(attachments, &note, &dir, to, files, &mut names, &mut report)?;
         let text = render_note(&note, &relink(&note.body, &renamed));
         to.file(&file, text.as_bytes(), note.updated_at)?;
         report.notes += 1;
@@ -219,13 +250,12 @@ fn zip_time(at: Timestamp) -> Option<zip::DateTime> {
 /// A directory for every tag, by its lowercased path. Tags come parents
 /// first, so a tag's directory goes in its parent's.
 fn create_tag_dirs(
-    store: &Store,
+    mut tags: Vec<String>,
     out: &Path,
     to: &mut dyn Out,
     names: &mut UsedNames,
     report: &mut ExportReport,
 ) -> Result<HashMap<String, PathBuf>> {
-    let mut tags: Vec<String> = store.list_tags()?.into_iter().map(|t| t.name).collect();
     tags.sort_by_key(|t| t.matches('/').count());
     let mut dirs: HashMap<String, PathBuf> = HashMap::new();
     for tag in tags {
@@ -243,7 +273,7 @@ fn create_tag_dirs(
 }
 
 fn export_attachments(
-    store: &Store,
+    attachments: Vec<Attachment>,
     note: &Note,
     dir: &Path,
     to: &mut dyn Out,
@@ -252,7 +282,6 @@ fn export_attachments(
     report: &mut ExportReport,
 ) -> Result<Vec<(String, String)>> {
     let mut renamed = Vec::new();
-    let attachments = store.list_attachments(note.id)?;
     if attachments.is_empty() {
         return Ok(renamed);
     }
@@ -438,7 +467,7 @@ impl UsedNames {
 ///
 /// As [`export_markdown`], and zip errors.
 pub fn export_markdown_zip(
-    store: &Store,
+    notes: &impl Notes,
     out: &Path,
     files: &dyn AttachmentSource,
 ) -> Result<ExportReport> {
@@ -446,7 +475,7 @@ pub fn export_markdown_zip(
     let done = std::fs::File::create(&partial)
         .map_err(Error::from)
         .and_then(|file| {
-            let report = export_markdown_zip_to(store, &file, files)?;
+            let report = export_markdown_zip_to(notes, &file, files)?;
             // on the disk before it takes the name, as a backup
             file.sync_all()?;
             Ok(report)
@@ -471,7 +500,7 @@ pub fn export_markdown_zip(
 ///
 /// As [`export_markdown_zip`].
 pub fn export_markdown_zip_to(
-    store: &Store,
+    notes: &impl Notes,
     file: impl Write,
     files: &dyn AttachmentSource,
 ) -> Result<ExportReport> {
@@ -481,7 +510,7 @@ pub fn export_markdown_zip_to(
             .compression_method(zip::CompressionMethod::Deflated)
             .large_file(true),
     };
-    let report = export_into(store, Path::new(""), &mut out, files)?;
+    let report = export_into(notes, Path::new(""), &mut out, files)?;
     out.zip
         .finish()
         .map_err(|e| Error::Invalid(e.to_string()))?;
