@@ -193,6 +193,9 @@ pub struct Prefs {
     pub full_width: bool,
     /// The last places, the newest last.
     pub places: Vec<Place>,
+    /// When the person was last told that backups are late, unix
+    /// milliseconds.
+    pub backup_overdue_warned: Option<i64>,
     /// What this version does not know, kept for the one that does.
     #[serde(flatten)]
     pub rest: Map<String, Value>,
@@ -234,6 +237,7 @@ impl Default for Prefs {
             sides_hidden: false,
             full_width: false,
             places: Vec::new(),
+            backup_overdue_warned: None,
             rest: Map::new(),
         }
     }
@@ -251,6 +255,7 @@ impl Prefs {
             list_width: none.list_width,
             sides_hidden: none.sides_hidden,
             places: none.places,
+            backup_overdue_warned: none.backup_overdue_warned,
             rest: none.rest,
             ..self.clone()
         }

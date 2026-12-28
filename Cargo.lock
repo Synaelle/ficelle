@@ -2716,6 +2716,7 @@ dependencies = [
  "app-core",
  "app-editor",
  "arboard",
+ "dirs 6.0.0",
  "gpui-kit",
  "image",
  "jiff 1.1.1",

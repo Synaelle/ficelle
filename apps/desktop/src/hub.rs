@@ -12,7 +12,7 @@ use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, Task, Wea
 use crate::errors::{Shown, shown};
 use crate::session::{Failure, Notes, Start};
 use crate::settings::prefs;
-use crate::workspace::{self, Workspace, WorkspaceEvent};
+use crate::workspace::{self, Toast, Workspace, WorkspaceEvent};
 
 /// The longest wait before the time to lock is looked at again: a computer
 /// that slept locks soon after it wakes.
@@ -49,6 +49,8 @@ pub struct Hub {
     held: bool,
     /// What each window shows.
     shown: Vec<WeakEntity<Workspace>>,
+    /// Said while no window was there to show it.
+    unsaid: Vec<Toast>,
     /// The last press or key in any window. A clock's time: a timer stands
     /// still while the computer sleeps.
     active: SystemTime,
@@ -75,6 +77,7 @@ pub fn init(data: Option<PathBuf>, cx: &mut App) {
         lockable: false,
         held: false,
         shown: Vec::new(),
+        unsaid: Vec::new(),
         active: SystemTime::now(),
         locking: Task::ready(()),
     });
@@ -252,6 +255,17 @@ impl Hub {
     /// What a window writes, the others show.
     pub fn join(&mut self, workspace: &Entity<Workspace>, cx: &mut Context<Self>) {
         self.shown.push(workspace.downgrade());
+        if !self.unsaid.is_empty() {
+            // once the window listens
+            cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    for toast in std::mem::take(&mut this.unsaid) {
+                        this.say(toast, cx);
+                    }
+                });
+            })
+            .detach();
+        }
         cx.subscribe(workspace, |this, from, event, cx| {
             if matches!(event, WorkspaceEvent::Wrote) {
                 for shown in this.live() {
@@ -262,6 +276,15 @@ impl Hub {
             }
         })
         .detach();
+    }
+
+    /// Says something for a moment that is of no window: the first one
+    /// shows it.
+    pub fn say(&mut self, toast: Toast, cx: &mut Context<Self>) {
+        match self.live().first() {
+            Some(shown) => shown.update(cx, |workspace, cx| workspace.say(toast, cx)),
+            None => self.unsaid.push(toast),
+        }
     }
 
     /// A sync, a restore or an import wrote to the notes.

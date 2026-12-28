@@ -286,11 +286,13 @@ pub fn data_dir() -> Option<PathBuf> {
             .filter(|dir| dir.is_absolute())
             .or_else(|| Some(std::env::home_dir()?.join(".local/share")))
     };
-    // tests run on notes of their own
+    given_dir().or_else(|| Some(base?.join(app_brand::IDENTIFIER)))
+}
+
+/// The folder a test keeps everything in.
+pub fn given_dir() -> Option<PathBuf> {
     let given = std::env::var_os("APP_DATA_DIR").filter(|_| cfg!(debug_assertions) || driven());
-    given
-        .map(PathBuf::from)
-        .or_else(|| Some(base?.join(app_brand::IDENTIFIER)))
+    given.map(PathBuf::from)
 }
 
 /// A build that a script can use.

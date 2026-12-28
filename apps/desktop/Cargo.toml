@@ -13,6 +13,8 @@ app-core.workspace = true
 app-editor = { path = "../../crates/editor" }
 # reads what a browser or Word copied, which GPUI does not give
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+# the folder for documents
+dirs = "6.0.0"
 gpui-kit.workspace = true
 # pictures turned the way they were taken and made smaller for the screen:
 # GPUI does neither. It has the same formats

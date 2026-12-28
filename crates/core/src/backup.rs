@@ -11,6 +11,7 @@
 //! read through a reader that opens chunks as they are asked for, so it
 //! never does either.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use zeroize::Zeroizing;
 use crate::blobs::BlobStore;
 use crate::crypto::KdfParams;
 use crate::error::{Error, Result};
+use crate::id::NoteId;
 use crate::store::{BackupData, RestoreReport, Store};
 
 /// The format this version writes, and the newest it reads. 2: folders are
@@ -239,8 +241,7 @@ fn zip_error(e: zip::result::ZipError) -> Error {
 }
 
 /// Writes a backup of the vault to `path`, encrypted when a password is
-/// given. Written beside it first and moved in place at the end, so a
-/// failed backup never leaves half a file under the name.
+/// given.
 ///
 /// # Errors
 ///
@@ -252,11 +253,28 @@ pub fn write_backup(
     password: Option<&str>,
     kdf: KdfParams,
 ) -> Result<Manifest> {
+    write_backup_file(&store.backup_data()?, blobs, path, password, kdf)
+}
+
+/// As [`write_backup`] with the vault's data read already. Written beside
+/// `path` first and moved in place at the end, so a failed backup never
+/// leaves half a file under the name.
+///
+/// # Errors
+///
+/// As [`write_backup`].
+pub fn write_backup_file(
+    data: &BackupData,
+    blobs: &BlobStore,
+    path: &Path,
+    password: Option<&str>,
+    kdf: KdfParams,
+) -> Result<Manifest> {
     let partial = path.with_extension("partial");
     let written = File::create(&partial)
         .map_err(Error::from)
         .and_then(|file| {
-            let manifest = write_backup_to(store, blobs, &file, password, kdf)?;
+            let manifest = write_backup_data(data, blobs, &file, password, kdf)?;
             // on the disk before it takes the name: a backup said done
             // after a power cut is whole
             file.sync_all()?;
@@ -307,7 +325,7 @@ pub fn write_backup_data(
 ) -> Result<Manifest> {
     let hashes = data.file_hashes();
     let mut have = Vec::new();
-    let mut bad = std::collections::HashSet::new();
+    let mut bad = HashSet::new();
     for sha in &hashes {
         if !blobs.has(sha)? {
             continue;
@@ -561,7 +579,25 @@ impl Backup {
     pub fn restore(&mut self, store: &mut Store, blobs: &BlobStore) -> Result<RestoreReport> {
         let data = self.data()?;
         let present = store.notes_present(&data.notes.iter().map(|n| n.id).collect::<Vec<_>>())?;
-        let needed: std::collections::HashSet<String> = data
+        self.bring_files(&data, &present, blobs)?;
+        let has = |sha: &str| blobs.has(sha).unwrap_or(false);
+        store.restore_backup(&data, &has)
+    }
+
+    /// The first half of [`Self::restore`], which needs no store: the files
+    /// of the notes of `data` that are not `present`. They can be large, and
+    /// the vault stays usable meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// A damaged backup, file errors.
+    pub fn bring_files(
+        &mut self,
+        data: &BackupData,
+        present: &HashSet<NoteId>,
+        blobs: &BlobStore,
+    ) -> Result<()> {
+        let needed: HashSet<String> = data
             .attachments
             .iter()
             .filter(|a| !present.contains(&a.note_id))
@@ -582,8 +618,7 @@ impl Backup {
                 Err(e) => return Err(zip_error(e)),
             }
         }
-        let has = |sha: &str| blobs.has(sha).unwrap_or(false);
-        store.restore_backup(&data, &has)
+        Ok(())
     }
 }
 

@@ -12,6 +12,8 @@
     reason = "a tree of elements reads best whole, its parts are methods of its view, and a view has many switches"
 )]
 
+#[allow(dead_code, reason = "the page of the backups comes next")]
+mod backups;
 mod clipboard;
 mod desk;
 mod dialogs;
@@ -107,6 +109,7 @@ fn main() {
             None => data,
         };
         hub::init(opened, cx);
+        backups::init(cx);
         hub::hub(cx).update(cx, hub::Hub::start);
         workspace::clean_opened();
         let options = options(1100., 720., cx);
