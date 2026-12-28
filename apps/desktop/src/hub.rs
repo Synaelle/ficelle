@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, Task, WeakEntity};
 
+use crate::errors::{Shown, shown};
 use crate::session::{Failure, Notes, Start};
 use crate::settings::prefs;
 use crate::workspace::{self, Workspace, WorkspaceEvent};
@@ -44,6 +45,8 @@ pub struct Hub {
     stage: Stage,
     /// The notes have a way to be locked.
     lockable: bool,
+    /// Something shows that is lost once they lock.
+    held: bool,
     /// What each window shows.
     shown: Vec<WeakEntity<Workspace>>,
     /// The last press or key in any window. A clock's time: a timer stands
@@ -70,6 +73,7 @@ pub fn init(data: Option<PathBuf>, cx: &mut App) {
         notes: None,
         stage: Stage::Locked,
         lockable: false,
+        held: false,
         shown: Vec::new(),
         active: SystemTime::now(),
         locking: Task::ready(()),
@@ -135,8 +139,14 @@ impl Hub {
         cx.notify();
     }
 
-    /// The notes were just opened, or encrypted.
+    /// The notes were just opened.
     pub fn opened(&mut self, cx: &mut Context<Self>) {
+        self.encrypted(cx);
+        self.set(Stage::Open, cx);
+    }
+
+    /// They may be encrypted now, and lock from here on.
+    pub fn encrypted(&mut self, cx: &mut Context<Self>) {
         let encrypted = self
             .notes
             .as_ref()
@@ -144,24 +154,46 @@ impl Hub {
         self.lockable = encrypted == Some(true);
         self.active = SystemTime::now();
         self.lock_later(cx);
-        self.set(Stage::Open, cx);
+        cx.notify();
+    }
+
+    /// Keeps the notes from locking while something shows that would be lost.
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
+    }
+
+    /// Saves what is typed in every window, or says why it could not.
+    pub fn save_all(&mut self, cx: &mut Context<Self>) -> Result<(), Shown> {
+        let mut failed = None;
+        for window in self.live() {
+            window.update(cx, |workspace, cx| {
+                workspace.flush(cx);
+                if workspace.unsaved {
+                    // it may have been closed since
+                    let error = workspace.error.clone().unwrap_or_else(|| {
+                        shown(&Failure::new("unknown", "a note was not saved"), "SAVE")
+                    });
+                    failed.get_or_insert(error);
+                }
+            });
+        }
+        failed.map_or(Ok(()), Err)
     }
 
     /// Locks the notes, once what is typed in every window is saved. False
     /// when something could not be: it is only here, so they stay open, and
-    /// the window it is in says why.
+    /// every window says why.
     pub fn lock(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.lockable || self.stage != Stage::Open {
+        if !self.lockable || self.held || self.stage != Stage::Open {
             return false;
         }
-        let mut saved = true;
-        for shown in self.live() {
-            saved &= shown.update(cx, |workspace, cx| {
-                workspace.flush(cx);
-                !workspace.unsaved
-            });
-        }
-        if !saved {
+        if let Err(error) = self.save_all(cx) {
+            for shown in self.live() {
+                shown.update(cx, |workspace, cx| {
+                    workspace.error.get_or_insert_with(|| error.clone());
+                    cx.notify();
+                });
+            }
             return false;
         }
         if let Some(notes) = &self.notes {

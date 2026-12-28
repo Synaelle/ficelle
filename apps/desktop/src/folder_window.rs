@@ -121,7 +121,7 @@ impl Folders {
                         cx.notify();
                     }
                 }))
-                .child(boxed_field(field, t("folders.rename")).h(s(30.)))
+                .child(boxed_field(field, t("folders.rename"), cx).h(s(30.)))
                 .into_any_element()
         } else {
             let own = tag.clone();

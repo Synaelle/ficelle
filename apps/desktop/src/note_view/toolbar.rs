@@ -53,6 +53,12 @@ const TOOLS: [(Tool, &str, &str, &str); 13] = [
     (Tool::Image, "image", "editor.image", ""),
 ];
 
+/// Each button by the name the settings keep for it, and the text that says
+/// what it does.
+pub fn tools() -> impl Iterator<Item = (&'static str, &'static str)> {
+    TOOLS.iter().map(|(_, name, text, _)| (*name, *text))
+}
+
 impl Tool {
     fn icon(self) -> Icon {
         match self {

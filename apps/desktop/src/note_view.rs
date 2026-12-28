@@ -40,6 +40,8 @@ use crate::workspace::{PREFIX, Source, Toast, Workspace, WorkspaceEvent, is_mark
 use files::Put;
 use head::{Foot, Head, ToText};
 
+pub use toolbar::tools;
+
 /// How long the check that says a note is saved is seen.
 const SAVED_FOR: Duration = Duration::from_secs(2);
 

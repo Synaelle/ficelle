@@ -18,9 +18,10 @@ use gpui_kit::{
 };
 
 use crate::icons::{Icon, icon};
-use crate::look::{s, skin};
+use crate::look::{Skin, s, skin};
 use crate::menus::{self, row};
 use crate::note_list::OpenFolders;
+use crate::settings_window;
 use crate::text::{count, fill, t};
 use crate::ui::{icon_button, placed, search_field};
 use crate::when::{bytes, day};
@@ -70,6 +71,13 @@ impl FileList {
     pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let find = cx.new(|cx| InputState::new(window, cx).placeholder(t("files.filter")));
         cx.observe(&find, |_, _, cx| cx.notify()).detach();
+        // another language, maybe
+        cx.observe_global_in::<Skin>(window, |this, window, cx| {
+            this.find.update(cx, |field, cx| {
+                field.set_placeholder(t("files.filter"), window, cx);
+            });
+        })
+        .detach();
         cx.observe(&workspace, |this, workspace, cx| {
             if workspace.read(cx).files {
                 cx.notify();
@@ -352,11 +360,18 @@ impl Render for FileList {
                     .flex()
                     .flex_none()
                     .items_center()
+                    .justify_between()
                     .min_h(s(52.))
                     .pt(s(12.))
                     .pb(s(8.))
-                    .px(s(16.))
-                    .child(self.title(cx)),
+                    .pl(s(16.))
+                    .pr(s(8.))
+                    .child(self.title(cx))
+                    // the row that opens them is away with the folders
+                    .children(self.narrow.then(|| {
+                        icon_button("settings-gear", Icon::Settings, t("sidebar.settings"))
+                            .on_press(|_, window, cx| settings_window::open(None, window, cx))
+                    })),
             )
             .child(
                 div()

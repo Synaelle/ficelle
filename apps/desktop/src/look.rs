@@ -9,10 +9,13 @@ use std::rc::Rc;
 use app_editor::{Callouts, CodeColors, Look, Measure, ROOM};
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::component::{Theme, ThemeConfig};
-use gpui_kit::{App, Global, Hsla, Pixels, Rems, Rgba, SharedString, px, rems, rgb};
+use gpui_kit::{
+    App, FontFallbacks, Global, Hsla, Pixels, Rems, Rgba, SharedString, Styled, px, rems, rgb,
+};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::fonts::{self, Families};
 use crate::hub::{Hub, hub};
 use crate::settings::{Mode, Prefs, prefs};
 use crate::text::{speak, t};
@@ -44,12 +47,12 @@ const WORDS: f32 = 16.;
 
 #[derive(Deserialize)]
 struct Shared {
-    fonts: Fonts,
+    fonts: Named,
     colors: Colors,
 }
 
 #[derive(Deserialize)]
-struct Fonts {
+struct Named {
     ui: String,
     editor: String,
     mono: String,
@@ -61,7 +64,7 @@ struct Colors {
     light: Palette,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Palette {
     bg: String,
@@ -92,6 +95,8 @@ pub struct Skin {
     pub font: SharedString,
     /// The font of code.
     pub code_font: SharedString,
+    /// Where the letters are that these two lack.
+    pub fallbacks: Option<FontFallbacks>,
     /// Behind the folders and the list.
     pub bg: Hsla,
     /// Behind the note, and what is over the window.
@@ -118,6 +123,14 @@ pub struct Skin {
     pub warning: Hsla,
     /// Behind a window over the window.
     pub backdrop: Hsla,
+    /// Behind what can be pressed or typed in, its edge, and the same under
+    /// the pointer.
+    pub control: Hsla,
+    pub control_edge: Hsla,
+    pub control_hover: Hsla,
+    /// The knob of a switch that is on.
+    pub knob: Hsla,
+    pub light: bool,
     /// Things move as they open.
     pub lively: bool,
     /// The size of the interface.
@@ -142,6 +155,15 @@ pub fn scaled(length: f32, cx: &App) -> Pixels {
     px(length * skin(cx).scale)
 }
 
+/// Draws the words in an element and all it holds with the interface's font.
+pub fn worded<E: Styled>(mut element: E, cx: &App) -> E {
+    let look = skin(cx);
+    let text = element.text_style();
+    text.font_family = Some(look.font.clone());
+    text.font_fallbacks.clone_from(&look.fallbacks);
+    element
+}
+
 /// Loads the fonts. Before anything else: the ready-made controls look for
 /// one as they start, and GPUI ends the app on a system with none it knows.
 pub fn add_fonts(cx: &App) {
@@ -164,13 +186,17 @@ pub fn apply(cx: &mut App) {
     set_reduce_motion_preference(motion, cx);
     let still = cx.reduce_motion();
     let theme = theme();
-    let palette = match prefs.mode {
-        Mode::Light => &theme.colors.light,
-        Mode::Dark => &theme.colors.dark,
+    let palette = palette(&theme, &prefs);
+    let own = theme.fonts;
+    let families = Families {
+        ui: own.ui.into(),
+        words: own.editor.into(),
+        code: own.mono.into(),
     };
-    let config = config(palette, &theme.fonts, &prefs);
+    let families = fonts::dressed(families, &prefs, cx);
+    let config = config(&palette, &families, &prefs);
     Theme::update(cx, |kit| kit.apply_config(&Rc::new(config)));
-    cx.set_global(dressed(palette, &theme.fonts, &prefs, still));
+    cx.set_global(dressed(&palette, &families, &prefs, still));
     cx.refresh_windows();
 }
 
@@ -187,11 +213,47 @@ pub fn follow(before: &Prefs, cx: &mut App) {
     if now.auto_lock_minutes != before.auto_lock_minutes {
         hub(cx).update(cx, Hub::lock_later);
     }
+    fonts::follow(cx);
     apply(cx);
 }
 
+/// Whether everything is on pure black. Light stays as it is.
+fn black(prefs: &Prefs) -> bool {
+    prefs.pure_black && prefs.mode == Mode::Dark
+}
+
+/// The colours as the settings have them.
+fn palette(theme: &Shared, prefs: &Prefs) -> Palette {
+    match prefs.mode {
+        Mode::Light => theme.colors.light.clone(),
+        Mode::Dark if black(prefs) => blackened(&theme.colors.dark),
+        Mode::Dark => theme.colors.dark.clone(),
+    }
+}
+
+/// A dark palette on pure black. The surfaces and the edges come closer to
+/// it in the same order, so panels still stand apart. The strong edge goes
+/// the other way: it draws the switches and what floats over the page, which
+/// the faint surfaces cannot carry.
+fn blackened(dark: &Palette) -> Palette {
+    let faint = |own: &str, part: f32| hex(mixed(color(own), gpui_kit::black(), part));
+    Palette {
+        bg: "#000000".to_owned(),
+        surface: faint(&dark.surface, 0.55),
+        surface2: faint(&dark.surface2, 0.7),
+        border: faint(&dark.border, 0.85),
+        border_strong: hex(mixed(
+            color(&dark.text_muted),
+            color(&dark.border_strong),
+            0.2,
+        )),
+        selection: faint(&dark.selection, 0.85),
+        ..dark.clone()
+    }
+}
+
 /// The colours of the ready-made controls.
-fn config(palette: &Palette, fonts: &Fonts, prefs: &Prefs) -> ThemeConfig {
+fn config(palette: &Palette, fonts: &Families, prefs: &Prefs) -> ThemeConfig {
     let light = prefs.mode == Mode::Light;
     let Palette {
         bg,
@@ -212,6 +274,8 @@ fn config(palette: &Palette, fonts: &Fonts, prefs: &Prefs) -> ThemeConfig {
         ..
     } = palette;
     let see_through = |color: &str, part: u8| format!("{color}{part:02X}");
+    // on pure black a bright edge stands out like an empty box
+    let field_edge = see_through(border_strong, if black(prefs) { 0 } else { 255 });
     let hover = see_through(text, 15);
     let chosen = see_through(accent, if light { 38 } else { 56 });
     #[expect(
@@ -224,7 +288,7 @@ fn config(palette: &Palette, fonts: &Fonts, prefs: &Prefs) -> ThemeConfig {
         "background": surface,
         "foreground": text,
         "border": border,
-        "input.border": border_strong,
+        "input.border": field_edge,
         "ring": accent,
         "caret": text,
         "selection.background": chosen,
@@ -263,7 +327,7 @@ fn config(palette: &Palette, fonts: &Fonts, prefs: &Prefs) -> ThemeConfig {
         "mode": if light { "light" } else { "dark" },
         "font.size": WORDS * prefs.ui_size.scale(),
         "font.family": fonts.ui,
-        "mono_font.family": fonts.mono,
+        "mono_font.family": fonts.code,
         "radius": corner(4.),
         "radius.lg": corner(8.),
         "colors": colors,
@@ -274,6 +338,11 @@ fn config(palette: &Palette, fonts: &Fonts, prefs: &Prefs) -> ThemeConfig {
 /// `#RRGGBB`, as the theme writes colours.
 fn color(hex: &str) -> Hsla {
     rgb(u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or_default()).into()
+}
+
+/// The same the other way round.
+fn hex(color: Hsla) -> String {
+    format!("#{:06X}", u32::from(Rgba::from(color)) >> 8)
 }
 
 /// `part` of `a` and the rest of `b`.
@@ -293,19 +362,12 @@ fn theme() -> Shared {
     serde_json::from_str(THEME).expect("the theme is checked by its own tests")
 }
 
-fn dressed(palette: &Palette, fonts: &Fonts, prefs: &Prefs, still: bool) -> Skin {
+fn dressed(palette: &Palette, fonts: &Families, prefs: &Prefs, still: bool) -> Skin {
     let light = prefs.mode == Mode::Light;
-    let bg = if prefs.pure_black && !light {
-        color("#000000")
-    } else {
-        color(&palette.bg)
-    };
-    // pure black means the note too
-    let page = if prefs.pure_black && !light {
-        bg
-    } else {
-        color(&palette.surface)
-    };
+    let bg = color(&palette.bg);
+    let page = color(&palette.surface);
+    let raised = color(&palette.surface2);
+    let edge = color(&palette.border_strong);
     let accent = color(&palette.accent);
     let text = color(&palette.text);
     let muted = color(&palette.text_muted);
@@ -328,12 +390,15 @@ fn dressed(palette: &Palette, fonts: &Fonts, prefs: &Prefs, still: bool) -> Skin
             part: 0.75,
         }
     };
+    let fallbacks = fonts::fallbacks(fonts);
     let note = Look {
-        font: fonts.editor.clone().into(),
-        code_font: fonts.mono.clone().into(),
-        ui_font: fonts.ui.clone().into(),
+        font: fonts.words.clone(),
+        code_font: fonts.code.clone(),
+        ui_font: fonts.ui.clone(),
+        fallbacks: fallbacks.clone(),
         size: px(WORDS * scale),
         leading: prefs.line_spacing.leading(),
+        even: prefs.even_lines,
         measure,
         placeholder: t("note.bodyPlaceholder"),
         text,
@@ -342,10 +407,10 @@ fn dressed(palette: &Palette, fonts: &Fonts, prefs: &Prefs, still: bool) -> Skin
         on_accent: color(&palette.accent_on),
         link,
         selection: accent.opacity(if light { 0.15 } else { 0.22 }),
-        code: color(&palette.surface2),
+        code: raised,
         block: bg,
         border: color(&palette.border),
-        line: color(&palette.border_strong),
+        line: edge,
         page,
         found: warning.opacity(0.3),
         callouts: Callouts {
@@ -364,15 +429,22 @@ fn dressed(palette: &Palette, fonts: &Fonts, prefs: &Prefs, still: bool) -> Skin
             deletion: danger,
         },
     };
+    let (control, control_edge, control_hover) = if black(prefs) {
+        let soft = |part| mixed(text, raised, part);
+        (soft(0.07), gpui_kit::transparent_black(), soft(0.13))
+    } else {
+        (page, edge, raised)
+    };
     Skin {
         note,
-        font: fonts.ui.clone().into(),
-        code_font: fonts.mono.clone().into(),
+        font: fonts.ui.clone(),
+        code_font: fonts.code.clone(),
+        fallbacks,
         bg,
         surface: page,
-        raised: color(&palette.surface2),
+        raised,
         border: color(&palette.border),
-        edge: color(&palette.border_strong),
+        edge,
         text,
         muted,
         accent,
@@ -384,6 +456,11 @@ fn dressed(palette: &Palette, fonts: &Fonts, prefs: &Prefs, still: bool) -> Skin
         danger,
         warning,
         backdrop: gpui_kit::black().opacity(0.5),
+        control,
+        control_edge,
+        control_hover,
+        knob: mixed(gpui_kit::white(), accent, 0.94),
+        light,
         lively: prefs.animations && !still,
         scale,
     }
@@ -392,6 +469,14 @@ fn dressed(palette: &Palette, fonts: &Fonts, prefs: &Prefs, still: bool) -> Skin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn families() -> Families {
+        Families {
+            ui: "Hanken Grotesk".into(),
+            words: "Atkinson Hyperlegible Next".into(),
+            code: "Ubuntu Mono".into(),
+        }
+    }
 
     #[test]
     fn both_modes_dress_the_controls() {
@@ -404,10 +489,28 @@ mod tests {
                 mode,
                 ..Prefs::default()
             };
-            let config = config(palette, &theme.fonts, &prefs);
+            let config = config(palette, &families(), &prefs);
             assert_eq!(config.mode.is_dark(), mode == Mode::Dark);
             assert_eq!(config.colors.primary.as_deref(), Some(&*palette.accent));
             assert_eq!(config.font_size, Some(17.6));
         }
+    }
+
+    #[test]
+    fn pure_black_keeps_the_panels_apart_and_leaves_light_alone() {
+        let theme = theme();
+        let mut prefs = Prefs {
+            pure_black: true,
+            ..Prefs::default()
+        };
+        let dark = palette(&theme, &prefs);
+        assert_eq!(dark.bg, "#000000");
+        assert_eq!(dark.surface, "#0C0B0B");
+        assert_eq!(dark.surface2, "#161413");
+        assert_eq!(dark.text, theme.colors.dark.text);
+        let edge = config(&dark, &families(), &prefs);
+        assert!(edge.colors.background.is_some());
+        prefs.mode = Mode::Light;
+        assert_eq!(palette(&theme, &prefs).bg, theme.colors.light.bg);
     }
 }

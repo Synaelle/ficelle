@@ -10,10 +10,11 @@ use crate::desk::Desk;
 use crate::errors::shown;
 use crate::hub::{Hub, HubEvent, Stage, hub};
 use crate::icons::{Icon, icon};
-use crate::look::{s, skin};
+use crate::look::{s, skin, worded};
 use crate::session::Failure;
 use crate::text::{fill, t};
 use crate::ui::button;
+use crate::when;
 use crate::workspace::Place;
 
 enum Shown {
@@ -40,6 +41,8 @@ impl Front {
             if window.is_window_active() {
                 // the time may have run out while the computer slept
                 let _ = crate::hub::hub(cx).update(cx, Hub::lock_when_due);
+                // and the clock of the system may be another
+                when::ask_system(cx);
             }
         })
         .detach();
@@ -138,7 +141,7 @@ impl Render for Front {
             Shown::Desk(desk) => desk.clone().into_any_element(),
             Shown::Problem(failure) => Self::problem(&failure.clone(), cx).into_any_element(),
         };
-        div()
+        worded(div(), cx)
             .id("front")
             .size_full()
             // whoever is here keeps the notes open

@@ -23,6 +23,10 @@ serde.workspace = true
 serde_json.workspace = true
 # the language of the system
 sys-locale = "0.3.2"
+# downloads the fonts the app does not carry
+ureq = { version = "3.5.0", default-features = false, features = ["rustls"] }
+# unpacks them: GPUI reads no WOFF2
+woff2-patched = "0.4.0"
 # a key is wiped from the memory once it is used
 zeroize = "1.9.1"
 

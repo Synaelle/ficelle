@@ -8,18 +8,20 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::input::{InputEvent, InputState, SelectAll};
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Entity, Focusable, Pixels, SharedString, Subscription,
-    TestSupportExt as _, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, Focusable, FontWeight, Pixels, Role, SharedString,
+    Subscription, TestSupportExt as _, Window, div, prelude::*, px,
 };
 
-use crate::look::{s, scaled, skin};
+use crate::icons::Icon;
+use crate::look::{s, scaled, skin, worded};
+use crate::settings_window::controls::password;
 use crate::text::t;
-use crate::ui::{boxed_field, button};
+use crate::ui::{boxed_field, button, icon_button};
 
 /// A window over the window, as wide as `width` at most.
 pub fn dressed(dialog: Dialog, width: f32, cx: &App) -> Dialog {
     let look = skin(cx);
-    dialog
+    worded(dialog, cx)
         .w(scaled(width, cx))
         .p(scaled(24., cx))
         .bg(look.surface)
@@ -29,7 +31,7 @@ pub fn dressed(dialog: Dialog, width: f32, cx: &App) -> Dialog {
         .text_size(s(14.))
 }
 
-fn buttons(children: Vec<AnyElement>) -> AnyElement {
+pub fn buttons(children: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_wrap()
@@ -74,11 +76,61 @@ pub fn ask(
     });
 }
 
+/// A view in a window over the window, under its title. While `busy` it
+/// cannot be closed.
+pub fn show<V: Render>(
+    title: impl Into<SharedString>,
+    width: f32,
+    view: &Entity<V>,
+    busy: fn(&V) -> bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (title, view) = (title.into(), view.clone());
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let busy = busy(view.read(cx));
+        let close = icon_button("close-dialog", Icon::Close, t("common.close"))
+            .disabled(busy)
+            .on_press(|_, window, cx| window.close_dialog(cx));
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(s(8.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(s(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title.clone()),
+            )
+            .child(close);
+        dressed(dialog, width, cx)
+            .close_button(false)
+            .keyboard(!busy)
+            .overlay_closable(!busy)
+            .centered()
+            .child(
+                div()
+                    .id("dialog")
+                    .test_support()
+                    .role(Role::Group)
+                    .aria_label(title.clone())
+                    .flex()
+                    .flex_col()
+                    .gap(s(12.))
+                    .child(head)
+                    .child(view.clone()),
+            )
+    });
+}
+
 type Answer = Rc<dyn Fn(&[SharedString], &mut Window, &mut App)>;
 
 /// The fields of a question.
 struct Asked {
     fields: Vec<(SharedString, Entity<InputState>)>,
+    /// What is typed is a password.
+    hides: bool,
     answer: Answer,
     _events: Vec<Subscription>,
 }
@@ -100,12 +152,17 @@ impl Asked {
 impl Render for Asked {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let fields = self.fields.iter().map(|(name, field)| {
+            let boxed = if self.hides {
+                password("eye-asked", field, name.clone(), true, cx)
+            } else {
+                boxed_field(field, name.clone(), cx)
+            };
             div()
                 .flex()
                 .flex_col()
                 .gap(s(8.))
                 .child(name.clone())
-                .child(boxed_field(field, name.clone()))
+                .child(boxed)
         });
         div()
             .flex()
@@ -135,12 +192,49 @@ pub fn ask_texts(
     cx: &mut App,
     answer: impl Fn(&[SharedString], &mut Window, &mut App) + 'static,
 ) {
+    asked(fields, first, around, false, window, cx, answer);
+}
+
+/// Asks for a password. Nothing typed is an empty one.
+pub fn ask_hidden(
+    name: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+    answer: impl Fn(&str, &mut Window, &mut App) + 'static,
+) {
+    let fields = vec![(name, SharedString::default())];
+    asked(
+        fields,
+        0,
+        None,
+        true,
+        window,
+        cx,
+        move |typed, window, cx| {
+            answer(&typed[0], window, cx);
+        },
+    );
+}
+
+fn asked(
+    fields: Vec<(SharedString, SharedString)>,
+    first: usize,
+    around: Option<Bounds<Pixels>>,
+    hides: bool,
+    window: &mut Window,
+    cx: &mut App,
+    answer: impl Fn(&[SharedString], &mut Window, &mut App) + 'static,
+) {
     let asked = cx.new(|cx| {
         let mut events = Vec::new();
         let fields = fields
             .into_iter()
             .map(|(name, value)| {
-                let field = cx.new(|cx| InputState::new(window, cx).default_value(value));
+                let field = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .masked(hides)
+                        .default_value(value)
+                });
                 events.push(cx.subscribe_in(
                     &field,
                     window,
@@ -155,6 +249,7 @@ pub fn ask_texts(
             .collect();
         Asked {
             fields,
+            hides,
             answer: Rc::new(answer),
             _events: events,
         }

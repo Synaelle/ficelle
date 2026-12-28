@@ -20,6 +20,7 @@ use crate::note_list::{NoteList, OpenFolders};
 use crate::note_view::NoteView;
 use crate::session::Notes;
 use crate::settings::{self, prefs};
+use crate::settings_window;
 use crate::sidebar::{Picked, Sidebar};
 use crate::text::t;
 use crate::toasts::Toasts;
@@ -336,6 +337,7 @@ impl Desk {
                     cx.notify();
                 }
             }))
+            .on_action(|_: &keys::Settings, window, cx| settings_window::open(None, window, cx))
             .on_action(cx.listener(|this, _: &keys::Save, _, cx| {
                 this.workspace.update(cx, Workspace::save_now);
             }))

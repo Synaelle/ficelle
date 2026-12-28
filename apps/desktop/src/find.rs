@@ -125,7 +125,7 @@ impl Render for FindBar {
                     .flex_1()
                     .min_w_0()
                     .text_color(look.text)
-                    .child(boxed_field(&self.field, t("find.label"))),
+                    .child(boxed_field(&self.field, t("find.label"), cx)),
             )
             .child(
                 div()

@@ -18,10 +18,12 @@ use gpui_kit::{
 
 use crate::dialogs::{ask, ask_text};
 use crate::folder_window;
+use crate::hub::{Hub, hub};
 use crate::icons::{Icon, icon};
 use crate::look::{s, skin};
 use crate::menus::{self, Item, row};
 use crate::settings::Scope;
+use crate::settings_window;
 use crate::text::{count, fill, t};
 use crate::ui::{Seen, boxed_field, icon_button, placed, ringed};
 use crate::workspace::{Workspace, depth, key, leaf, parent, path_said, within};
@@ -263,7 +265,7 @@ impl Sidebar {
                         cx.notify();
                     }
                 }))
-                .child(boxed_field(&naming.field, name).h(s(30.))),
+                .child(boxed_field(&naming.field, name, cx).h(s(30.))),
         )
     }
 
@@ -564,6 +566,7 @@ impl Render for Sidebar {
         let unfiled = self.place(Scope::Untagged, Icon::NoFolder, "sidebar.unfiled", cx);
         let trash = self.place(Scope::Trash, Icon::Trash, "sidebar.trash", cx);
         let files = self.workspace.read(cx).files;
+        let lockable = hub(cx).read(cx).lockable();
         div()
             .id("sidebar")
             .test_support()
@@ -628,6 +631,16 @@ impl Render for Sidebar {
                     .flex()
                     .flex_col()
                     .gap(px(1.))
+                    .when(lockable, |this| {
+                        this.child(
+                            Self::row("sidebar.lock", t("sidebar.lock"), false, cx)
+                                .on_click(|_, _, cx| {
+                                    hub(cx).update(cx, Hub::lock);
+                                })
+                                .child(Self::drawn(Icon::Lock, false, cx))
+                                .child(div().flex_1().truncate().child(t("sidebar.lock"))),
+                        )
+                    })
                     .child(
                         Self::row("sidebar.files", t("sidebar.files"), files, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -640,7 +653,16 @@ impl Render for Sidebar {
                             .child(Self::drawn(Icon::Attachment, files, cx))
                             .child(div().flex_1().truncate().child(t("sidebar.files"))),
                     )
-                    .child(Self::takes_notes(trash, cx, Workspace::trash)),
+                    .child(Self::takes_notes(trash, cx, Workspace::trash))
+                    .child(
+                        Self::row("sidebar.settings", t("sidebar.settings"), false, cx)
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                settings_window::open(None, window, cx);
+                                cx.emit(Picked);
+                            }))
+                            .child(Self::drawn(Icon::Settings, false, cx))
+                            .child(div().flex_1().truncate().child(t("sidebar.settings"))),
+                    ),
             )
     }
 }

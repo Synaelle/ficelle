@@ -224,6 +224,10 @@ pub struct TextButton {
     after: Option<SharedString>,
     primary: bool,
     small: bool,
+    large: bool,
+    /// Its icon alone shows, its name is said.
+    square: bool,
+    disabled: bool,
     tab: isize,
     press: Option<Press>,
 }
@@ -236,6 +240,9 @@ pub fn button(id: impl Into<ElementId>, name: impl Into<SharedString>) -> TextBu
         after: None,
         primary: false,
         small: false,
+        large: false,
+        square: false,
+        disabled: false,
         tab: 0,
         press: None,
     }
@@ -264,6 +271,24 @@ impl TextButton {
         self
     }
 
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// For the one thing a screen is for.
+    pub fn large(mut self) -> Self {
+        self.large = true;
+        self
+    }
+
+    /// As high as a large one, with its icon alone.
+    pub fn square(mut self) -> Self {
+        self.large = true;
+        self.square = true;
+        self
+    }
+
     /// Where Tab finds it among the others: a window opens on its first.
     pub fn tab(mut self, index: isize) -> Self {
         self.tab = index;
@@ -286,16 +311,21 @@ impl RenderOnce for TextButton {
         let (bg, edge, text) = if primary {
             (look.accent, look.accent, look.on_accent)
         } else {
-            (look.surface, look.edge, look.text)
+            (look.control, look.control_edge, look.text)
         };
+        // no edge to make clearer on pure black
+        let edge_hover = if edge.a > 0. { look.muted } else { edge };
         let ring = if primary { look.text } else { look.accent };
-        let size = if self.small { 12. } else { 16. };
+        let size = match (self.small, self.large) {
+            (true, _) => 12.,
+            (_, true) => 20.,
+            _ => 16.,
+        };
         let button = div()
             .id(self.id)
             .test_support()
             .role(Role::Button)
             .aria_label(self.name.clone())
-            .tab_index(self.tab)
             .flex_none()
             .flex()
             .items_center()
@@ -304,6 +334,10 @@ impl RenderOnce for TextButton {
             .map(|this| {
                 if self.small {
                     this.h(s(24.)).px(s(8.)).text_size(s(12.))
+                } else if self.square {
+                    this.size(s(48.))
+                } else if self.large {
+                    this.h(s(48.)).px(s(16.)).text_size(s(16.))
                 } else {
                     this.h(s(36.)).px(s(12.)).text_size(s(14.))
                 }
@@ -315,19 +349,8 @@ impl RenderOnce for TextButton {
             .text_color(text)
             .font_weight(FontWeight::SEMIBOLD)
             .whitespace_nowrap()
-            .cursor_pointer()
-            .hover(|this| {
-                if primary {
-                    this.bg(look.accent_pressed)
-                } else {
-                    this.bg(look.raised).border_color(look.muted)
-                }
-            })
-            .active(|this| this.opacity(0.8))
-            .focus_visible(|this| this.border_color(ring))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(self.icon.map(|own| icon(own, s(size))))
-            .child(self.name)
+            .children((!self.square).then_some(self.name))
             .children(self.after.map(|after| {
                 div()
                     .text_size(s(12.))
@@ -335,6 +358,22 @@ impl RenderOnce for TextButton {
                     .text_color(if primary { look.on_accent } else { look.muted })
                     .child(after)
             }));
+        if self.disabled {
+            return button.opacity(0.5);
+        }
+        let button = button
+            .tab_index(self.tab)
+            .cursor_pointer()
+            .hover(|this| {
+                if primary {
+                    this.bg(look.accent_pressed)
+                } else {
+                    this.bg(look.control_hover).border_color(edge_hover)
+                }
+            })
+            .active(|this| this.opacity(0.8))
+            .focus_visible(|this| this.border_color(ring))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         match self.press {
             Some(press) => button.on_click(move |event, window, cx| press(event, window, cx)),
             None => button,
@@ -363,8 +402,12 @@ pub fn search_field(
         .px(s(8.))
         .rounded(s(4.))
         .border_1()
-        .border_color(if focused { look.accent } else { look.edge })
-        .bg(look.surface)
+        .border_color(if focused {
+            look.accent
+        } else {
+            look.control_edge
+        })
+        .bg(look.control)
         .text_color(look.muted)
         .child(icon(Icon::Search, s(16.)))
         .child(plain_field(field, name).flex_1())
@@ -393,6 +436,7 @@ pub fn plain_field(field: &Entity<InputState>, name: SharedString) -> Input {
 }
 
 /// A field in a box.
-pub fn boxed_field(field: &Entity<InputState>, name: SharedString) -> Input {
-    Input::new(field).aria_label(name).h(s(36.))
+pub fn boxed_field(field: &Entity<InputState>, name: SharedString, cx: &App) -> Input {
+    let fill = skin(cx).control;
+    Input::new(field).aria_label(name).h(s(36.)).bg(fill)
 }

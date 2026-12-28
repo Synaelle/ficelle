@@ -18,6 +18,12 @@ use serde_json::{Map, Value};
 /// a width many times a second.
 const WRITE_AFTER: Duration = Duration::from_millis(400);
 
+/// What a typed -> can become, the first being nothing else.
+pub const ARROWS: [&str; 4] = ["", "→", "➔", "➞"];
+
+/// The languages of the app.
+pub const LANGUAGES: [&str; 2] = ["en", "fr"];
+
 /// The notes whose place is remembered.
 const PLACES: usize = 100;
 
@@ -64,6 +70,23 @@ impl LineSpacing {
             Self::Relaxed => 1.65,
         }
     }
+}
+
+/// The font of the interface and of the notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Font {
+    Default,
+    Ubuntu,
+}
+
+/// The font of code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CodeFont {
+    /// Ubuntu Mono
+    Default,
+    JetbrainsMono,
 }
 
 /// How hours are said.
@@ -130,6 +153,16 @@ pub struct Prefs {
     /// What a typed -> becomes, nothing leaves it.
     pub arrow: String,
     pub line_spacing: LineSpacing,
+    /// Two paragraphs are no further apart than two lines.
+    pub even_lines: bool,
+    pub font: Font,
+    pub code_font: CodeFont,
+    /// OpenDyslexic for everything, over the fonts chosen.
+    pub dyslexic_font: bool,
+    /// Misspelled words are underlined.
+    pub spellcheck: bool,
+    /// The keys that open a quick note from any app, `None` for none.
+    pub quick_note_shortcut: Option<String>,
     pub clock: Clock,
     /// The open note stays first in the list.
     pub open_note_first: bool,
@@ -145,6 +178,8 @@ pub struct Prefs {
     pub smooth_typing: bool,
     /// The app opens on the note it closed on.
     pub open_last_note: bool,
+    /// The section of the settings last looked at.
+    pub settings_page: String,
     /// Formatting buttons left out.
     pub hidden_tools: Vec<String>,
     pub last_note: Option<NoteId>,
@@ -176,6 +211,12 @@ impl Default for Prefs {
             emoji_shortcodes: true,
             arrow: "➔".to_owned(),
             line_spacing: LineSpacing::Normal,
+            even_lines: true,
+            font: Font::Default,
+            code_font: CodeFont::Default,
+            dyslexic_font: false,
+            spellcheck: false,
+            quick_note_shortcut: None,
             clock: Clock::System,
             open_note_first: false,
             scoped_search: false,
@@ -184,6 +225,7 @@ impl Default for Prefs {
             auto_lock_minutes: 15,
             smooth_typing: true,
             open_last_note: false,
+            settings_page: "appearance".to_owned(),
             hidden_tools: Vec::new(),
             last_note: None,
             last_scope: None,
@@ -204,6 +246,7 @@ impl Prefs {
         Self {
             last_note: none.last_note,
             last_scope: none.last_scope,
+            settings_page: none.settings_page,
             sidebar_width: none.sidebar_width,
             list_width: none.list_width,
             sides_hidden: none.sides_hidden,
@@ -231,6 +274,13 @@ impl Prefs {
                 },
             }
         }
+        // words that any text could be are looked at by themselves
+        if !ARROWS.contains(&kept.arrow.as_str()) {
+            kept.arrow = Self::default().arrow;
+        }
+        kept.language = kept
+            .language
+            .filter(|own| LANGUAGES.contains(&own.as_str()));
         kept
     }
 
@@ -358,6 +408,9 @@ mod tests {
         assert_eq!(read.sort, NoteSort::UpdatedDesc);
         assert!((read.list_width - 300.).abs() < 0.1);
         assert!(read.rest.contains_key("newThing"));
+        let odd = Prefs::read(r#"{"arrow":"=>","language":"xx","codeFont":"jetbrainsMono"}"#);
+        assert_eq!((odd.arrow.as_str(), odd.language), ("➔", None));
+        assert_eq!(odd.code_font, CodeFont::JetbrainsMono);
         assert_eq!(Prefs::read("not json"), Prefs::default());
     }
 

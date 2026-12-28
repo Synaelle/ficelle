@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use app_core::blobs::BlobStore;
 use app_core::commands;
+use app_core::commands::vault::Keys;
 use app_core::disk::NativeDisk;
 use app_core::store::{PeerDevice, Store};
 use app_core::vault::{Encryption, Vault};
@@ -208,11 +209,15 @@ impl Notes {
     /// Opens locked notes. It takes a moment, or waits for someone: never on
     /// the window's thread.
     pub fn unlock(&self, key: &Key) -> Result<(), Failure> {
+        self.unlock_with(key, &unlocking::keys())
+    }
+
+    /// The same with what `keys` has kept for them.
+    pub fn unlock_with(&self, key: &Key, keys: &Keys<'_>) -> Result<(), Failure> {
         let vault = self.vault()?;
-        let keys = unlocking::keys();
         let store = match key {
-            Key::Password(password) => commands::vault::unlock(&vault, Some(password), &keys)?,
-            Key::Pin(pin) => commands::vault::unlock_with_pin(&vault, pin, &keys)?,
+            Key::Password(password) => commands::vault::unlock(&vault, Some(password), keys)?,
+            Key::Pin(pin) => commands::vault::unlock_with_pin(&vault, pin, keys)?,
             Key::Guarded => {
                 let guarded = keys
                     .guarded

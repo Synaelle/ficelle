@@ -25,6 +25,7 @@ use crate::look::{s, scaled, skin};
 use crate::menus::{self, Item, row};
 use crate::move_to;
 use crate::settings::{self, Scope, prefs};
+use crate::settings_window;
 use crate::sidebar::{Carried, DraggedNote, menu_key};
 use crate::text::{count, fill, t};
 use crate::ui::{button, icon_button, search_field};
@@ -674,7 +675,12 @@ impl NoteList {
                         .update(cx, |workspace, cx| workspace.set_scope(Scope::Untagged, cx));
                 }))
         });
-        let actions = div().flex().flex_none().gap(s(4.));
+        // the row that opens them is away with the folders
+        let gear = self.narrow.then(|| {
+            icon_button("settings-gear", Icon::Settings, t("sidebar.settings"))
+                .on_press(|_, window, cx| settings_window::open(None, window, cx))
+        });
+        let actions = div().flex().flex_none().gap(s(4.)).children(gear);
         let actions = if trash {
             actions.when(any, |this| {
                 this.child(

@@ -3,10 +3,10 @@
 //! Dates, hours and sizes as the app says them, in its language and in the
 //! time zone and the clock of the system.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use app_core::clock::Timestamp;
-use gpui_kit::SharedString;
+use gpui_kit::{App, SharedString};
 use jiff::tz::TimeZone;
 use jiff::{ZonedDateTime, civil::Weekday};
 
@@ -135,23 +135,47 @@ pub fn bytes(size: u64) -> SharedString {
 /// Whether hours are said as 1 PM. The language of the app does not decide
 /// it: in English on a system with 24 hours, it is 13:00.
 fn twelve_hours(clock: Clock) -> bool {
-    static SYSTEM: OnceLock<bool> = OnceLock::new();
     match clock {
         Clock::TwentyFour => false,
         Clock::Twelve => true,
-        Clock::System => *SYSTEM.get_or_init(|| {
-            system().map_or_else(
-                || {
-                    // the few places that say 1 PM in writing
-                    let place = sys_locale::get_locale().unwrap_or_default();
-                    ["US", "CA", "AU", "NZ", "PH", "IN"]
-                        .iter()
-                        .any(|country| place.starts_with("en") && place.contains(country))
-                },
-                |full| !full,
-            )
-        }),
+        Clock::System => match SYSTEM.load(Ordering::Relaxed) {
+            UNKNOWN => {
+                let twelve = system_twelve();
+                SYSTEM.store(u8::from(twelve), Ordering::Relaxed);
+                twelve
+            }
+            known => known == 1,
+        },
     }
+}
+
+/// What the system said last: 1 for 1 PM, 0 for 13:00.
+static SYSTEM: AtomicU8 = AtomicU8::new(UNKNOWN);
+const UNKNOWN: u8 = 2;
+
+/// Asks the system again, which may have been set otherwise meanwhile.
+pub fn ask_system(cx: &App) {
+    let asked = cx.background_executor().spawn(async { system_twelve() });
+    cx.spawn(async move |cx| {
+        let twelve = u8::from(asked.await);
+        if SYSTEM.swap(twelve, Ordering::Relaxed) != twelve {
+            cx.update(|cx| cx.refresh_windows());
+        }
+    })
+    .detach();
+}
+
+fn system_twelve() -> bool {
+    system().map_or_else(
+        || {
+            // the few places that say 1 PM in writing
+            let place = sys_locale::get_locale().unwrap_or_default();
+            ["US", "CA", "AU", "NZ", "PH", "IN"]
+                .iter()
+                .any(|country| place.starts_with("en") && place.contains(country))
+        },
+        |full| !full,
+    )
 }
 
 /// Whether the system shows 24 hours, `None` when it does not say.

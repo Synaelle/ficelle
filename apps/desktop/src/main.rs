@@ -20,6 +20,7 @@ mod file_list;
 mod files;
 mod find;
 mod folder_window;
+mod fonts;
 mod front;
 #[cfg(windows)]
 mod hello;
@@ -35,6 +36,7 @@ mod note_list;
 mod note_view;
 mod session;
 mod settings;
+mod settings_window;
 mod shelf;
 mod sidebar;
 mod text;
@@ -92,6 +94,7 @@ fn main() {
         look::apply(cx);
         app_editor::bind_keys(cx);
         keys::bind(cx);
+        fonts::follow(cx);
         let opened = match file {
             Some(file) => {
                 let options = options(900., 720., cx);

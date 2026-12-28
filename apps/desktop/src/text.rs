@@ -51,6 +51,15 @@ pub fn french() -> bool {
     IN_FRENCH.load(Ordering::Relaxed)
 }
 
+/// How much of the app is in French, in percent.
+pub fn french_done() -> usize {
+    static DONE: LazyLock<usize> = LazyLock::new(|| {
+        let done = ENGLISH.keys().filter(|key| FRENCH.contains_key(*key));
+        done.count() * 100 / ENGLISH.len()
+    });
+    *DONE
+}
+
 fn find(key: &str) -> Option<SharedString> {
     let own = french().then(|| FRENCH.get(key)).flatten();
     own.or_else(|| ENGLISH.get(key)).cloned()

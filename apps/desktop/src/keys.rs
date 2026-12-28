@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, SharedString, actions};
+use gpui_kit::{
+    Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, SharedString, actions,
+};
 
 use crate::settings::prefs;
 use crate::text::t;
@@ -80,6 +82,113 @@ fn written(key: &str) -> String {
     named.collect::<Vec<_>>().join("-")
 }
 
+/// Every action whose key can be changed, in the order the settings list them.
+pub fn actions() -> impl Iterator<Item = &'static str> {
+    let app = APP.iter().map(|(name, ..)| *name);
+    app.chain(EDITOR.iter().map(|(name, _)| *name))
+}
+
+fn key_of(name: &str, cx: &App) -> Option<String> {
+    let app = APP.iter().map(|(name, key, _)| (*name, *key));
+    let (_, default) = app.chain(EDITOR).find(|(own, _)| *own == name)?;
+    Some(chosen(name, default, cx))
+}
+
+/// The other thing that the key of `name` does too, an action or
+/// [`QUICK_NOTE`].
+pub fn same_as(name: &str, cx: &App) -> Option<&'static str> {
+    let key = key_of(name, cx)?;
+    let quick = prefs(cx).quick_note_shortcut.as_deref();
+    let quick = (quick == Some(&*key)).then_some(QUICK_NOTE);
+    let other = |own: &&str| *own != name && key_of(own, cx).as_deref() == Some(&*key);
+    actions().find(other).or(quick)
+}
+
+/// What was typed as the settings write it, `None` for what cannot be a
+/// shortcut: it would fire while typing. One that works `everywhere` is a
+/// letter, a digit or an F key.
+pub fn recorded(key: &Keystroke, everywhere: bool) -> Option<String> {
+    let held = &key.modifiers;
+    let own = key.key.as_str();
+    let numbered = own.strip_prefix('f').and_then(|n| n.parse::<u8>().ok());
+    if !(held.control || held.alt || numbered.is_some() && !everywhere) {
+        return None;
+    }
+    let simple = own.len() == 1 && own.chars().all(|c| c.is_ascii_alphanumeric());
+    if everywhere && !simple && numbered.is_none() {
+        return None;
+    }
+    let named = match own {
+        "" | "shift" | "control" | "alt" | "platform" | "function" => return None,
+        "left" => "ArrowLeft".to_owned(),
+        "right" => "ArrowRight".to_owned(),
+        "up" => "ArrowUp".to_owned(),
+        "down" => "ArrowDown".to_owned(),
+        "space" => " ".to_owned(),
+        "pageup" => "PageUp".to_owned(),
+        "pagedown" => "PageDown".to_owned(),
+        own if own.chars().count() == 1 || numbered.is_some() => own.to_uppercase(),
+        own => own[..1].to_uppercase() + &own[1..],
+    };
+    let parts = [
+        held.control.then_some("Mod"),
+        held.alt.then_some("Alt"),
+        held.shift.then_some("Shift"),
+        Some(&*named),
+    ];
+    Some(parts.into_iter().flatten().collect::<Vec<_>>().join("+"))
+}
+
+// --- the shortcut that works in every app
+
+/// Its name among those of the actions.
+pub const QUICK_NOTE: &str = "quickNote";
+/// What it is when it is turned on.
+pub const QUICK_NOTE_KEY: &str = "Mod+Alt+N";
+
+/// Asks the system for the keys, or gives them back with `None`. False when
+/// another app has them.
+type Hold = fn(Option<&str>, &mut App) -> bool;
+
+struct Everywhere {
+    hold: Hold,
+    /// The system refused the last keys asked for.
+    taken: bool,
+}
+
+impl Global for Everywhere {}
+
+/// Has `hold` asked for the keys of the quick note, now for those chosen and
+/// after each change of them.
+pub fn hold_quick_note(hold: Hold, cx: &mut App) {
+    let key = prefs(cx).quick_note_shortcut.clone();
+    let taken = key.is_some() && !hold(key.as_deref(), cx);
+    cx.set_global(Everywhere { hold, taken });
+}
+
+/// Chooses the keys of the quick note, `None` for none. Those another app
+/// has are not taken, and the former stay.
+pub fn choose_quick_note(key: Option<String>, cx: &mut App) {
+    if let Some(Everywhere { hold, .. }) = cx.try_global::<Everywhere>() {
+        let hold = *hold;
+        let held = hold(key.as_deref(), cx);
+        if !held {
+            let former = prefs(cx).quick_note_shortcut.clone();
+            hold(former.as_deref(), cx);
+        }
+        cx.global_mut::<Everywhere>().taken = !held;
+        if !held {
+            return cx.refresh_windows();
+        }
+    }
+    crate::settings::change(cx, |prefs| prefs.quick_note_shortcut = key);
+}
+
+/// Whether another app has the keys last asked for.
+pub fn quick_note_taken(cx: &App) -> bool {
+    cx.try_global::<Everywhere>().is_some_and(|own| own.taken)
+}
+
 /// Binds the keys. Those of the editor and of the ready-made controls are
 /// there already.
 pub fn bind(cx: &mut App) {
@@ -124,13 +233,17 @@ pub fn change(before: &BTreeMap<String, String>, cx: &mut App) {
 
 /// The key of `name`, as the keyboard of the app's language has it.
 pub fn said(name: &str, cx: &App) -> SharedString {
-    let app = APP.iter().map(|(name, key, _)| (*name, *key));
-    let known = app.chain(EDITOR).find(|(own, _)| *own == name);
-    let Some((_, default)) = known else {
-        return SharedString::default();
+    key_of(name, cx).map_or_default(|key| shown(&key))
+}
+
+/// A shortcut as the keyboard of the app's language has it.
+pub fn shown(key: &str) -> SharedString {
+    // the plus itself
+    let (parts, plus) = match key.strip_suffix("++") {
+        Some(parts) => (parts, Some("+")),
+        None => (key, None),
     };
-    let key = chosen(name, default, cx);
-    let named = key.split('+').map(|part| match part {
+    let named = parts.split('+').chain(plus).map(|part| match part {
         "Mod" => t("keys.ctrl"),
         "Shift" => t("keys.shift"),
         "Alt" => t("keys.alt"),
@@ -140,6 +253,9 @@ pub fn said(name: &str, cx: &App) -> SharedString {
         "Escape" => t("keys.escape"),
         " " => t("keys.space"),
         "ArrowLeft" => "←".into(),
+        "ArrowRight" => "→".into(),
+        "ArrowUp" => "↑".into(),
+        "ArrowDown" => "↓".into(),
         other => other.to_owned().into(),
     });
     named.map(String::from).collect::<Vec<_>>().join("+").into()
@@ -156,5 +272,38 @@ mod tests {
         assert_eq!(written("Mod+,"), "ctrl-,");
         assert_eq!(written("Mod++"), "ctrl-+");
         assert_eq!(written("F9"), "f9");
+    }
+
+    #[test]
+    fn what_is_typed_is_kept_as_the_settings_write_it() {
+        let typed = |key: &str| recorded(&Keystroke::parse(key).unwrap(), false);
+        assert_eq!(typed("ctrl-shift-p").as_deref(), Some("Mod+Shift+P"));
+        assert_eq!(typed("alt-left").as_deref(), Some("Alt+ArrowLeft"));
+        assert_eq!(typed("f9").as_deref(), Some("F9"));
+        assert_eq!(typed("ctrl-+").as_deref(), Some("Mod++"));
+        assert_eq!(typed("ctrl-backspace").as_deref(), Some("Mod+Backspace"));
+        for key in ["ctrl-shift-p", "alt-left", "f9", "ctrl-+", "ctrl-pageup"] {
+            assert_eq!(written(&typed(key).unwrap()), key);
+        }
+    }
+
+    #[test]
+    fn what_fires_while_typing_is_no_shortcut() {
+        let typed = |key: &str, all| recorded(&Keystroke::parse(key).unwrap(), all);
+        for key in ["p", "shift-p", "enter", "backspace", "space"] {
+            assert_eq!(typed(key, false), None, "{key}");
+        }
+        // in every app, an F key alone is another app's too
+        assert_eq!(typed("f9", true), None);
+        assert_eq!(typed("ctrl-,", true), None);
+        assert_eq!(typed("ctrl-alt-n", true).as_deref(), Some(QUICK_NOTE_KEY));
+        assert_eq!(typed("ctrl-f9", true).as_deref(), Some("Mod+F9"));
+    }
+
+    #[test]
+    fn a_shortcut_is_said_by_its_keys() {
+        assert_eq!(shown("Mod+Shift+K"), "Ctrl+Shift+K");
+        assert_eq!(shown("Mod++"), "Ctrl++");
+        assert_eq!(shown("Alt+ArrowUp"), "Alt+↑");
     }
 }
