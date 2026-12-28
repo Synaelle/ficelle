@@ -18,6 +18,12 @@ use crate::{Error, Host, store};
 
 /// Changes per message, about.
 const BATCH: usize = 4 * 1024 * 1024;
+/// Changes taken in at once, and documents loaded. The app waits for its notes meanwhile: a first
+/// sync brings thousands, and lets it have them now and then. What comes of
+/// an edit is far below this, and stays whole.
+const TAKEN_DOCS: usize = 64;
+const TAKEN_BYTES: usize = 512 * 1024;
+const BREATH: Duration = Duration::from_millis(2);
 /// A quiet connection says it is still there this often.
 const PING_EVERY: Duration = Duration::from_secs(30);
 /// Nothing at all for this long and the other side is gone.
@@ -197,6 +203,26 @@ impl<H: Host> Session<'_, H> {
         })
     }
 
+    /// Takes changes in, a part at a time. How many documents changed.
+    fn take(&self, mut changes: &[(String, Vec<u8>)]) -> Result<u32, Error> {
+        let mut taken = 0;
+        while !changes.is_empty() {
+            let mut size = 0;
+            let fits = changes.iter().take(TAKEN_DOCS).take_while(|(_, bytes)| {
+                let room = size < TAKEN_BYTES;
+                size += bytes.len();
+                room
+            });
+            let (part, rest) = changes.split_at(fits.count());
+            taken += store(&*self.shared.host, |s, _| s.peer_take(part))?;
+            changes = rest;
+            if !changes.is_empty() {
+                std::thread::sleep(BREATH);
+            }
+        }
+        Ok(taken)
+    }
+
     /// Files the notes here use and this device lacks, small enough.
     fn wanted(&self) -> Result<Vec<String>, Error> {
         let limit = self.shared.host.fetch_up_to();
@@ -226,7 +252,7 @@ impl<H: Host> Session<'_, H> {
             }
             Incoming::Msg(Msg::Changes { docs, last }) => {
                 let changes = wire::decode_docs(docs)?;
-                let taken = store(&*self.shared.host, |s, _| s.peer_take(&changes))?;
+                let taken = self.take(&changes)?;
                 if taken > 0 {
                     self.shared.host.changed();
                     self.shared.pass_on(&self.key);
@@ -295,6 +321,9 @@ impl<H: Host> Session<'_, H> {
     /// Rounds until one side closes or this session is told to stop.
     fn run(&mut self, starts: bool) -> Result<(), Error> {
         self.devices()?;
+        while store(&*self.shared.host, |s, _| s.peer_load(TAKEN_DOCS))? {
+            std::thread::sleep(BREATH);
+        }
         if starts {
             self.shared.set_live(&self.key, Live::Syncing);
             self.versions(true)?;

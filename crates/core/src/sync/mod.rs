@@ -176,6 +176,11 @@ impl Docs {
         Ok(peer)
     }
 
+    /// Whether a document is loaded.
+    pub(crate) fn holds(&self, id: &str) -> bool {
+        self.open.contains_key(id)
+    }
+
     /// The document, loaded from its snapshot and later changes if needed,
     /// empty if it was never stored. Loro documents are shared handles, the
     /// clone edits the same document.

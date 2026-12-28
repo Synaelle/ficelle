@@ -711,6 +711,33 @@ fn a_connection_that_still_answers_is_kept_when_the_device_dials_twice() {
 }
 
 #[test]
+fn a_first_sync_of_many_notes_brings_them_all() {
+    let (a, ha) = hidden_node("Desktop");
+    let (b, hb) = hidden_node("Phone");
+    for i in 0..150 {
+        note(
+            &ha,
+            &format!("Note {i}"),
+            &format!("text {i} ").repeat(if i == 9 { 90_000 } else { 9 }),
+        );
+    }
+    let shown = a.start_pairing().unwrap();
+    b.pair_with_code(&shown.code, Some(&address(&a))).unwrap();
+    let count = |h: &TestHost| {
+        let all = h.s(|s, _| {
+            s.list_notes(
+                app_core::model::NoteScope::All,
+                app_core::model::NoteSort::TitleAsc,
+            )
+        });
+        all.unwrap().len()
+    };
+    until("b has them all", || count(&hb) == 150);
+    let long = hb.s(|s, _| s.search("Note 9", 200)).unwrap();
+    assert!(long.iter().any(|hit| hit.title == "Note 9"));
+}
+
+#[test]
 fn a_file_no_device_has_is_told_at_once() {
     let ((a, ha), (b, hb)) = paired();
     let bytes = b"a scan kept elsewhere".to_vec();

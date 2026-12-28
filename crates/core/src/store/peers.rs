@@ -345,21 +345,41 @@ impl Store {
             .query_row("SELECT max(seq) FROM sync_outbox", [], |row| row.get(0))?)
     }
 
+    /// The documents of the personal space.
+    fn peer_docs(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM sync_docs UNION SELECT doc_id FROM sync_updates ORDER BY 1")?;
+        let ids = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids.into_iter().filter(|id| personal_doc(id)).collect())
+    }
+
+    /// Loads `most` more of the documents that [`Self::peer_versions`] needs,
+    /// which takes a while the first time. Whether some are left: the store
+    /// can be let go of in between.
+    ///
+    /// # Errors
+    ///
+    /// Database errors, a stored document that does not read.
+    pub fn peer_load(&mut self, most: usize) -> Result<bool> {
+        let mut missing = self.peer_docs()?;
+        missing.retain(|id| !self.docs.holds(id));
+        for id in missing.iter().take(most) {
+            self.docs.get(&self.conn, id)?;
+        }
+        Ok(missing.len() > most)
+    }
+
     /// The version of each document of the personal space, Loro's encoding.
     ///
     /// # Errors
     ///
     /// Database errors, a stored document that does not read.
     pub fn peer_versions(&mut self) -> Result<Vec<(String, Vec<u8>)>> {
-        let ids: Vec<String> = {
-            let mut stmt = self.conn.prepare(
-                "SELECT id FROM sync_docs UNION SELECT doc_id FROM sync_updates ORDER BY 1",
-            )?;
-            stmt.query_map([], |row| row.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?
-        };
         let mut versions = Vec::new();
-        for id in ids.into_iter().filter(|id| personal_doc(id)) {
+        for id in self.peer_docs()? {
             let doc = self.docs.get(&self.conn, &id)?;
             versions.push((id, doc.oplog_vv().encode()));
         }

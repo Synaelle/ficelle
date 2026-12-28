@@ -566,3 +566,22 @@ fn devices_moving_from_a_server_to_local_sync_keep_one_copy_of_each_note() {
         "both have it, edited on the computer"
     );
 }
+
+#[test]
+fn documents_load_a_part_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Store::new(crate::db::open(&dir.path().join("notes.db"), None).unwrap());
+    let mut store = open();
+    for i in 0..9 {
+        note_with(&mut store, &format!("Note {i}"), "text");
+    }
+    let versions = store.peer_versions().unwrap();
+    drop(store);
+    // the notes and the space
+    let mut store = open();
+    assert!(store.peer_load(4).unwrap());
+    assert!(store.peer_load(4).unwrap());
+    assert!(!store.peer_load(4).unwrap());
+    assert!(!store.peer_load(4).unwrap());
+    assert_eq!(store.peer_versions().unwrap(), versions);
+}
