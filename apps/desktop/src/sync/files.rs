@@ -111,6 +111,7 @@ pub(super) fn run(sync: &Sync) {
         let done = wire(sync).and_then(|mut remote| after_round(sync, &mut remote));
         match done {
             Ok(fetched) => {
+                sync.tell(News::FilesPassed);
                 if fetched {
                     sync.tell(News::FilesArrived);
                 }

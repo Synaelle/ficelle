@@ -25,8 +25,10 @@ use crate::look::{s, scaled, skin};
 use crate::menus::{self, Item, row};
 use crate::move_to;
 use crate::settings::{self, Scope, prefs};
-use crate::settings_window;
+use crate::settings_window::{self, Section};
 use crate::sidebar::{Carried, DraggedNote, menu_key};
+use crate::sync::Standing;
+use crate::sync::state::{syncing, trouble};
 use crate::text::{count, fill, t};
 use crate::ui::{button, icon_button, search_field};
 use crate::when::when;
@@ -139,6 +141,15 @@ impl NoteList {
             }
             this.follow(cx);
             cx.notify();
+        })
+        .detach();
+        let mut said = None;
+        cx.observe(&syncing(cx), move |_, syncing, cx| {
+            let now = trouble(syncing.read(cx));
+            if said != now {
+                said = now;
+                cx.notify();
+            }
         })
         .detach();
         Self {
@@ -680,7 +691,23 @@ impl NoteList {
             icon_button("settings-gear", Icon::Settings, t("sidebar.settings"))
                 .on_press(|_, window, cx| settings_window::open(None, window, cx))
         });
-        let actions = div().flex().flex_none().gap(s(4.)).children(gear);
+        // only when someone has to look at it: a line that changes with each
+        // round would flicker
+        let sign = trouble(syncing(cx).read(cx)).map(|(state, said)| {
+            let drawn = if state == Standing::Offline {
+                Icon::Offline
+            } else {
+                Icon::Conflict
+            };
+            icon_button("sync-trouble", drawn, said)
+                .on_press(|_, window, cx| settings_window::open(Some(Section::Sync), window, cx))
+        });
+        let actions = div()
+            .flex()
+            .flex_none()
+            .gap(s(4.))
+            .children(sign)
+            .children(gear);
         let actions = if trash {
             actions.when(any, |this| {
                 this.child(

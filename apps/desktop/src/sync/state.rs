@@ -51,6 +51,9 @@ pub struct Syncing {
     pub local: LocalStatus,
     /// The files on their way, the one moving first.
     pub moving: Vec<Moving>,
+    /// How many passes of the files with the server ended: what it has and
+    /// refused may be other files after each.
+    pub passes: usize,
     pub(super) known: Known,
     /// The servers asked who they are of late, by the address typed.
     asked: HashMap<String, (Instant, Server)>,
@@ -83,6 +86,7 @@ pub fn init(cx: &mut App) {
         server: SyncStatus::off(),
         local: LocalStatus::default(),
         moving: Vec::new(),
+        passes: 0,
         known: Known::new(),
         asked: HashMap::new(),
     });
@@ -100,6 +104,12 @@ pub fn start(notes: &Notes, hub: &Entity<Hub>, cx: &mut App) {
     let Some(syncing) = try_syncing(cx).filter(|own| own.read(cx).engines.is_none()) else {
         return;
     };
+    // a test can run with a wrong clock: sync stops then, and says so
+    let skew = std::env::var("APP_CLOCK_SKEW_MS").ok();
+    let skew = skew.filter(|_| crate::session::tested());
+    if let Some(skew) = skew.and_then(|skew| skew.parse().ok()) {
+        app_core::clock::set_skew(skew);
+    }
     let (tell, told) = async_channel::unbounded();
     let server = Sync::new(notes.clone(), tell);
     let used = server.clone();
@@ -107,7 +117,7 @@ pub fn start(notes: &Notes, hub: &Entity<Hub>, cx: &mut App) {
     let local = Local::start(&server);
     server.start();
     syncing.update(cx, |own, _| own.engines = Some(Engines { server, local }));
-    cx.subscribe(hub, |hub, event, cx| {
+    cx.subscribe(hub, move |hub, event, cx| {
         if *event == HubEvent::Stage {
             let open = *hub.read(cx).stage() == Stage::Open;
             if let Some(engines) = engines(cx) {
@@ -118,6 +128,8 @@ pub fn start(notes: &Notes, hub: &Entity<Hub>, cx: &mut App) {
                 }
             }
             if open {
+                // they may be other notes than before, after a reset
+                syncing.update(cx, |own, _| own.known.clear());
                 settings::take(cx);
             }
         }
@@ -146,6 +158,7 @@ fn heard(all: Vec<News>, cx: &mut App) {
                 News::Changed => changed = true,
                 News::FilesArrived => files = true,
                 News::Moving(moving) => own.moving = moving,
+                News::FilesPassed => own.passes += 1,
                 News::Server(status) => own.server = status,
                 News::Local(status) => own.local = status,
                 News::SignedIn(ended) => cx.emit(SignInEnded(ended)),
@@ -306,32 +319,6 @@ fn wrong_device(devices: &[LocalDevice]) -> Option<(&'static str, &LocalDevice)>
     })
 }
 
-/// The one line for the whole of it, as the row of the settings says it.
-/// `None` with nothing to sync with.
-pub fn summary(own: &Syncing) -> Option<SharedString> {
-    if own.server.state != Standing::Off {
-        return Some(t(own.server.state.key()));
-    }
-    let devices = &own.local.devices;
-    if devices.is_empty() {
-        return None;
-    }
-    let of = |state: DeviceState| devices.iter().find(|device| device.state == state);
-    let said = |key: &str, device: &LocalDevice| fill(key, &[("name", &device.name)]);
-    let line = if let Some((key, device)) = wrong_device(devices) {
-        said(key, device)
-    } else if let Some(device) = devices.iter().find(|device| device.blocked) {
-        said("local.status.unreachable", device)
-    } else if let Some(device) = of(DeviceState::Syncing) {
-        said("local.status.syncing", device)
-    } else if let Some(device) = of(DeviceState::Waiting) {
-        said("local.status.waiting", device)
-    } else {
-        t("local.status.synced")
-    };
-    Some(line)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,30 +349,29 @@ mod tests {
                 ..LocalStatus::default()
             },
             moving: Vec::new(),
+            passes: 0,
             known: Known::new(),
             asked: HashMap::new(),
         }
     }
 
     #[test]
-    fn the_worst_of_the_devices_is_what_is_said() {
-        assert_eq!(summary(&with(Vec::new(), Standing::Off)), None);
+    fn a_device_is_said_only_when_someone_has_to_look_at_it() {
         let mut devices = vec![
             device("Laptop", DeviceState::Synced, false),
             device("Phone", DeviceState::Waiting, false),
+            // out of reach: it may only be away
+            device("Desk", DeviceState::Away, true),
         ];
-        let own = with(devices.clone(), Standing::Off);
-        assert_eq!(summary(&own).unwrap(), "Waiting for Phone");
-        assert_eq!(trouble(&own), None);
-        devices.push(device("Desk", DeviceState::Away, true));
-        let own = with(devices.clone(), Standing::Off);
-        assert_eq!(summary(&own).unwrap(), "Desk is unreachable");
-        // a device that is only not there needs no one to look at it
-        assert_eq!(trouble(&own), None);
+        assert_eq!(trouble(&with(devices.clone(), Standing::Off)), None);
+        devices.push(device("Clock", DeviceState::ClockOff, false));
         devices.push(device("Old", DeviceState::NeedsUpdate, false));
         let own = with(devices, Standing::Off);
-        assert_eq!(summary(&own).unwrap(), "Old needs an update");
-        assert_eq!(trouble(&own).unwrap().1, "Old needs an update");
+        let (state, said) = trouble(&own).unwrap();
+        assert_eq!(
+            (state, said.as_ref()),
+            (Standing::Error, "Old needs an update")
+        );
     }
 
     #[test]

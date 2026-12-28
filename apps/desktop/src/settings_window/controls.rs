@@ -10,7 +10,7 @@ use gpui_kit::base::{A11yDisabledExt as _, Radio, RadioGroup};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    Entity, FontWeight, KeyDownEvent, MouseButton, Role, SharedString, Subscription,
+    Entity, FontWeight, Hsla, KeyDownEvent, MouseButton, Role, SharedString, Subscription,
     TestSupportExt as _, Toggled, Window, div, ease_out_quint, prelude::*, px,
 };
 
@@ -202,6 +202,8 @@ pub struct PressRow {
     name: SharedString,
     help: Option<SharedString>,
     value: Option<SharedString>,
+    /// The colour of its state, when it says something.
+    tint: Option<Hsla>,
     /// It shows more rows under it, and whether they show.
     open: Option<bool>,
     disabled: bool,
@@ -215,6 +217,7 @@ pub fn press_row(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Pre
         name: name.into(),
         help: None,
         value: None,
+        tint: None,
         open: None,
         disabled: false,
         press: None,
@@ -231,6 +234,11 @@ impl PressRow {
     /// Its state in words, on the right.
     pub fn value(mut self, value: SharedString) -> Self {
         self.value = Some(value);
+        self
+    }
+
+    pub fn value_color(mut self, tint: Hsla) -> Self {
+        self.tint = Some(tint);
         self
     }
 
@@ -285,7 +293,11 @@ impl RenderOnce for PressRow {
             .border_1()
             .border_color(gpui_kit::transparent_black())
             .child(named(self.name, self.help.map(|help| muted(help, cx))).flex_1())
-            .children(self.value.map(|value| muted(value, cx).flex_none()))
+            .children(self.value.map(|value| {
+                muted(value, cx)
+                    .flex_none()
+                    .when_some(self.tint, gpui_kit::Styled::text_color)
+            }))
             .child(
                 div()
                     .flex_none()
@@ -427,6 +439,8 @@ pub struct Segments {
     name: SharedString,
     choices: Vec<SharedString>,
     picked: Option<usize>,
+    /// One that is in use, whichever is picked, and the word for that.
+    marked: Option<(usize, SharedString)>,
     /// The font and the size of the choices, when they are signs.
     signs: bool,
     pick: Pick,
@@ -444,12 +458,19 @@ pub fn segments(
         name: name.into(),
         choices,
         picked,
+        marked: None,
         signs: false,
         pick: Rc::new(pick),
     }
 }
 
 impl Segments {
+    /// Says that a choice is in use, with `word` after its name.
+    pub fn marked(mut self, at: Option<usize>, word: SharedString) -> Self {
+        self.marked = at.map(|at| (at, word));
+        self
+    }
+
     /// The choices but the first are signs, drawn as in a note.
     pub fn signs(mut self) -> Self {
         self.signs = true;
@@ -465,10 +486,16 @@ impl RenderOnce for Segments {
             let picked = self.picked == Some(at);
             let pick = self.pick.clone();
             let sign = self.signs && at > 0;
+            let mark = self.marked.as_ref().filter(|(own, _)| *own == at);
+            let mark = mark.map(|(_, word)| word.clone());
+            let said = match &mark {
+                Some(word) => format!("{name}, {word}").into(),
+                None => name.clone(),
+            };
             Radio::new((self.id, at))
                 .checked(picked)
                 .set_position(at + 1, total)
-                .accessibility_label(name.clone())
+                .accessibility_label(said)
                 .on_change(move |_, _, window, cx| pick(at, window, cx))
                 .flex()
                 .items_center()
@@ -496,6 +523,18 @@ impl RenderOnce for Segments {
                 })
                 .focus_visible(|this| this.border_color(look.text))
                 .child(name)
+                .children(mark.map(|word| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(s(4.))
+                        .pl(s(8.))
+                        .text_size(s(12.))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(look.note.callouts.tip)
+                        .child(div().size(s(6.)).rounded(s(3.)).bg(look.note.callouts.tip))
+                        .child(word)
+                }))
         });
         div()
             .id(self.id)

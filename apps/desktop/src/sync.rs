@@ -46,6 +46,8 @@ pub enum News {
     FilesArrived,
     /// The files on their way to or from the server.
     Moving(Vec<Moving>),
+    /// A pass of the files with the server ended.
+    FilesPassed,
     Server(SyncStatus),
     Local(LocalStatus),
     /// A sign-in through the browser or with a code ended.

@@ -106,12 +106,12 @@ mod tests {
 
     #[test]
     fn files_that_move_are_said_together() {
-        let file = |sending, done, total| Moving {
+        let file = |sending: bool, done: u64, total: u64| Moving {
             sha256: format!("{sending}{done}"),
             name: "film.mp4".into(),
             sending,
-            done: done << 20,
-            total: total << 20,
+            done: done * 1024 * 1024,
+            total: total * 1024 * 1024,
         };
         assert!(lines(&[]).is_empty());
         let all = [
