@@ -26,6 +26,7 @@ use crate::dialogs::{ask, ask_texts};
 use crate::find::{Closed, FindBar};
 use crate::icons::{Icon, icon};
 use crate::keys;
+use crate::knot::knot;
 use crate::links::{allowed, on_the_web, slug, whole};
 use crate::look::{Skin, s, skin};
 use crate::menus::{self, Item, row};
@@ -1006,6 +1007,7 @@ impl NoteView {
             .justify_center()
             .gap(s(12.))
             .text_color(skin(cx).muted)
+            .child(knot("knot", 56.))
             .child(t("note.none"))
             .child(
                 button("new-note-here", t("list.newNote"))
