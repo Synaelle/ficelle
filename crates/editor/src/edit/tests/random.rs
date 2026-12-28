@@ -955,3 +955,98 @@ fn nothing_breaks_a_note() {
         assert_eq!(editing.document().source(), end, "after {last}");
     }
 }
+
+/// Words carried with the mouse, `ROUNDS` and `SEED` as above: each letter is
+/// still in the note, the ones copied twice, and one step takes it back.
+#[test]
+fn carried_words_stay_in_the_note() {
+    let number =
+        |name: &str, or: u64| std::env::var(name).map_or(or, |value| value.parse().unwrap());
+    let sorted = |text: &str| {
+        let mut signs: Vec<char> = bare(text).chars().collect();
+        signs.sort_unstable();
+        signs
+    };
+    let mut dice = Dice(number("SEED", 11) * 2 + 1);
+    let (mut carried, mut refused) = (0, 0);
+    for _ in 0..number("ROUNDS", 15) {
+        let source = note(&mut dice);
+        for _ in 0..40 {
+            let mut editing = Editing::new(&*source);
+            if dice.roll(12) == 0 {
+                editing.set_raw(true);
+            }
+            let document = editing.document().clone();
+            let row = dice.roll(document.len());
+            let mut place = |near: Option<usize>| {
+                let row = match near {
+                    Some(row) => (row + dice.roll(5)).saturating_sub(2),
+                    None => dice.roll(document.len()),
+                };
+                let row = row.min(document.len() - 1);
+                let text = document.row(row).rich.text();
+                let at = text.floor_char_boundary(dice.roll(text.len() + 1));
+                Place { row, at }
+            };
+            let (anchor, head) = (place(Some(row)), place(Some(row)));
+            let to = place(None);
+            let copy = dice.roll(4) == 0;
+            editing.select(anchor, head);
+            if !editing.lands(to, copy) {
+                continue;
+            }
+            let selected: String = editing
+                .parts()
+                .into_iter()
+                .map(|(row, range)| document.row(row).rich.slice(range).spelled())
+                .collect();
+            let was = said(&document);
+            let told = format!("{anchor:?} to {head:?}, at {to:?}, copy {copy}\n{source:?}");
+            let done = catch_unwind(AssertUnwindSafe(|| editing.move_words(to, copy)))
+                .unwrap_or_else(|_| panic!("panicked: {told}"));
+            let now = editing.document().source().to_owned();
+            if !done {
+                assert_eq!(now, source, "{told}");
+                let html = (anchor.row.min(head.row)..=anchor.row.max(head.row))
+                    .any(|row| document.row(row).kind == Kind::Block);
+                // Markdown keeps no spaces at the start of a line
+                if !bare(&selected).is_empty() && !html {
+                    refused += 1;
+                    if std::env::var_os("SHOW").is_some() {
+                        println!("refused: {told}");
+                    }
+                }
+                continue;
+            }
+            carried += 1;
+            let mut shown = editing.document().clone();
+            shown.set_open_line(None);
+            let again = Document::new(&*now);
+            if !document.raw() {
+                assert!(shown.rows().eq(again.rows()), "{told}\n{now:?}");
+            }
+            let selection = editing.selection();
+            assert_eq!(editing.settled_selection(selection), selection, "{told}");
+            // in code an address is written beside its words, and what is left
+            // of a formula is closed again
+            let plain = |row: usize| {
+                let kind = document.row(row).kind;
+                matches!(kind, Kind::Code | Kind::Source)
+                    || kind == Kind::Divider
+                    || document.row(row).styled()
+            };
+            let reads = document.row(to.row).kind != Kind::Code;
+            let fine = [anchor.row, head.row, to.row].into_iter().all(plain);
+            if reads && fine && tags(&document) == tags(&shown) {
+                let meant = if copy { was + &selected } else { was };
+                assert_eq!(sorted(&said(&shown)), sorted(&meant), "{told}\n{now:?}");
+            }
+            assert!(editing.undo());
+            assert_eq!(editing.document().source(), source, "{told}");
+            assert!(editing.redo());
+            assert_eq!(editing.document().source(), now, "{told}");
+        }
+    }
+    println!("{carried} carried, {refused} refused");
+    assert!(refused * 20 < carried, "{refused} refused of {carried}");
+}

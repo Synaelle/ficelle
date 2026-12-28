@@ -3,15 +3,21 @@
 //! The note on screen: keys, mouse, input methods, scrolling.
 
 mod caret;
+mod copying;
 mod draw;
 mod element;
 mod frame;
 mod handles;
 mod layout;
+mod menu;
 mod overlay;
 mod pictures;
+mod pointer;
+mod room;
 mod speech;
 mod table;
+#[cfg(test)]
+mod tests;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,22 +27,23 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollEvent, SharedString, Task, TextRun, UTF16Selection, Window, actions, div, point, px,
+    Action, App, Bounds, Context, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Hsla,
+    KeyBinding, Keystroke, MouseButton, Pixels, Point, SharedString, Task, TextRun, UTF16Selection,
+    Window, actions, div, px,
 };
 
-use crate::clipboard;
 use crate::document::Place;
-use crate::edit::{Editing, List, Step};
+use crate::edit::{Editing, List, Step, Typing};
 use crate::find::Finder;
 use crate::highlight::Token;
-use crate::rich::{ATOM, Mark, Object};
+use crate::rich::Mark;
 use crate::row::Kind;
+pub use copying::Clipboard;
 use element::{Flow, NoteElement};
 use frame::Frame;
 pub use layout::ROOM;
 use layout::{Layouts, Marked};
+pub use menu::MenuOn;
 use overlay::{ListKey, Menu, Suggest};
 pub use overlay::{Notes, Suggestion, Texts};
 pub use pictures::{Picture, Pictures};
@@ -50,7 +57,9 @@ actions!(
         Bullets,
         Code,
         CodeBlock,
+        /// Copies what is selected. The app takes it when that is a picture.
         Copy,
+        /// The same, and takes it out.
         Cut,
         Delete,
         DeleteLine,
@@ -74,9 +83,12 @@ actions!(
         NoteEnd,
         NoteStart,
         Numbers,
+        OpenMenu,
         Outdent,
         PageDown,
         PageUp,
+        /// Puts in what is on the clipboard. The app takes it when it reads more
+        /// than text from there.
         Paste,
         PastePlain,
         Quote,
@@ -178,7 +190,57 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-5", Heading5, at),
         KeyBinding::new("ctrl-alt-6", Heading6, at),
         KeyBinding::new("ctrl-alt-0", Text, at),
+        KeyBinding::new("menu", OpenMenu, at),
+        KeyBinding::new("shift-f10", OpenMenu, at),
     ]);
+}
+
+/// Another key for one of the actions a person can choose the key of: `bold`,
+/// `italic`, `strike`, `code`, `link`, `checklist` or `deleteLine`. `None`
+/// for any other, or a `key` that is none.
+#[must_use]
+pub fn bound(action: &str, key: &str) -> Option<KeyBinding> {
+    fn bind(key: &'static str, action: impl Action) -> KeyBinding {
+        KeyBinding::new(key, action, Some(CONTEXT))
+    }
+    // GPUI only takes a name that lasts, and ends the app on one it cannot
+    // read. A few bytes for each key someone chooses
+    let key: &'static str = key.to_owned().leak();
+    let mut strokes = key.split_whitespace().peekable();
+    if strokes.peek().is_none() || !strokes.all(|stroke| Keystroke::parse(stroke).is_ok()) {
+        return None;
+    }
+    Some(match action {
+        "bold" => bind(key, Bold),
+        "italic" => bind(key, Italic),
+        "strike" => bind(key, Strike),
+        "code" => bind(key, Code),
+        "link" => bind(key, Link),
+        "checklist" => bind(key, Tasks),
+        "deleteLine" => bind(key, DeleteLine),
+        _ => return None,
+    })
+}
+
+/// How wide the lines of a note get in the room there is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Measure {
+    /// No narrower than this, as long as there is room.
+    pub least: Pixels,
+    /// No wider than this.
+    pub most: Pixels,
+    /// The part of the room the lines take between the two.
+    pub part: f32,
+}
+
+impl Measure {
+    /// The width of the lines in `room`, `margin` left free on each side.
+    fn width(&self, room: Pixels, margin: Pixels) -> Pixels {
+        (room * self.part)
+            .max(self.least)
+            .min(self.most)
+            .min(room - margin * 2.)
+    }
 }
 
 /// The colours and fonts of a note.
@@ -194,8 +256,8 @@ pub struct Look {
     pub size: Pixels,
     /// The height of a line, in sizes of the words.
     pub leading: f32,
-    /// The widest the lines get.
-    pub measure: Pixels,
+    /// How wide the lines get.
+    pub measure: Measure,
     /// Said in an empty note.
     pub placeholder: SharedString,
     /// The words.
@@ -293,15 +355,37 @@ impl CodeColors {
 }
 
 /// What the app around the editor may want to know.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum EditorEvent {
     /// The note's Markdown changed.
     Changed,
     /// A link was followed.
-    OpenLink(String),
-    /// The keys for a link were pressed: ask for its address and give it to
-    /// [`Editor::set_link`]. The address it has, empty for none.
-    AskLink(String),
+    OpenLink {
+        /// Its address.
+        url: String,
+        /// With Ctrl held: it was meant, and need not be asked about.
+        at_once: bool,
+        /// Where in the window, for a menu.
+        position: Point<Pixels>,
+    },
+    /// A link is wanted: ask for its address.
+    AskLink {
+        /// The address it has, empty for none.
+        url: String,
+        /// There are no words to link: ask for them too, and give both to
+        /// [`Editor::put_link`]. Else the address is for
+        /// [`Editor::set_link`].
+        text_too: bool,
+        /// Where in the window the words are, to leave them in sight.
+        around: Bounds<Pixels>,
+    },
+    /// The menu was asked for, with the mouse or a key.
+    Menu {
+        /// Where in the window.
+        position: Point<Pixels>,
+        /// What it is about.
+        on: MenuOn,
+    },
     /// A link to a note was followed: its title, empty for this one, and the
     /// heading in it.
     OpenNote(String, String),
@@ -343,6 +427,7 @@ pub struct Editor {
     /// The last change was something typed.
     typed: bool,
     gliding: caret::Gliding,
+    room: room::Room,
     tables: table::Tables,
     /// How high each row is about to be, for the note at a version and a width.
     guessed: RefCell<Option<element::Guesses>>,
@@ -351,8 +436,14 @@ pub struct Editor {
     flows: HashMap<usize, Flow>,
     source_of_pictures: Option<Rc<dyn Pictures>>,
     pictures: HashMap<String, Picture>,
-    /// The picture held, or its handle.
+    /// The picture held, its handle, or the words selected.
     held: Option<handles::Held>,
+    /// The button went down here, and may be let go as a click.
+    pressed: Option<pointer::Pressed>,
+    /// Where what the app carries over the note would land.
+    dropping: Option<Place>,
+    /// What the menu was last asked for.
+    asked: Option<menu::Asked>,
     /// What of a picture is under the pointer.
     under: handles::Under,
     /// What is searched, and its matches: the row and where in it.
@@ -367,6 +458,11 @@ pub struct Editor {
     dismissed: Option<Place>,
     /// A link was just put in with a space after it, the caret here.
     spaced: Option<Place>,
+    /// The caret was put somewhere since the note was opened.
+    placed: bool,
+    clipboard: Option<Rc<dyn Clipboard>>,
+    /// What the buttons show for what is selected in the note at a version.
+    lit: RefCell<Option<menu::Lit>>,
 }
 
 impl EventEmitter<EditorEvent> for Editor {}
@@ -400,6 +496,7 @@ impl Editor {
             smooth: true,
             typed: false,
             gliding: caret::Gliding::default(),
+            room: room::Room::default(),
             tables: table::Tables::default(),
             guessed: RefCell::default(),
             shifts: Vec::new(),
@@ -407,6 +504,9 @@ impl Editor {
             source_of_pictures: None,
             pictures: HashMap::new(),
             held: None,
+            pressed: None,
+            dropping: None,
+            asked: None,
             under: handles::Under::default(),
             finder: None,
             found: Vec::new(),
@@ -417,6 +517,9 @@ impl Editor {
             suggest: None,
             dismissed: None,
             spaced: None,
+            placed: false,
+            clipboard: None,
+            lit: RefCell::default(),
         };
         editor.hold_caret(cx);
         editor
@@ -436,8 +539,15 @@ impl Editor {
 
     /// Opens another note.
     pub fn open(&mut self, source: impl Into<String>, cx: &mut Context<Self>) {
+        let typing = self.editing.typing;
         self.editing = Editing::new(source);
+        self.editing.typing = typing;
         self.top = (0, px(0.));
+        self.scrolled = px(0.);
+        self.reveal = false;
+        self.show = None;
+        self.placed = false;
+        self.lit.take();
         self.frame = None;
         self.selecting = false;
         self.marked = None;
@@ -468,6 +578,12 @@ impl Editor {
     pub fn set_pictures(&mut self, source: Rc<dyn Pictures>, cx: &mut Context<Self>) {
         self.source_of_pictures = Some(source);
         self.pictures.clear();
+        cx.notify();
+    }
+
+    /// Changes what typing turns into something else.
+    pub fn set_typing(&mut self, typing: Typing, cx: &mut Context<Self>) {
+        self.editing.typing = typing;
         cx.notify();
     }
 
@@ -516,6 +632,9 @@ impl Editor {
     /// others now.
     fn let_all_go(&mut self) {
         self.held = None;
+        self.pressed = None;
+        self.dropping = None;
+        self.asked = None;
         self.menu = None;
         self.suggest = None;
         self.dismissed = None;
@@ -639,14 +758,24 @@ impl Editor {
     /// Scrolls to the heading `named`, case aside. False when there is none.
     pub fn show_heading(&mut self, named: &str, cx: &mut Context<Self>) -> bool {
         let wanted = named.trim().to_lowercase();
-        let row = self.editing.document().rows().position(|row| {
-            matches!(row.kind, Kind::Heading(_)) && row.rich.said().trim().to_lowercase() == wanted
-        });
+        self.show_heading_that(|heading| heading.trim().to_lowercase() == wanted, cx)
+    }
+
+    fn show_heading_that(&mut self, is: impl Fn(&str) -> bool, cx: &mut Context<Self>) -> bool {
+        let row = self
+            .editing
+            .document()
+            .rows()
+            .position(|row| matches!(row.kind, Kind::Heading(_)) && is(&row.rich.said()));
         if let Some(row) = row {
-            self.top = (row, px(0.));
-            cx.notify();
+            self.go_to_place((row, px(0.)), cx);
         }
         row.is_some()
+    }
+
+    /// Brings a row in sight.
+    fn show_row(&mut self, row: usize) {
+        self.show = Some(Place { row, at: 0 });
     }
 
     /// The part of a row that is drawn otherwise for now.
@@ -727,6 +856,12 @@ impl Editor {
     /// The caret is somewhere else.
     fn moved(&mut self, cx: &mut Context<Self>) {
         self.marked = None;
+        self.placed = true;
+        self.room.whole_head = false;
+        if matches!(self.held, Some(handles::Held::Words(_))) {
+            // others are selected now
+            self.held = None;
+        }
         self.look_for_notes(cx);
         self.reveal = true;
         self.hold_caret(cx);
@@ -735,6 +870,7 @@ impl Editor {
 
     fn go(&mut self, step: Step, extend: bool, cx: &mut Context<Self>) {
         self.change(cx, |editing| editing.go(step, extend));
+        self.room.whole_head = step == Step::Start;
     }
 
     /// Up and Down, by what is seen: a wrapped row has several lines.
@@ -771,6 +907,20 @@ impl Editor {
         self.editing.select(anchor, place);
         self.aim = aim;
         self.moved(cx);
+        self.room.whole_head = lines < 0 && self.on_first_line(window);
+    }
+
+    /// Whether nothing is above the caret's line.
+    fn on_first_line(&mut self, window: &mut Window) -> bool {
+        let head = self.editing.selection().head;
+        let first = match self.editing.document().row(head.row).kind {
+            Kind::Cell { line: 0, column } => column == head.row,
+            _ => head.row == 0,
+        };
+        first
+            && self
+                .laid(head.row, window)
+                .is_some_and(|(layout, _)| layout.line_at(head.at) == 0)
     }
 
     /// The place on the line under or above `place`, and where it aims.
@@ -896,296 +1046,6 @@ impl Editor {
         #[expect(clippy::cast_possible_truncation, reason = "a screen has few lines")]
         let lines = (height / line) as isize;
         (lines - 1).max(1)
-    }
-
-    // --- the pointer
-
-    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
-        let Some(frame) = &self.frame else {
-            return;
-        };
-        if let Some(bar) = frame.bar.as_ref().filter(|bar| bar.at(event.position)) {
-            // beside the bar, it comes under the pointer
-            let held = if bar
-                .thumb
-                .contains(&point(bar.thumb.center().x, event.position.y))
-            {
-                event.position.y - bar.thumb.top()
-            } else {
-                bar.thumb.size.height / 2.
-            };
-            self.dragging = Some(held);
-            return self.drag_bar(event.position.y, cx);
-        }
-        // an input method goes on composing where it is, whatever is clicked
-        if self.marked.is_some() {
-            return;
-        }
-        // it is over all the rest
-        if self.press_picture(event, cx) {
-            return;
-        }
-        let Some(frame) = self.seen() else {
-            return;
-        };
-        if let Some(row) = frame.checkbox(event.position) {
-            return self.change(cx, |editing| editing.tick(row));
-        }
-        if let Some(code) = frame.language_at(event.position) {
-            let row = code.index;
-            return self.ask_language(row, cx);
-        }
-        let under = frame.under(event.position);
-        let place = frame.place(event.position);
-        if !event.modifiers.shift
-            && event.click_count == 1
-            && let Some((title, heading)) = self.note_at(event.position)
-        {
-            cx.emit(EditorEvent::OpenNote(title, heading));
-            return;
-        }
-        if event.modifiers.control
-            && let Some(url) = self.link_at(event.position)
-        {
-            cx.emit(EditorEvent::OpenLink(url));
-            return;
-        }
-        self.selecting = event.click_count == 1;
-        let extend = event.modifiers.shift;
-        self.change(cx, |editing| match event.click_count {
-            // under the note, a click goes on writing
-            1 if under && !extend => editing.write_at_end(),
-            1 => editing.select(
-                if extend {
-                    editing.selection().anchor
-                } else {
-                    place
-                },
-                place,
-            ),
-            2 => editing.select_word(place),
-            _ => editing.select_row(place),
-        });
-    }
-
-    fn drag_bar(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        let (Some(held), Some(frame)) = (self.dragging, &self.frame) else {
-            return;
-        };
-        if let Some(part) = frame.bar.as_ref().map(|bar| bar.part(y - held)) {
-            self.go_to_part(part, frame.width);
-            cx.notify();
-        }
-    }
-
-    fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.dragging = None;
-        }
-        if self.dragging.is_some() {
-            return self.drag_bar(event.position.y, cx);
-        }
-        if self.held.is_some() {
-            return self.drag_picture(event, cx);
-        }
-        if !self.selecting {
-            return self.point_at(event.position, event.modifiers.alt, cx);
-        }
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.selecting = false;
-            return;
-        }
-        let Some(frame) = self.seen() else {
-            return;
-        };
-        let place = frame.place(event.position);
-        self.follow(event.position.y);
-        let anchor = self.editing.selection().anchor;
-        self.editing.select(anchor, place);
-        self.look_for_notes(cx);
-        self.hold_caret(cx);
-        cx.notify();
-    }
-
-    /// What was drawn last, when the note is still what it shows: after a
-    /// change its rows are others until the next frame.
-    fn seen(&self) -> Option<&Frame> {
-        let version = self.editing.version();
-        self.frame.as_ref().filter(|frame| frame.version == version)
-    }
-
-    /// Past an edge, the note follows the pointer.
-    fn follow(&mut self, y: Pixels) {
-        let Some(frame) = &self.frame else {
-            return;
-        };
-        let over = y - frame.bounds.bottom();
-        let above = y - frame.bounds.top();
-        if over > px(0.) {
-            self.scrolled += over.min(px(40.));
-        } else if above < px(0.) {
-            self.scrolled += above.max(px(-40.));
-        }
-    }
-
-    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.selecting = false;
-        self.dragging = None;
-        self.drop_picture(event, cx);
-    }
-
-    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let line = self.look.size * self.look.leading;
-        let mut delta = event.delta.pixel_delta(line);
-        if event.modifiers.shift && delta.x == px(0.) {
-            delta = point(delta.y, px(0.));
-        }
-        // sideways it moves the block under the pointer
-        if delta.x.abs() > delta.y.abs() {
-            self.scroll_block(event.position, delta.x);
-        } else {
-            self.scrolled -= delta.y;
-        }
-        cx.notify();
-    }
-
-    fn scroll_block(&mut self, position: Point<Pixels>, by: Pixels) {
-        let Some(frame) = self.seen() else {
-            return;
-        };
-        let Some(drawn) = frame.at(position) else {
-            return;
-        };
-        let (row, now, over) = match drawn.layout.row.kind {
-            Kind::Code => {
-                let left = frame.left + drawn.layout.inset;
-                let seen = frame.width - drawn.layout.inset - drawn.layout.room.side;
-                (drawn.index, left - drawn.words.x, drawn.layout.wide - seen)
-            }
-            Kind::Cell { .. } => {
-                let table = frame.tables.iter().rev().find(|t| t.first <= drawn.index);
-                let Some(table) = table else {
-                    return;
-                };
-                let left = frame.left + table.layout.inset;
-                let seen = frame.width - table.layout.inset;
-                (
-                    table.first,
-                    left - table.origin.x,
-                    table.layout.width - seen,
-                )
-            }
-            _ => return,
-        };
-        self.set_shift(row, (now - by).clamp(px(0.), over.max(px(0.))));
-    }
-
-    /// The note that the link under the pointer leads to, and the heading.
-    fn note_at(&self, position: Point<Pixels>) -> Option<(String, String)> {
-        let (place, on_text) = self.seen()?.exact(position)?;
-        let row = self.editing.document().row(place.row);
-        // the caret may be past the sign when the pointer is on its half
-        let sign = |at: usize| {
-            row.rich
-                .stretches()
-                .find(|(range, _)| range.contains(&at))
-                .and_then(|(_, style)| style.atom.clone())
-        };
-        let before = place.at.checked_sub(ATOM.len_utf8());
-        let atoms = [sign(place.at), before.and_then(sign)];
-        let over = atoms
-            .into_iter()
-            .flatten()
-            .find_map(|atom| match &atom.object {
-                Object::Note { title, heading, .. } => Some((title.clone(), heading.clone())),
-                _ => None,
-            });
-        let boxes = over.is_some() && on_text && self.over_note(position, place);
-        over.filter(|_| boxes)
-    }
-
-    fn over_note(&self, position: Point<Pixels>, place: Place) -> bool {
-        let Some(drawn) = self.frame.as_ref().and_then(|frame| frame.row(place.row)) else {
-            return false;
-        };
-        let inside = position - drawn.words;
-        let size = ATOM.len_utf8();
-        [Some(place.at), place.at.checked_sub(size)]
-            .into_iter()
-            .flatten()
-            .filter(|at| {
-                let rest = drawn.layout.row.rich.text().get(*at..);
-                rest.is_some_and(|rest| rest.starts_with(ATOM))
-            })
-            .any(|at| {
-                let boxes = drawn.layout.boxes(&(at..at + size), false);
-                boxes
-                    .into_iter()
-                    .any(|(at, size)| Bounds::new(at, size).contains(&inside))
-            })
-    }
-
-    /// The address of the link under the pointer.
-    fn link_at(&self, position: Point<Pixels>) -> Option<String> {
-        let (place, on_text) = self.seen()?.exact(position)?;
-        let row = self.editing.document().row(place.row);
-        on_text
-            .then(|| row.rich.style_after(place.at).link)
-            .flatten()
-            .map(|link| link.url.clone())
-    }
-
-    // --- the clipboard
-
-    fn copy(&mut self, cx: &mut Context<Self>) {
-        if !self.editing.selection().is_caret() {
-            // what it is in Markdown goes with it, for a paste in a note
-            let text = self.editing.selected_text();
-            let markdown = self.editing.selected_markdown();
-            let item = ClipboardItem::new_string_with_metadata(text, markdown);
-            cx.write_to_clipboard(item);
-        }
-    }
-
-    fn cut(&mut self, cx: &mut Context<Self>) {
-        if !self.editing.selection().is_caret() {
-            self.copy(cx);
-            self.change(cx, |editing| drop(editing.cut()));
-        }
-    }
-
-    fn paste_text(&mut self, plain: bool, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else {
-            return;
-        };
-        let own = item.metadata().cloned();
-        let Some(text) = item.text() else {
-            return;
-        };
-        let text = text.replace("\r\n", "\n").replace(['\u{c}', '\u{b}'], "\n");
-        self.change(cx, |editing| match own {
-            // code takes it as it is
-            _ if !editing.takes_markdown() => editing.paste(&text),
-            Some(markdown) if !plain => editing.paste_markdown(&markdown),
-            _ if !plain && clipboard::looks_like_markdown(&text) => editing.paste_markdown(&text),
-            _ if text.contains('\n') => editing.paste_markdown(&clipboard::from_plain(&text)),
-            _ => editing.paste(&text),
-        });
-    }
-
-    /// Puts in what was copied from a page or a document. `plain` is the text
-    /// that came with it.
-    pub fn paste_html(&mut self, html: &str, plain: Option<&str>, cx: &mut Context<Self>) {
-        self.change(cx, |editing| match plain {
-            Some(plain) if !editing.takes_markdown() => editing.paste(plain),
-            _ => editing.paste_markdown(&clipboard::from_html(html, plain)),
-        });
-    }
-
-    fn ask_link(&mut self, cx: &mut Context<Self>) {
-        let url = self.editing.link().map(|(link, _)| link.url.clone());
-        cx.emit(EditorEvent::AskLink(url.unwrap_or_default()));
     }
 
     // --- the caret's row in UTF-16, as input methods count
@@ -1360,14 +1220,17 @@ type Run = fn(&mut Editor, &mut Window, &mut Context<Editor>);
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let speech = speech::Speech::of(&self.editing, window);
+        // the note's own keys, name and mouse. What is drawn is beside it, not
+        // in it: a field at the head of the note has other keys
         let element = div()
             .id("note")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .relative()
-            .size_full()
+            .absolute()
+            .inset_0()
             .cursor(self.cursor())
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::right_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll))
@@ -1379,13 +1242,17 @@ impl Render for Editor {
             Delete => (|this, _, cx| this.change(cx, |e| e.delete(false))) as Run,
             DeleteWord => (|this, _, cx| this.change(cx, |e| e.delete(true))) as Run,
             Enter => (|this, _, cx| if !this.list_key(ListKey::Pick, cx) { this.change(cx, Editing::enter); }) as Run,
-            Escape => (|this, _, cx| { this.list_key(ListKey::Close, cx); }) as Run,
+            Escape => (|this, _, cx| if !this.escape(cx) { cx.propagate(); }) as Run,
             DeleteLine => (|this, _, cx| this.change(cx, Editing::delete_line)) as Run,
             LineBreak => (|this, _, cx| this.change(cx, Editing::line_break)) as Run,
             Indent => (|this, _, cx| if !this.list_key(ListKey::Pick, cx) {
                 this.change(cx, |e| if !e.next_cell(false) && !e.indent() { e.insert("\t"); });
             }) as Run,
-            Outdent => (|this, _, cx| this.change(cx, |e| if !e.next_cell(true) { e.outdent(); })) as Run,
+            Outdent => (|this, _, cx| {
+                let mut used = false;
+                this.change(cx, |e| used = e.next_cell(true) || e.outdent());
+                if !used { cx.propagate(); }
+            }) as Run,
             Left => (|this, _, cx| this.go(Step::Left, false, cx)) as Run,
             Right => (|this, _, cx| this.go(Step::Right, false, cx)) as Run,
             WordLeft => (|this, _, cx| this.go(Step::WordLeft, false, cx)) as Run,
@@ -1417,8 +1284,8 @@ impl Render for Editor {
             SelectAll => (|this, _, cx| this.change(cx, Editing::select_all)) as Run,
             Copy => (|this, _, cx| this.copy(cx)) as Run,
             Cut => (|this, _, cx| this.cut(cx)) as Run,
-            Paste => (|this, _, cx| this.paste_text(false, cx)) as Run,
-            PastePlain => (|this, _, cx| this.paste_text(true, cx)) as Run,
+            Paste => (|this, _, cx| this.paste(false, cx)) as Run,
+            PastePlain => (|this, _, cx| this.paste(true, cx)) as Run,
             Undo => (|this, _, cx| this.change(cx, |e| { e.undo(); })) as Run,
             Redo => (|this, _, cx| this.change(cx, |e| { e.redo(); })) as Run,
             Bold => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Bold))) as Run,
@@ -1427,7 +1294,8 @@ impl Render for Editor {
             Code => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Code))) as Run,
             Underline => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Underline))) as Run,
             CodeBlock => (|this, _, cx| this.change(cx, Editing::toggle_code_block)) as Run,
-            Link => (|this, _, cx| this.ask_link(cx)) as Run,
+            Link => (|this, _, cx| if !this.asks_link(cx) { cx.propagate(); }) as Run,
+            OpenMenu => (|this, _, cx| this.open_menu(cx)) as Run,
             Bullets => (|this, _, cx| this.change(cx, |e| e.toggle_list(List::Bullets))) as Run,
             Numbers => (|this, _, cx| this.change(cx, |e| e.toggle_list(List::Numbers))) as Run,
             Tasks => (|this, _, cx| this.change(cx, |e| e.toggle_list(List::Tasks))) as Run,
@@ -1441,7 +1309,10 @@ impl Render for Editor {
             Text => (|this, _, cx| this.change(cx, Editing::make_text)) as Run,
         );
         let buttons = self.named_buttons(cx);
-        element
+        div()
+            .relative()
+            .size_full()
+            .child(element)
             .child(NoteElement {
                 editor: cx.entity(),
             })

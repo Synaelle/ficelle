@@ -76,9 +76,24 @@ pub(super) struct Frame {
     pub tables: Vec<DrawnTable>,
     pub pictures: Vec<DrawnPicture>,
     pub bar: Option<Bar>,
+    /// The top left of the head and of the foot, out of sight or not.
+    pub ends: (Point<Pixels>, Point<Pixels>),
+    /// The top and the bottom of the room between them.
+    pub words: (Pixels, Pixels),
 }
 
 impl Frame {
+    /// Whether `position` is on the note, not on its head nor its foot.
+    pub fn over_note(&self, position: Point<Pixels>) -> bool {
+        self.bounds.contains(&position) && position.y >= self.words.0 && position.y < self.words.1
+    }
+
+    /// Whether `position` is on its rows or under them, not beside them.
+    pub fn over_column(&self, position: Point<Pixels>) -> bool {
+        let across = self.left..self.left + self.width;
+        self.over_note(position) && across.contains(&position.x)
+    }
+
     /// The row at `position`, a cell by how far right it is.
     pub fn at(&self, position: Point<Pixels>) -> Option<&Drawn> {
         let past = self

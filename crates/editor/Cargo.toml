@@ -10,8 +10,9 @@ license = "AGPL-3.0-or-later"
 [dependencies]
 gpui.workspace = true
 # reads the Markdown. The one GPUI Kit brings (`markdown`) panics on a code
-# fence left open in a list. The default features are its command line
-pulldown-cmark = { version = "0.13.6", default-features = false }
+# fence left open in a list. Its writer of HTML is for what is copied into
+# other apps, the other default feature is its command line
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 unicode-segmentation = "1.13.3"
 
 [dev-dependencies]

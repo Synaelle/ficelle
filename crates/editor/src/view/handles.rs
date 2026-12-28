@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A picture that is selected: what is drawn around it, what its sides do
-//! when they are pulled, and how it is carried somewhere else.
+//! when they are pulled, and how it is carried somewhere else. Words selected
+//! are carried the same way.
 
 mod bar;
 
@@ -23,8 +24,9 @@ use crate::row::Row;
 /// The smallest a picture is made, wide and high.
 const LEAST: (Pixels, Pixels) = (px(48.), px(32.));
 
-/// How far the pointer goes before a picture comes with it: less is a click.
-const SLOP: f64 = 4.;
+/// How far the pointer goes before what is held comes with it: no more is a
+/// click.
+pub(super) const SLOP: f64 = 4.;
 
 /// Around a handle, a press still takes it.
 const NEAR: f32 = 3.;
@@ -93,27 +95,43 @@ pub(super) enum Under {
     /// None of it.
     #[default]
     Text,
+    /// A link to a note.
+    Note,
     Picture(Place),
     Grip(Grip),
     /// The bar over it, and the button there.
     Bar(Option<Wrap>),
 }
 
-/// A picture that the button is down on.
+/// What the button is down on.
 pub(super) enum Held {
-    /// All of it, to be put somewhere else.
+    /// The words selected, to be put somewhere else.
+    Words(Carried),
+    /// All of a picture, for the same.
     Whole(Carried),
     /// One of its handles.
     Side(Pulled),
 }
 
 pub(super) struct Carried {
-    at: Place,
+    /// Where it was taken.
+    pub at: Place,
     from: Point<Pixels>,
     /// It is past the first few pixels.
-    moving: bool,
+    pub moving: bool,
     /// Where it lands.
     to: Option<Place>,
+}
+
+impl Carried {
+    pub fn new(at: Place, from: Point<Pixels>) -> Self {
+        Self {
+            at,
+            from,
+            moving: false,
+            to: None,
+        }
+    }
 }
 
 pub(super) struct Pulled {
@@ -247,6 +265,14 @@ impl Editor {
             && self.editing.image(selected.start).is_some()
     }
 
+    /// The address of the picture that is selected alone.
+    #[must_use]
+    pub fn picked_image(&self) -> Option<&str> {
+        let at = self.editing.selection().range().start;
+        let image = self.editing.image(at).filter(|_| self.picks());
+        image.map(|image| &*image.url)
+    }
+
     /// How the picture at `at` is shown while its handle is held.
     pub(super) fn pulled(&self, at: Place) -> Option<Stand> {
         match &self.held {
@@ -279,7 +305,7 @@ impl Editor {
         }
     }
 
-    fn under(&self, position: Point<Pixels>, alt: bool) -> Under {
+    pub(super) fn under(&self, position: Point<Pixels>, alt: bool) -> Under {
         let Some(frame) = self.seen() else {
             return Under::Text;
         };
@@ -306,7 +332,9 @@ impl Editor {
         let picture = frame.picture(position);
         picture
             .filter(|drawn| frame.seen(drawn.at.row).contains(&position))
-            .map_or(Under::Text, |drawn| Under::Picture(drawn.at))
+            .map(|drawn| Under::Picture(drawn.at))
+            .or_else(|| self.note_at(position).map(|_| Under::Note))
+            .unwrap_or_default()
     }
 
     /// The pointer is somewhere else, or Alt went down or up.
@@ -321,6 +349,7 @@ impl Editor {
     pub(super) fn cursor(&self) -> CursorStyle {
         match self.under {
             Under::Text => CursorStyle::IBeam,
+            Under::Note => CursorStyle::PointingHand,
             Under::Picture(_) | Under::Bar(_) => CursorStyle::Arrow,
             Under::Grip(grip) => grip.cursor(),
         }
@@ -330,21 +359,12 @@ impl Editor {
     /// one selected. False when there is none.
     pub(super) fn press_picture(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
         match self.under(event.position, event.modifiers.alt) {
-            Under::Text => false,
+            Under::Text | Under::Note => false,
             // it is selected with the words up to it
             Under::Picture(_) if event.modifiers.shift => false,
             Under::Picture(at) => {
-                let end = Place {
-                    at: at.at + ATOM.len_utf8(),
-                    ..at
-                };
-                self.change_in_sight(cx, |editing| editing.select(at, end));
-                self.held = Some(Held::Whole(Carried {
-                    at,
-                    from: event.position,
-                    moving: false,
-                    to: None,
-                }));
+                self.pick(at, cx);
+                self.held = Some(Held::Whole(Carried::new(at, event.position)));
                 true
             }
             Under::Grip(grip) => {
@@ -379,7 +399,7 @@ impl Editor {
 
     /// Changes the note where it is seen: it does not scroll to the caret,
     /// which would take what is held from under the pointer.
-    fn change_in_sight(
+    pub(super) fn change_in_sight(
         &mut self,
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut crate::edit::Editing),
@@ -389,7 +409,7 @@ impl Editor {
     }
 
     /// Places the picture selected otherwise in the text.
-    fn set_wrap(&mut self, wrap: Wrap, cx: &mut Context<Self>) {
+    pub fn set_wrap(&mut self, wrap: Wrap, cx: &mut Context<Self>) {
         let at = self.editing.selection().range().start;
         let Some(image) = self.editing.image(at).filter(|image| image.wrap != wrap) else {
             return;
@@ -401,22 +421,23 @@ impl Editor {
         self.change_in_sight(cx, |editing| editing.set_image(at, image));
     }
 
-    pub(super) fn drag_picture(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    pub(super) fn drag_held(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
             // let go of where nothing told of it
             return self.let_go(cx);
         }
         self.drag_to(event.position, event.modifiers, cx);
-        if matches!(&self.held, Some(Held::Whole(carried)) if carried.moving) {
-            self.follow(event.position.y);
+        if matches!(&self.held, Some(Held::Whole(carried) | Held::Words(carried)) if carried.moving)
+        {
+            self.follow_pointer(event.position.y);
         }
     }
 
     fn drag_to(&mut self, position: Point<Pixels>, keys: Modifiers, cx: &mut Context<Self>) {
         let landing = self.landing(position, keys.control);
         match &mut self.held {
-            Some(Held::Whole(carried)) => {
-                carried.moving |= (position - carried.from).magnitude() >= SLOP;
+            Some(Held::Whole(carried) | Held::Words(carried)) => {
+                carried.moving |= (position - carried.from).magnitude() > SLOP;
                 if !carried.moving {
                     return;
                 }
@@ -432,18 +453,23 @@ impl Editor {
         cx.notify();
     }
 
-    /// Where the picture carried would go at `position`: nowhere when it is
-    /// there already, or where there are no words.
+    /// Where what is carried would go at `position`: nowhere when it is there
+    /// already, or for a picture where there are no words.
     fn landing(&self, position: Point<Pixels>, copies: bool) -> Option<Place> {
-        let Some(Held::Whole(carried)) = &self.held else {
-            return None;
-        };
         let frame = self.seen()?;
         let to = frame.place(position);
+        let carried = match &self.held {
+            Some(Held::Words(_)) => {
+                let lands = frame.over_note(position) && self.editing.lands(to, copies);
+                return lands.then_some(to);
+            }
+            Some(Held::Whole(carried)) => carried,
+            _ => return None,
+        };
         let stays = to.row == carried.at.row
             && (carried.at.at..=carried.at.at + ATOM.len_utf8()).contains(&to.at);
         let fits = self.editing.document().row(to.row).styled();
-        (frame.bounds.contains(&position) && fits && (copies || !stays)).then_some(to)
+        (frame.over_note(position) && fits && (copies || !stays)).then_some(to)
     }
 
     /// The columns of a table are as wide as what is in them.
@@ -453,19 +479,31 @@ impl Editor {
         }
     }
 
-    fn let_go(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn let_go(&mut self, cx: &mut Context<Self>) {
         match self.held.take() {
             Some(Held::Side(side)) => self.lay_table_again(side.at.row),
-            Some(Held::Whole(_)) => {}
+            Some(Held::Whole(_) | Held::Words(_)) => {}
             None => return,
         }
         cx.notify();
     }
 
-    pub(super) fn drop_picture(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+    pub(super) fn drop_held(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
         let keys = event.modifiers;
         let to = self.landing(event.position, keys.control);
         match &self.held {
+            Some(Held::Words(carried)) if carried.moving => {
+                if let Some(to) = to {
+                    self.change_in_sight(cx, |editing| {
+                        editing.move_words(to, keys.control);
+                    });
+                }
+            }
+            // it was a click: the caret goes there
+            Some(Held::Words(carried)) => {
+                let at = carried.at;
+                self.change_in_sight(cx, |editing| editing.select(at, at));
+            }
             Some(Held::Whole(carried)) if carried.moving => {
                 let at = carried.at;
                 if let Some(to) = to {
@@ -508,7 +546,8 @@ impl Editor {
     /// What is around the picture selected alone, and where the one carried
     /// lands.
     pub(super) fn draw_handles(&self, frame: &Frame, window: &mut Window, cx: &App) {
-        if let Some(Held::Whole(carried)) = &self.held
+        let mut lands = self.dropping;
+        if let Some(Held::Whole(carried) | Held::Words(carried)) = &self.held
             && carried.moving
         {
             window.set_window_cursor_style(if window.modifiers().control {
@@ -516,10 +555,16 @@ impl Editor {
             } else {
                 CursorStyle::Arrow
             });
-            if let Some(line) = carried.to.and_then(|to| frame.caret(to)) {
-                let line = Bounds::new(line.origin, size(px(1.), line.size.height));
+            lands = carried.to;
+        }
+        if let Some(to) = lands
+            && let Some(line) = frame.caret(to)
+        {
+            let line = Bounds::new(line.origin, size(px(1.), line.size.height));
+            let bounds = frame.seen(to.row);
+            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
                 window.paint_quad(fill(line, self.look.text));
-            }
+            });
         }
         let Some(drawn) = self.picked(frame) else {
             return;

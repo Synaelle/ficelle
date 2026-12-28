@@ -276,11 +276,16 @@ impl Editing {
 
     /// Puts Markdown in as what it reads as.
     pub fn paste_markdown(&mut self, source: &str) {
+        self.act(Act::Other, |this| this.put_markdown(source));
+    }
+
+    /// The same as a part of a step.
+    pub(super) fn put_markdown(&mut self, source: &str) {
         let pasted = Document::new(source.trim_end_matches('\n'));
         let row = self.selection.range().start.row;
         let here = self.document.row(row).clone();
         if !here.styled() && here.kind != Kind::Divider {
-            return self.paste(source);
+            return self.put(source);
         }
         let first = pasted.row(0);
         let line = pasted.len() == 1 && first.kind == Kind::Paragraph && first.levels.is_empty();
@@ -294,83 +299,81 @@ impl Editing {
                 }
                 rich.append(&row.rich);
             }
-            return self.act(Act::Other, |this| this.put_rich(&rich));
+            return self.put_rich(&rich);
         }
-        self.act(Act::Other, |this| {
-            this.erase();
-            this.ids -= source.len() + 1;
-            let ids = this.ids;
-            let around = this.document.draft(this.selection.head.row).levels;
-            let mut drafts: Vec<_> = (0..pasted.len())
-                .map(|row| {
-                    let mut draft = pasted.draft(row);
-                    for level in &mut draft.levels {
-                        level.renumber(|id| id + ids);
-                    }
-                    // inside the quote or the item it is pasted in
-                    let mut levels = around.clone();
-                    super::lists::later(&mut levels);
-                    // a footnote's text can not have another in it
-                    let note = |level: &Level| matches!(level, Level::Item(item) if item.marker == Marker::Note);
-                    if levels.iter().any(note) {
-                        draft.levels.retain(|level| !note(level));
-                    }
-                    levels.append(&mut draft.levels);
-                    draft.levels = levels;
-                    draft
-                })
-                .collect();
-            let Place { row, at } = this.selection.head;
-            let here = this.document.row(row).clone();
-            let words = here.rich.len();
-            let plain = |at: usize| pasted.row(at).kind.text() && pasted.row(at).levels.is_empty();
-            let rows = row..row + 1;
-            let mut caret = Place {
-                row: row + pasted.len() - 1,
-                at: usize::MAX,
-            };
-            let (left, right) = (here.rich.slice(0..at), here.rich.slice(at..words));
-            if here.kind == Kind::Divider {
-                drafts.insert(0, this.document.draft(row));
-                caret.row += 1;
-            } else if !right.is_empty() {
-                if plain(pasted.len() - 1) {
-                    let mut rich = pasted.row(pasted.len() - 1).rich.clone();
+        self.erase();
+        self.ids -= source.len() + 1;
+        let ids = self.ids;
+        let around = self.document.draft(self.selection.head.row).levels;
+        let mut drafts: Vec<_> = (0..pasted.len())
+            .map(|row| {
+                let mut draft = pasted.draft(row);
+                for level in &mut draft.levels {
+                    level.renumber(|id| id + ids);
+                }
+                // inside the quote or the item it is pasted in
+                let mut levels = around.clone();
+                super::lists::later(&mut levels);
+                // a footnote's text can not have another in it
+                let note = |level: &Level| matches!(level, Level::Item(item) if item.marker == Marker::Note);
+                if levels.iter().any(note) {
+                    draft.levels.retain(|level| !note(level));
+                }
+                levels.append(&mut draft.levels);
+                draft.levels = levels;
+                draft
+            })
+            .collect();
+        let Place { row, at } = self.selection.head;
+        let here = self.document.row(row).clone();
+        let words = here.rich.len();
+        let plain = |at: usize| pasted.row(at).kind.text() && pasted.row(at).levels.is_empty();
+        let rows = row..row + 1;
+        let mut caret = Place {
+            row: row + pasted.len() - 1,
+            at: usize::MAX,
+        };
+        let (left, right) = (here.rich.slice(0..at), here.rich.slice(at..words));
+        if here.kind == Kind::Divider {
+            drafts.insert(0, self.document.draft(row));
+            caret.row += 1;
+        } else if !right.is_empty() {
+            if plain(pasted.len() - 1) {
+                let mut rich = pasted.row(pasted.len() - 1).rich.clone();
+                caret.at = rich.len();
+                rich.append(&right);
+                if let Some(last) = drafts.last_mut() {
+                    last.say(&rich);
+                }
+            } else {
+                let mut rest = self.document.draft(row);
+                super::lists::later(&mut rest.levels);
+                rest.kind = Kind::Paragraph;
+                rest.say(&right);
+                drafts.push(rest);
+            }
+        }
+        if here.kind != Kind::Divider {
+            let mut above = self.document.draft(row);
+            if left.is_empty() && here.levels.is_empty() {
+                // it takes the place of an empty line
+            } else if plain(0) {
+                let mut rich = left;
+                rich.append(&pasted.row(0).rich);
+                if pasted.len() == 1 {
                     caret.at = rich.len();
                     rich.append(&right);
-                    if let Some(last) = drafts.last_mut() {
-                        last.say(&rich);
-                    }
-                } else {
-                    let mut rest = this.document.draft(row);
-                    super::lists::later(&mut rest.levels);
-                    rest.kind = Kind::Paragraph;
-                    rest.say(&right);
-                    drafts.push(rest);
                 }
+                above.say(&rich);
+                drafts[0] = above;
+            } else {
+                above.say(&left);
+                drafts.insert(0, above);
+                caret.row += 1;
             }
-            if here.kind != Kind::Divider {
-                let mut above = this.document.draft(row);
-                if left.is_empty() && here.levels.is_empty() {
-                    // it takes the place of an empty line
-                } else if plain(0) {
-                    let mut rich = left;
-                    rich.append(&pasted.row(0).rich);
-                    if pasted.len() == 1 {
-                        caret.at = rich.len();
-                        rich.append(&right);
-                    }
-                    above.say(&rich);
-                    drafts[0] = above;
-                } else {
-                    above.say(&left);
-                    drafts.insert(0, above);
-                    caret.row += 1;
-                }
-            }
-            this.document.redraft(rows, &drafts);
-            this.selection = Selection::caret(this.nearest(caret));
-            this.number(caret.row.min(this.document.len() - 1));
-        });
+        }
+        self.document.redraft(rows, &drafts);
+        self.selection = Selection::caret(self.nearest(caret));
+        self.number(caret.row.min(self.document.len() - 1));
     }
 }

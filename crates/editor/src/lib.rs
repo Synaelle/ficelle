@@ -20,12 +20,13 @@ mod spring;
 mod view;
 mod write;
 
+pub use clipboard::from_html;
 pub use document::{Document, Place};
-pub use edit::{Cells, Editing, List, Selection, Side, Step, Typing};
+pub use edit::{Cells, Editing, Formats, List, Selection, Side, Step, Typing};
 pub use highlight::LANGUAGES;
 pub use rich::{ATOM, Atom, Image, Link, Mark, Object, Rich, Style, Wrap};
 pub use row::{Align, Callout, Grid, Item, Kind, Level, Marker, Row};
 pub use view::{
-    Callouts, CodeColors, Editor, EditorEvent, Look, Notes, Picture, Pictures, ROOM, Suggestion,
-    Texts, bind_keys,
+    Callouts, Clipboard, CodeColors, Copy, Cut, Editor, EditorEvent, Look, Measure, MenuOn, Notes,
+    Paste, Picture, Pictures, ROOM, Suggestion, Texts, bind_keys, bound,
 };

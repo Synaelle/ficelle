@@ -21,6 +21,8 @@ pub struct Typing {
     pub arrow: Option<char>,
     /// Whether `:smile:` becomes its emoji.
     pub emoji: bool,
+    /// Whether `- ` and `1. ` start a list. A checkbox always does.
+    pub lists: bool,
 }
 
 impl Default for Typing {
@@ -28,6 +30,7 @@ impl Default for Typing {
         Self {
             arrow: Some('➔'),
             emoji: true,
+            lists: true,
         }
     }
 }
@@ -289,6 +292,9 @@ impl Editing {
         let Some(start) = start(typed.text(), here.item().is_some()).filter(|_| plain) else {
             return false;
         };
+        if !self.typing.lists && matches!(start, Start::Item(_, None)) {
+            return false;
+        }
         // a footnote's text stands at the edge of the note, in nothing else
         if matches!(start, Start::Footnote(_)) && !here.levels.is_empty() {
             return false;
@@ -420,12 +426,28 @@ mod tests {
         editing.typing = Typing {
             arrow: Some('→'),
             emoji: false,
+            ..Typing::default()
         };
         typed(&mut editing, "a -> :tada:");
         editing.typing.arrow = None;
         typed(&mut editing, " -> <- =>");
         let row = editing.document().row(0);
         assert_eq!(row.rich.text(), "a → :tada: -> <- =>");
+    }
+
+    #[test]
+    fn lists_can_be_left_as_typed() {
+        let mut editing = Editing::new("");
+        editing.typing.lists = false;
+        typed(&mut editing, "- one");
+        assert!(editing.document().row(0).levels.is_empty());
+        assert_eq!(editing.document().row(0).rich.text(), "- one");
+        editing.enter();
+        typed(&mut editing, "1. two");
+        assert_eq!(editing.document().row(1).rich.text(), "1. two");
+        editing.enter();
+        typed(&mut editing, "[ ] three");
+        assert_eq!(editing.task(2), Some(false));
     }
 
     #[test]

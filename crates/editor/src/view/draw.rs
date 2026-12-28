@@ -215,13 +215,21 @@ impl Editor {
     }
 
     fn draw_selection(&self, drawn: &Drawn, window: &mut Window) {
+        for area in self.selected_in(drawn) {
+            window.paint_quad(fill(area, self.look.selection));
+        }
+    }
+
+    /// The boxes behind what is selected in a row. None for cells and a
+    /// picture selected alone, which show it otherwise.
+    pub(super) fn selected_in(&self, drawn: &Drawn) -> Vec<Bounds<Pixels>> {
         let selection = self.editing.selection();
         let selected = selection.range();
         let within = (selected.start.row..=selected.end.row).contains(&drawn.index);
         // a picture has its outline, and is not where its sign is in the line
         let marked = self.picks() || self.editing.cells(false).is_some();
         if selection.is_caret() || !within || marked {
-            return;
+            return Vec::new();
         }
         let from = if drawn.index == selected.start.row {
             selected.start.at
@@ -234,10 +242,9 @@ impl Editor {
         } else {
             drawn.layout.row.rich.len()
         };
-        for (at, size) in drawn.layout.boxes(&(from..to), !last) {
-            let area = Bounds::new(drawn.words + at, size);
-            window.paint_quad(fill(area, self.look.selection));
-        }
+        let boxes = drawn.layout.boxes(&(from..to), !last);
+        let placed = |(at, size)| Bounds::new(drawn.words + at, size);
+        boxes.into_iter().map(placed).collect()
     }
 
     fn draw_found(&self, drawn: &Drawn, window: &mut Window) {

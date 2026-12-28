@@ -2,6 +2,8 @@
 
 //! What is selected as Markdown, for a paste into a note.
 
+use std::collections::HashSet;
+
 use super::{Act, Editing};
 use crate::document::Place;
 use crate::rich::Rich;
@@ -36,6 +38,10 @@ impl Editing {
             } else if here.kind == Kind::Code && !whole {
                 let text = &here.rich.text()[range];
                 draft = Draft::code(draft.levels, &here.language, text);
+            } else if matches!(here.kind, Kind::Block | Kind::Math) && !whole {
+                // a part of a formula is none
+                draft = Draft::nothing(draft.levels);
+                draft.say(&here.rich.slice(range));
             }
             drafts.push(draft);
         }
@@ -48,11 +54,27 @@ impl Editing {
             .filter(|draft| matches!(draft.kind, Kind::Title | Kind::Summary))
             .filter_map(|draft| draft.levels.last().cloned())
             .collect();
+        // and an item too: set in with no bullet above, its lines would be code
+        let items: HashSet<usize> = drafts
+            .iter()
+            .flat_map(|draft| &draft.levels)
+            .filter_map(|level| match level {
+                Level::Item(item) if item.first => Some(item.id),
+                _ => None,
+            })
+            .collect();
         for draft in &mut drafts {
             draft.levels.retain(|level| match level {
                 Level::Callout(_) | Level::Fold(_) => heads.iter().any(|head| head.same(level)),
-                _ => true,
+                Level::Item(item) => items.contains(&item.id),
+                Level::Quote => true,
             });
+            for level in &mut draft.levels {
+                if let Level::Item(item) = level {
+                    // set in for the list it was in
+                    item.width -= std::mem::take(&mut item.lead);
+                }
+            }
         }
         let mut out = String::new();
         for (index, draft) in drafts.iter().enumerate() {
@@ -202,6 +224,10 @@ mod tests {
             "> [!tip] a\n> b\n\nc"
         );
         assert_eq!(copied("> [!tip] a\n> b\n\nc", (1, 0), (2, 1)), "b\n\nc");
+        assert_eq!(
+            copied("1. ab\n   - c\n\n     d", (0, 1), (2, 1)),
+            "b\n\n- c\n\n  d"
+        );
         let section = "<details>\n<summary>a</summary>\n\nb\n\n</details>";
         assert_eq!(copied(section, (0, 0), (1, 1)), section);
     }

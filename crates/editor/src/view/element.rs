@@ -6,19 +6,21 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
-    InspectorElementId, LayoutId, MouseMoveEvent, Pixels, Style, Window, point, px, relative, size,
+    InspectorElementId, LayoutId, MouseMoveEvent, Pixels, Point, Style, Window, point, px,
+    relative, size,
 };
 
 use super::Editor;
 use super::frame::{Bar, Drawn, DrawnPicture, DrawnTable, Frame};
 use super::layout::{Beside, Fit, RowLayout, scale};
 use super::pictures::{Natural, Picture, Sizes, stand};
+use super::room::Ends;
 use crate::document::Place;
 use crate::rich::{ATOM, Image, Object, Wrap};
 use crate::row::{Kind, Level, Row};
 
 /// Room around the note, in sizes of the words.
-const MARGIN: f32 = 2.;
+pub(super) const MARGIN: f32 = 2.;
 
 /// The bar's width, and its shortest length, in sizes of the words.
 const BAR: (f32, f32) = (0.4, 2.);
@@ -101,15 +103,17 @@ impl Editor {
     }
 
     /// Lays out the rows from the one at the top down to the bottom edge.
-    fn lay_out(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    /// Gives back where the head and the foot go.
+    fn lay_out(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Point<Pixels>, Point<Pixels>) {
         self.layouts.next_frame();
         self.flows.clear();
         let unit = self.look.size;
-        let margin = unit * MARGIN;
-        let width = (bounds.size.width - margin * 2.)
-            .min(self.look.measure)
-            .max(unit * 8.);
-        let left = bounds.left() + ((bounds.size.width - width) / 2.).max(margin);
+        let (left, width) = self.column(bounds);
         let count = self.editing.document().len();
         if self.top.0 >= count {
             self.top = (count - 1, px(0.));
@@ -125,6 +129,10 @@ impl Editor {
         }
         if let Some(place) = self.show.take() {
             self.bring_middle(place, bounds.size.height, width, window);
+            if self.menu.is_some() {
+                // a list is placed by what was drawn before
+                window.request_animation_frame();
+            }
         }
         let by = std::mem::take(&mut self.scrolled);
         self.scroll_by(by, bounds.size.height, width, window);
@@ -138,9 +146,23 @@ impl Editor {
             tables: Vec::new(),
             pictures: Vec::new(),
             bar: None,
+            ends: (point(left, px(0.)), point(left, bounds.bottom())),
+            words: (bounds.top(), bounds.bottom()),
         };
         self.pictures_above(&mut frame, window);
         let mut y = bounds.top() - self.top.1;
+        let over = self.over_first();
+        // out of sight it is right over the edge
+        frame.ends.0.y = if self.top.0 == 0 {
+            y
+        } else {
+            y.min(bounds.top()) - over
+        };
+        frame.words.0 = if self.has_head() {
+            (frame.ends.0.y + over).max(bounds.top())
+        } else {
+            bounds.top()
+        };
         for index in self.top.0..count {
             if y > bounds.bottom() {
                 break;
@@ -148,9 +170,15 @@ impl Editor {
             self.fetch(index, window, cx);
             y += self.margin_above(index, width, window);
             y += self.place_row(index, y, &mut frame, window);
+            if index + 1 == count && self.under_last() > px(0.) {
+                frame.ends.1.y = y;
+                frame.words.1 = y.min(bounds.bottom());
+            }
         }
         frame.bar = self.bar(bounds, width);
+        let ends = frame.ends;
         self.frame = Some(frame);
+        ends
     }
 
     /// Puts a row in the frame at `y`, and gives back its height: a cell's is
@@ -338,6 +366,14 @@ impl Editor {
         rows
     }
 
+    /// How far the note can be scrolled: its end stops half way up.
+    fn scrolls(&self, guesses: &[f32], view: Pixels) -> Pixels {
+        let line = self.look.size * self.look.leading;
+        let words = line * guesses.iter().sum::<f32>();
+        let ends = self.over_first() + self.under_last() + self.look.size * (MARGIN / 2.);
+        words + ends - view / 2.
+    }
+
     #[expect(clippy::cast_precision_loss, reason = "it is a guess")]
     fn guess(&self, width: Pixels) -> Vec<f32> {
         let letters = (width / (self.look.size * 0.5)).max(1.);
@@ -362,13 +398,14 @@ impl Editor {
         let unit = self.look.size;
         let guesses = self.guesses(width);
         let line = unit * self.look.leading;
-        let whole = line * guesses.iter().sum::<f32>() + unit * MARGIN;
-        // the end of the note can be scrolled half way up
-        let past = whole - bounds.size.height / 2.;
-        if whole <= bounds.size.height {
+        let past = self.scrolls(&guesses, bounds.size.height);
+        if past <= bounds.size.height / 2. {
             return None;
         }
-        let above = line * guesses[..self.top.0].iter().sum::<f32>() + self.top.1;
+        let mut above = line * guesses[..self.top.0].iter().sum::<f32>() + self.top.1;
+        if self.top.0 > 0 {
+            above += self.over_first();
+        }
         let track = Bounds::new(
             point(bounds.right() - unit * (BAR.0 + 0.2), bounds.top()),
             size(unit * BAR.0, bounds.size.height),
@@ -384,16 +421,20 @@ impl Editor {
     }
 
     /// Goes to a part of the note, from 0 at its top to 1.
-    pub(super) fn go_to_part(&mut self, part: f32, width: Pixels) {
+    pub(super) fn go_to_part(&mut self, part: f32, width: Pixels, view: Pixels) {
         let guesses = self.guesses(width);
-        let mut left = part * guesses.iter().sum::<f32>();
+        let line = self.look.size * self.look.leading;
+        let mut left = self.scrolls(&guesses, view) * part;
         let last = guesses.len() - 1;
         let mut row = 0;
-        while row < last && left > guesses[row] {
-            left -= guesses[row];
+        // the first row has what is over it
+        let mut high = self.over_first() + line * guesses[0];
+        while row < last && left > high {
+            left -= high;
             row += 1;
+            high = line * guesses[row];
         }
-        self.top = (row, self.look.size * self.look.leading * left);
+        self.top = (row, left);
     }
 
     /// The row laid out where it is, beside the pictures that are there.
@@ -550,7 +591,7 @@ impl Editor {
                 .sum()
         };
         let Some(above) = index.checked_sub(1) else {
-            return unit * (MARGIN / 2. + opened(0));
+            return self.over_first() + unit * opened(0);
         };
         let shared = document.shared(above, index);
         let over = document.row(above);
@@ -589,12 +630,20 @@ impl Editor {
         window: &mut Window,
     ) -> Pixels {
         let flow = self.flow(index, width, window);
-        self.plain_margin(index) + flow.clear + self.row_height(index, width, flow.beside, window)
+        let own = self.plain_margin(index)
+            + flow.clear
+            + self.row_height(index, width, flow.beside, window);
+        if index == self.last_top() {
+            own + self.under_last()
+        } else {
+            own
+        }
     }
 
     /// Moves the note under the window, no further than its ends.
     fn scroll_by(&mut self, by: Pixels, view: Pixels, width: Pixels, window: &mut Window) {
         let count = self.editing.document().len();
+        let last = self.last_top();
         let (mut row, mut offset) = self.top;
         offset += by;
         // the top is never in the middle of a line of cells
@@ -611,7 +660,7 @@ impl Editor {
         }
         loop {
             let height = self.full_height(row, width, window);
-            if offset < height || row + 1 == count {
+            if offset < height || row >= last {
                 break;
             }
             offset -= height;
@@ -676,6 +725,11 @@ impl Editor {
         let place = self.editing.selection().head;
         self.bring_across(place, width, window);
         let (caret, inside, line) = self.caret_in(place, width, window);
+        let whole = std::mem::take(&mut self.room.whole_head);
+        if whole && inside + line * 1.5 <= view {
+            self.top = (0, px(0.));
+            return;
+        }
         let (row, offset) = self.top;
         if caret < row || caret == row && inside < offset {
             self.top = (caret, (inside - line / 2.).max(px(0.)));
@@ -778,7 +832,7 @@ fn flows(row: &Row) -> bool {
 
 impl Element for NoteElement {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    type PrepaintState = Ends;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -809,12 +863,16 @@ impl Element for NoteElement {
         (): &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) {
-        self.editor.update(cx, |editor, cx| {
+    ) -> Ends {
+        let mut ends = Ends::lay(&self.editor, bounds, window, cx);
+        let places = self.editor.update(cx, |editor, cx| {
             let focused = editor.focus.is_focused(window);
             editor.wake(focused, window.is_window_active(), cx);
-            editor.lay_out(bounds, window, cx);
+            editor.set_ends(ends.heights());
+            editor.lay_out(bounds, window, cx)
         });
+        ends.place(places, bounds, window, cx);
+        ends
     }
 
     fn paint(
@@ -823,7 +881,7 @@ impl Element for NoteElement {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         (): &mut (),
-        (): &mut (),
+        ends: &mut Ends,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -844,5 +902,6 @@ impl Element for NoteElement {
             self.editor
                 .update(cx, |editor, cx| editor.draw(focused, window, cx));
         });
+        ends.paint(bounds, window, cx);
     }
 }

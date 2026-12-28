@@ -2,12 +2,14 @@
 
 //! What other apps put on the clipboard, as Markdown. A page is read the way
 //! a browser would show it and written as a note would say it: its words,
-//! lists, tables and links, without its colours and sizes.
+//! lists, tables and links, without its colours and sizes. And the other way
+//! round, what is copied from a note as a page.
 
 mod blocks;
 mod css;
 mod hints;
 mod html;
+mod out;
 mod page;
 mod table;
 #[cfg(test)]
@@ -15,6 +17,7 @@ mod tests;
 mod words;
 
 use blocks::Block;
+pub use out::to_html;
 use words::{Place, Span};
 
 /// Whether plain text was meant as Markdown.

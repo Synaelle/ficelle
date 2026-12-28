@@ -4,12 +4,15 @@
 //! rows, lists, styles, undo. Nothing here knows of a window.
 
 mod blocks;
+mod carry;
 mod copy;
 mod images;
 mod lists;
 mod outside;
+mod put;
 mod raw;
 mod rules;
+mod state;
 mod table;
 
 use std::ops::Range;
@@ -18,7 +21,10 @@ use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub use lists::List;
+pub(crate) use put::decoded;
 pub use rules::Typing;
+pub use state::Formats;
+pub(crate) use state::Target;
 pub use table::{Cells, Side};
 
 use crate::document::{Change, Document, Place};
