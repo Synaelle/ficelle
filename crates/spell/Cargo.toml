@@ -1,0 +1,46 @@
+[package]
+name = "app-spell"
+description = "Spell check for the desktop app: Windows' own checker, Hunspell dictionaries on Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+thiserror = "2.0.21"
+unicode-segmentation = "1.13.3"
+
+# the spell checker Windows has, and the languages the user set there
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+  "System_UserProfile",
+  "Win32_Globalization",
+  "Win32_System_Com",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+# many dictionaries are older than UTF-8. GPUI brings it already
+encoding_rs = "0.8.44"
+# reads the dictionaries LibreOffice and Firefox use
+spellbook = "0.4.2"
+
+[target.'cfg(not(windows))'.dev-dependencies]
+tempfile = "3.27.0"
+
+# the workspace's lints less one: it forbids unsafe code, and every call of the
+# Windows checker is. Only src/windows.rs lifts it
+[lints.cargo]
+missing_lints_inheritance = "allow"
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+assert_is_empty = "allow"
+undocumented_unsafe_blocks = "warn"
