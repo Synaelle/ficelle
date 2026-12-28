@@ -487,6 +487,7 @@ impl Preview {
             }
         });
         if let Some(err) = failure {
+            self.counts.notes = self.new_notes.len();
             return Err(err);
         }
         ended?;
