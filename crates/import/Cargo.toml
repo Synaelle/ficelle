@@ -1,0 +1,36 @@
+[package]
+name = "app-import"
+description = "Reads the exports of other notes apps and brings them in as notes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+app-core.workspace = true
+# makes Markdown of pages, as it does of what is pasted
+app-editor = { path = "../editor" }
+app-protocol.workspace = true
+base64 = "0.23.1"
+# reads pages as a browser does, however broken. The versions GPUI Kit brings
+html5ever = "0.27.0"
+markup5ever_rcdom = "0.3.0"
+# the time zone of the system, for dates that name none
+jiff = "1.1.1"
+# Evernote names a note's files by their MD5. The version Loro brings
+md5 = "0.7.0"
+regex = "1.13.1"
+# XML, for Evernote, outlines and Tomboy
+roxmltree = "0.21.3"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tar = { version = "0.4.46", default-features = false }
+tempfile = "3.27.0"
+# the version the core reads zips with
+zip = { version = "=9.6.1", default-features = false, features = ["deflate-flate2"] }
+
+[lints]
+workspace = true

@@ -212,6 +212,23 @@ impl Store {
         Ok(found)
     }
 
+    /// The notes still there that earlier imports by `importer` wrote for one
+    /// path, whose keys are the path, a line break and what tells the notes
+    /// of two exports at that path apart.
+    ///
+    /// # Errors
+    ///
+    /// Database errors.
+    pub fn imported_at(&self, importer: &str, path: &str) -> Result<Vec<NoteId>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT n.id FROM imports i JOIN notes n ON n.id = i.note_id
+             WHERE i.importer = ?1
+               AND i.source_key > ?2 || char(10) AND i.source_key < ?2 || char(11)",
+        )?;
+        let notes = stmt.query_map([importer, path], |row| row.get(0))?;
+        Ok(notes.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Writes one batch of an import in one transaction, with its sync
     /// record. Notes keep the dates of the export (now when it has none),
     /// notes it had in the trash go to the trash from now, so they stay the
@@ -479,6 +496,16 @@ mod tests {
         let keys: Vec<String> = ["1", "2", "3"].map(Into::into).to_vec();
         let known = store.imported("joplin", &keys).unwrap();
         assert_eq!(known, HashSet::from(["1".to_owned(), "2".to_owned()]));
+        let paths = ImportBatch {
+            importer: "html".into(),
+            folders: vec![],
+            notes: ["a.html\n01", "a.html\nff", "a.htm\n01", "a.html"]
+                .map(|key| note(key, None, key))
+                .to_vec(),
+        };
+        store.import_batch(&mut place, &paths).unwrap();
+        assert_eq!(store.imported_at("html", "a.html").unwrap().len(), 2);
+        assert!(store.imported_at("keep", "a.html").unwrap().is_empty());
         assert!(store.imported("notion", &keys).unwrap().is_empty());
         // a note deleted for good is imported again next time
         store.trash_note(written[0].1).unwrap();
