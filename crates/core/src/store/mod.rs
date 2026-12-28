@@ -217,12 +217,24 @@ fn list_lines(title: &str, body: &str) -> (String, String) {
 const NOTE_COLUMNS: &str =
     "id, folder_id, title, body, pinned, created_at, updated_at, trashed_at, space_id";
 
+/// What a note is called: its title, or the first line of its text.
+pub(crate) fn called<'a>(title: &'a str, first_line: &'a str) -> &'a str {
+    if title.trim().is_empty() {
+        first_line
+    } else {
+        title
+    }
+}
+
 fn note_from_row(row: &Row<'_>) -> rusqlite::Result<Note> {
+    let title: String = row.get(2)?;
+    let body: String = row.get(3)?;
     Ok(Note {
         id: row.get(0)?,
         folder_id: row.get(1)?,
-        title: row.get(2)?,
-        body: row.get(3)?,
+        first_line: list_lines(&title, &body).0,
+        title,
+        body,
         pinned: row.get(4)?,
         tags: Vec::new(),
         created_at: row.get(5)?,

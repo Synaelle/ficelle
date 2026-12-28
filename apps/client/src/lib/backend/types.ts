@@ -9,6 +9,8 @@ export interface Note {
   id: Id
   folderId: Id | null
   title: string
+  /** The first line of its text when it has no title. */
+  firstLine: string
   body: string
   pinned: boolean
   tags: string[]

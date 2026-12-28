@@ -8,8 +8,8 @@ use rusqlite::params;
 use serde::Deserialize;
 
 use super::{
-    NOTE_COLUMNS, Store, clean_text, folders, history, links, load_note, reindex, summary_from_row,
-    tags,
+    NOTE_COLUMNS, Store, called, clean_text, folders, history, links, load_note, reindex,
+    summary_from_row, tags,
 };
 use crate::error::{Error, Result};
 use crate::id::{FolderId, NoteId};
@@ -319,8 +319,12 @@ impl Store {
                 } else {
                     Ordering::Equal
                 };
-                pins.then_with(|| folder(a, b))
-                    .then_with(|| title_order(&a.title, &b.title))
+                pins.then_with(|| folder(a, b)).then_with(|| {
+                    title_order(
+                        called(&a.title, &a.first_line),
+                        called(&b.title, &b.first_line),
+                    )
+                })
             });
         }
         Ok(notes)
@@ -494,6 +498,27 @@ mod tests {
         };
         assert_eq!(ids(NoteSort::CreatedDesc), vec![a.id, c.id, b.id]);
         assert_eq!(ids(NoteSort::TitleAsc), vec![a.id, b.id, c.id]);
+    }
+
+    #[test]
+    fn a_note_without_a_title_sorts_by_its_first_line() {
+        let (mut store, _clock) = store();
+        let cherry = store.create_note(&titled("Cherry")).unwrap();
+        let banana = store
+            .create_note(&NewNote {
+                body: "# banana\n\nand more".into(),
+                ..NewNote::default()
+            })
+            .unwrap();
+        let apple = store.create_note(&titled("Apple")).unwrap();
+        assert_eq!(banana.first_line, "banana");
+        let ids: Vec<_> = store
+            .list_notes(NoteScope::All, NoteSort::TitleAsc)
+            .unwrap()
+            .into_iter()
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(ids, vec![apple.id, banana.id, cherry.id]);
     }
 
     #[test]

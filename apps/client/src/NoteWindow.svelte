@@ -8,7 +8,8 @@
   import { backend, type VaultStatus } from './lib/backend'
   import { applyDyslexicFont } from './lib/dyslexicFont'
   import { applyChosenFonts } from './lib/chosenFonts.svelte'
-  import { setLocale, systemLocale, t } from './lib/i18n.svelte'
+  import { setLocale, systemLocale } from './lib/i18n.svelte'
+  import { noteName } from './lib/noteRow'
   import Overlays from './lib/Overlays.svelte'
   import MoveTo from './workspace/MoveTo.svelte'
   import { localSync } from './lib/localSync.svelte'
@@ -67,7 +68,7 @@
   })
   // the note window's title follows the note's
   $effect(() => {
-    if (workspace.current) document.title = workspace.current.title.trim() || t('note.untitled')
+    if (workspace.current) document.title = noteName(workspace.current)
   })
 
   const stops = [

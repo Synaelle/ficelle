@@ -20,6 +20,8 @@ pub struct Note {
     pub folder_id: Option<FolderId>,
     /// Title, may be empty.
     pub title: String,
+    /// What it is called by when it has no title: the first line of its text.
+    pub first_line: String,
     /// Markdown content.
     pub body: String,
     /// Shown above other notes in lists.
@@ -183,7 +185,7 @@ pub struct NoteAttachment {
     /// The attachment.
     #[serde(flatten)]
     pub attachment: Attachment,
-    /// Its note's title.
+    /// What its note is called: its title, or the first line of its text.
     pub note_title: String,
 }
 

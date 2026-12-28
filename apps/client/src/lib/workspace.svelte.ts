@@ -282,7 +282,7 @@ class Workspace {
       this.inWindow = id
     }
     const note = await backend.getNote(id)
-    await openNoteWindow(id, note.title.trim() || t('note.untitled'))
+    await openNoteWindow(id, noteName(note))
   }
 
   private show(note: Note | null) {
@@ -328,9 +328,10 @@ class Workspace {
   coediting: () => boolean = () => false
 
   /** Another device's text for the open note, the editor patches it in. */
-  private adopt(text: { title: string; body: string }) {
+  private adopt(text: { title: string; firstLine: string; body: string }) {
     if (!this.current) return
     this.current.title = text.title
+    this.current.firstLine = text.firstLine
     this.current.body = text.body
     this.base = { title: text.title, body: text.body }
   }
@@ -439,7 +440,7 @@ class Workspace {
       this.dirty = false
       this.unsaved = false
       this.show(null)
-      if (fresh) toasts.push(fresh.title.trim() || t('note.untitled'), t('note.trashedElsewhere'))
+      if (fresh) toasts.push(noteName(fresh), t('note.trashedElsewhere'))
       return
     }
     this.current.trashedAt = fresh.trashedAt
@@ -557,7 +558,7 @@ class Workspace {
     try {
       const source = await backend.getNote(id)
       const copy = await backend.createNote({
-        title: t('note.copyTitle', { title: source.title.trim() || t('note.untitled') }),
+        title: t('note.copyTitle', { title: noteName(source) }),
         body: source.body,
         tags: source.tags,
       })
@@ -685,6 +686,7 @@ class Workspace {
           (change.body !== undefined && saved.body !== change.body)
         const queued = Object.keys(this.pending).length > 0
         this.unsaved = false
+        this.current.firstLine = saved.firstLine
         if (!queued) {
           this.current.updatedAt = saved.updatedAt
           this.dirty = false
@@ -745,7 +747,7 @@ class Workspace {
       kept = await backend.createNote(copy)
     }
     this.show(kept)
-    toasts.push(kept.title.trim() || t('note.untitled'), t('note.keptAsNew'))
+    toasts.push(noteName(kept), t('note.keptAsNew'))
     await this.refreshTagsAndNotes()
   }
 

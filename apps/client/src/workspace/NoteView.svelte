@@ -565,8 +565,9 @@
         <input
           bind:this={titleInput}
           class="title"
+          class:named={!!note.firstLine}
           spellcheck={prefs.spellcheck && !HANDHELD}
-          placeholder={t('note.untitled')}
+          placeholder={noteName({ ...note, title: '' })}
           aria-label={t('note.title')}
           value={note.title}
           oninput={(e) => workspace.edit({ title: e.currentTarget.value })}
@@ -951,6 +952,11 @@
   }
   .narrow .title {
     font-size: 26px;
+  }
+  /* no title of its own: it is called by its first line, as in the list. A
+     hint again once the caret is in it, ready for another title */
+  .title.named:not(:focus)::placeholder {
+    color: var(--color-text);
   }
   /* plain words on the page, never a box: where a note is reads as part of
      it, a click moves it */

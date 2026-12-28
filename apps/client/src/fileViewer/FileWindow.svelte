@@ -19,6 +19,7 @@
   import { parseMarkdownFile, parseTextFile } from '../lib/importing'
   import { onBack } from '../lib/back'
   import { modal } from '../lib/modal'
+  import { noteName } from '../lib/noteRow'
   import { overlay } from '../lib/overlay.svelte'
   import Overlays from '../lib/Overlays.svelte'
   import { DESKTOP } from '../lib/platform'
@@ -200,7 +201,7 @@
         : parseMarkdownFile(file.name, front + text)
       const note = await backend.createNote(parsed)
       imported = note.id
-      toasts.push(file.name, t('file.imported', { title: note.title || t('note.untitled') }))
+      toasts.push(file.name, t('file.imported', { title: noteName(note) }))
       if (startedFirst) await showInMain(note.id)
     } catch (err) {
       toasts.push(file.name, shownError(err, 'IMPORT'))

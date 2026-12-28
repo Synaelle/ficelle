@@ -20,7 +20,7 @@ use serde::Serialize;
 use crate::clock::{Timestamp, to_rfc3339};
 use crate::error::{Error, Result};
 use crate::model::{Note, NoteScope, NoteSort};
-use crate::store::{Store, tag_key};
+use crate::store::{Store, called, tag_key};
 
 /// Where attachment content comes from, by SHA-256.
 pub trait AttachmentSource {
@@ -174,7 +174,10 @@ fn export_into(
             .and_then(|t| tag_dirs.get(&tag_key(t)))
             .cloned()
             .unwrap_or_else(|| out.to_owned());
-        let file = names.claim(&dir, &format!("{}.md", safe_name(&note.title)));
+        let file = names.claim(
+            &dir,
+            &format!("{}.md", safe_name(called(&note.title, &note.first_line))),
+        );
         // files first: one renamed on disk (a name taken by another note of
         // the folder, a character the system refuses) is renamed in the text
         let renamed = export_attachments(store, &note, &dir, to, files, &mut names, &mut report)?;

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, Row, params};
 use zeroize::Zeroizing;
 
-use super::{Store, clean_text};
+use super::{Store, called, clean_text, list_lines};
 use crate::blobs::is_sha256_hex;
 use crate::clock::Timestamp;
 use crate::crypto::random_bytes;
@@ -335,15 +335,16 @@ impl Store {
             .collect::<Vec<_>>()
             .join(", ");
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {columns}, n.title FROM attachments a JOIN notes n ON n.id = a.note_id
+            "SELECT {columns}, n.title, n.body FROM attachments a JOIN notes n ON n.id = a.note_id
              WHERE a.removed_at IS NULL AND n.trashed_at IS NULL
              ORDER BY a.created_at DESC, a.id"
         ))?;
         let rows = stmt
             .query_map([], |row| {
+                let (title, body): (String, String) = (row.get(8)?, row.get(9)?);
                 Ok(NoteAttachment {
                     attachment: attachment_from_row(row)?,
-                    note_title: row.get(8)?,
+                    note_title: called(&title, &list_lines(&title, &body).0).to_owned(),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -487,20 +488,24 @@ impl Store {
     }
 
     /// Attachments whose file the server refused, for the settings: the
-    /// file's name, its note's title and the reason.
+    /// file's name, what its note is called and the reason.
     ///
     /// # Errors
     ///
     /// Database errors.
     pub fn refused_attachments(&self) -> Result<Vec<(String, String, String)>> {
         let mut stmt = self.conn.prepare(
-            "SELECT a.file_name, n.title, r.code FROM files_refused r
+            "SELECT a.file_name, n.title, r.code, n.body FROM files_refused r
              JOIN attachments a ON a.sha256 = r.sha256 AND a.removed_at IS NULL
              JOIN notes n ON n.id = a.note_id
              ORDER BY n.title, a.file_name",
         )?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .query_map([], |row| {
+                let (title, body): (String, String) = (row.get(1)?, row.get(3)?);
+                let name = called(&title, &list_lines(&title, &body).0).to_owned();
+                Ok((row.get(0)?, name, row.get(2)?))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }
