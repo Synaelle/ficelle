@@ -8,10 +8,37 @@ publish.workspace = true
 license = "AGPL-3.0-or-later"
 
 [dependencies]
+app-brand.workspace = true
+app-core.workspace = true
 app-editor = { path = "../../crates/editor" }
+# reads what a browser or Word copied, which GPUI does not give
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 gpui-kit.workspace = true
+# pictures turned the way they were taken and made smaller for the screen:
+# GPUI does neither. It has the same formats
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+# dates in the time zone of the system. The version GPUI Kit brings
+jiff = "1.1.1"
 serde.workspace = true
 serde_json.workspace = true
+# the language of the system
+sys-locale = "0.3.2"
+
+# Windows' own clock format. The features are those Windows Hello needs too:
+# each set of them builds everything drawn on the screen again
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+  "Foundation",
+  "Globalization",
+  "Globalization_DateTimeFormatting",
+  "Security_Credentials",
+  "Security_Cryptography",
+  "Storage_Streams",
+] }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile = "3.27.0"
 
 [features]
 # runs the window from a script, to test it: input and pictures of it

@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The buttons and fields that the whole app shares.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::base::ObservedElement;
+use gpui_kit::component::ElementExt;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::{
+    App, Bounds, ClickEvent, Div, ElementId, Entity, Focusable, FontWeight, IntoElement,
+    MouseButton, Pixels, RenderOnce, Role, SharedString, Stateful, TestSupportExt as _, Toggled,
+    Window, div, prelude::*, px,
+};
+
+use crate::icons::{Icon, icon};
+use crate::look::{s, skin};
+
+/// An element with a name of its own, which a test build can find.
+pub type Seen = ObservedElement<Stateful<Div>>;
+
+type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type Unfold = Rc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App)>;
+
+/// An element that tells where it is, once it is drawn.
+pub fn placed(element: Seen) -> (Rc<Cell<Bounds<Pixels>>>, Seen) {
+    let place = Rc::new(Cell::new(Bounds::default()));
+    let own = place.clone();
+    let element = element.on_prepaint(move |bounds, _, _| own.set(bounds));
+    (place, element)
+}
+
+/// What can be pressed says so with an edge when the keys are on it.
+pub fn ringed(element: Seen, cx: &App) -> Seen {
+    let accent = skin(cx).accent;
+    element.focus_visible(|this| this.border_color(accent))
+}
+
+/// A square button with only an icon. Its name is said by a screen reader
+/// and under the pointer.
+#[derive(IntoElement)]
+pub struct IconButton {
+    id: ElementId,
+    icon: Icon,
+    name: SharedString,
+    /// The key that does the same, said with the name.
+    key: Option<SharedString>,
+    side: f32,
+    size: f32,
+    lit: Option<bool>,
+    open: Option<bool>,
+    accent: bool,
+    disabled: bool,
+    keeps_focus: bool,
+    plain: bool,
+    press: Option<Press>,
+    unfold: Option<Unfold>,
+}
+
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon: Icon,
+    name: impl Into<SharedString>,
+) -> IconButton {
+    IconButton {
+        id: id.into(),
+        icon,
+        name: name.into(),
+        key: None,
+        side: 32.,
+        size: 18.,
+        lit: None,
+        open: None,
+        accent: false,
+        disabled: false,
+        keeps_focus: false,
+        plain: false,
+        press: None,
+        unfold: None,
+    }
+}
+
+impl IconButton {
+    /// For a row of text: `side` is the button's, `drawn` the icon's.
+    pub fn small(mut self, side: f32, drawn: f32) -> Self {
+        (self.side, self.size) = (side, drawn);
+        self
+    }
+
+    pub fn key(mut self, key: SharedString) -> Self {
+        self.key = Some(key).filter(|key| !key.is_empty());
+        self
+    }
+
+    /// One that is on or off.
+    pub fn lit(mut self, on: bool) -> Self {
+        self.lit = Some(on);
+        self
+    }
+
+    /// One that opens something, and whether it is open.
+    pub fn open(mut self, open: bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    pub fn accent(mut self) -> Self {
+        self.accent = true;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// With no look of its own while it is open.
+    pub fn plain(mut self) -> Self {
+        self.plain = true;
+        self
+    }
+
+    /// Opens something under the button.
+    pub fn on_unfold(
+        mut self,
+        unfold: impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.unfold = Some(Rc::new(unfold));
+        self
+    }
+
+    /// A press leaves the caret in the text.
+    pub fn keeps_focus(mut self) -> Self {
+        self.keeps_focus = true;
+        self
+    }
+
+    pub fn on_press(
+        mut self,
+        press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.press = Some(Rc::new(press));
+        self
+    }
+}
+
+impl RenderOnce for IconButton {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let look = skin(cx);
+        let (raised, text) = (look.raised, look.text);
+        let color = if self.lit == Some(true) || self.accent {
+            look.link
+        } else {
+            look.muted
+        };
+        let said = match &self.key {
+            Some(key) => format!("{} ({key})", self.name).into(),
+            None => self.name.clone(),
+        };
+        let keeps_focus = self.keeps_focus;
+        let button = div()
+            .id(self.id)
+            .test_support()
+            .role(Role::Button)
+            .aria_label(self.name)
+            .when_some(self.lit, |this, on| {
+                this.aria_toggled(if on { Toggled::True } else { Toggled::False })
+            })
+            .when_some(
+                self.open,
+                gpui_kit::StatefulInteractiveElement::aria_expanded,
+            )
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(s(self.side))
+            .rounded(s(4.))
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .text_color(color)
+            .child(icon(self.icon, s(self.size)))
+            .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx));
+        if self.disabled {
+            return button.opacity(0.5);
+        }
+        let lit = self.lit == Some(true) || self.accent;
+        let (place, button) = placed(button);
+        let button = ringed(button, cx)
+            .tab_index(0)
+            .cursor_pointer()
+            .when(self.open == Some(true) && !self.plain, |this| {
+                this.bg(raised).text_color(text)
+            })
+            .hover(|this| {
+                let this = this.bg(raised);
+                if lit { this } else { this.text_color(text) }
+            })
+            .active(|this| this.opacity(0.7))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                if keeps_focus {
+                    window.prevent_default();
+                }
+                cx.stop_propagation();
+            });
+        match (self.press, self.unfold) {
+            (Some(press), _) => button.on_click(move |event, window, cx| press(event, window, cx)),
+            (_, Some(unfold)) => {
+                button.on_click(move |_, window, cx| unfold(place.get(), window, cx))
+            }
+            _ => button,
+        }
+    }
+}
+
+/// A button with words.
+#[derive(IntoElement)]
+pub struct TextButton {
+    id: ElementId,
+    name: SharedString,
+    icon: Option<Icon>,
+    after: Option<SharedString>,
+    primary: bool,
+    small: bool,
+    tab: isize,
+    press: Option<Press>,
+}
+
+pub fn button(id: impl Into<ElementId>, name: impl Into<SharedString>) -> TextButton {
+    TextButton {
+        id: id.into(),
+        name: name.into(),
+        icon: None,
+        after: None,
+        primary: false,
+        small: false,
+        tab: 0,
+        press: None,
+    }
+}
+
+impl TextButton {
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Said after the name, muted: its key.
+    pub fn after(mut self, after: SharedString) -> Self {
+        self.after = Some(after);
+        self
+    }
+
+    pub fn primary(mut self) -> Self {
+        self.primary = true;
+        self
+    }
+
+    /// For a row of text.
+    pub fn small(mut self) -> Self {
+        self.small = true;
+        self
+    }
+
+    /// Where Tab finds it among the others: a window opens on its first.
+    pub fn tab(mut self, index: isize) -> Self {
+        self.tab = index;
+        self
+    }
+
+    pub fn on_press(
+        mut self,
+        press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.press = Some(Rc::new(press));
+        self
+    }
+}
+
+impl RenderOnce for TextButton {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let look = skin(cx).clone();
+        let primary = self.primary;
+        let (bg, edge, text) = if primary {
+            (look.accent, look.accent, look.on_accent)
+        } else {
+            (look.surface, look.edge, look.text)
+        };
+        let ring = if primary { look.text } else { look.accent };
+        let size = if self.small { 12. } else { 16. };
+        let button = div()
+            .id(self.id)
+            .test_support()
+            .role(Role::Button)
+            .aria_label(self.name.clone())
+            .tab_index(self.tab)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(s(8.))
+            .map(|this| {
+                if self.small {
+                    this.h(s(24.)).px(s(8.)).text_size(s(12.))
+                } else {
+                    this.h(s(36.)).px(s(12.)).text_size(s(14.))
+                }
+            })
+            .rounded(s(4.))
+            .border_1()
+            .border_color(edge)
+            .bg(bg)
+            .text_color(text)
+            .font_weight(FontWeight::SEMIBOLD)
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .hover(|this| {
+                if primary {
+                    this.bg(look.accent_pressed)
+                } else {
+                    this.bg(look.raised).border_color(look.muted)
+                }
+            })
+            .active(|this| this.opacity(0.8))
+            .focus_visible(|this| this.border_color(ring))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(self.icon.map(|own| icon(own, s(size))))
+            .child(self.name)
+            .children(self.after.map(|after| {
+                div()
+                    .text_size(s(12.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(if primary { look.on_accent } else { look.muted })
+                    .child(after)
+            }));
+        match self.press {
+            Some(press) => button.on_click(move |event, window, cx| press(event, window, cx)),
+            None => button,
+        }
+    }
+}
+
+/// A field with an icon before it, and a button that clears it.
+pub fn search_field(
+    id: &'static str,
+    field: &Entity<InputState>,
+    name: SharedString,
+    clear: SharedString,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let look = skin(cx);
+    let focused = field.read(cx).focus_handle(cx).is_focused(window);
+    let typed = !field.read(cx).value().is_empty();
+    let own = field.clone();
+    div()
+        .flex()
+        .items_center()
+        .gap(s(8.))
+        .h(s(36.))
+        .px(s(8.))
+        .rounded(s(4.))
+        .border_1()
+        .border_color(if focused { look.accent } else { look.edge })
+        .bg(look.surface)
+        .text_color(look.muted)
+        .child(icon(Icon::Search, s(16.)))
+        .child(plain_field(field, name).flex_1())
+        .when(typed, |this| {
+            this.child(
+                icon_button(id, Icon::Close, clear)
+                    .small(24., 14.)
+                    .on_press(move |_, window, cx| {
+                        own.update(cx, |field, cx| {
+                            field.set_value("", window, cx);
+                            field.focus(window, cx);
+                        });
+                    }),
+            )
+        })
+}
+
+/// A field with no box of its own.
+pub fn plain_field(field: &Entity<InputState>, name: SharedString) -> Input {
+    Input::new(field)
+        .appearance(false)
+        .bordered(false)
+        .focus_bordered(false)
+        .aria_label(name)
+        .px(px(0.))
+}
+
+/// A field in a box.
+pub fn boxed_field(field: &Entity<InputState>, name: SharedString) -> Input {
+    Input::new(field).aria_label(name).h(s(36.))
+}

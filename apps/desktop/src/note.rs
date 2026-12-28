@@ -8,15 +8,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use app_editor::{Editor, EditorEvent};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     Context, Entity, Focusable, KeyDownEvent, SharedString, Subscription, Task, Window, div,
     prelude::*, px,
 };
 
+use crate::clipboard::{self, Pasted};
+use crate::dialogs::ask_texts;
 use crate::files::{Folder, stays_inside};
 use crate::find::{Closed, FindBar};
-use crate::look::{Skin, skin};
+use crate::links::on_the_web;
+use crate::look::skin;
+use crate::menus;
 
 /// How long after the last key the note is saved.
 const SAVE_AFTER: Duration = Duration::from_millis(500);
@@ -26,9 +29,6 @@ pub struct NoteWindow {
     path: Option<PathBuf>,
     /// The note's file as it was last read or saved.
     kept: String,
-    skin: Skin,
-    /// The field for a link's address, while it is asked.
-    link: Option<(Entity<InputState>, Subscription)>,
     find: Option<(Entity<FindBar>, Subscription)>,
     /// Why the note could not be read or saved, with its code.
     problem: Option<SharedString>,
@@ -37,8 +37,9 @@ pub struct NoteWindow {
 }
 
 impl NoteWindow {
-    pub fn new(path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let skin = skin(std::env::var_os("LIGHT").is_some());
+    pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let look = skin(cx).note.clone();
+        let path = Some(path);
         let (source, problem) = match &path {
             Some(path) => match std::fs::read_to_string(path) {
                 Ok(source) => (source, None),
@@ -53,7 +54,9 @@ impl NoteWindow {
         // a note that could not be read must not be written over
         let path = path.filter(|_| problem.is_none());
         let kept = source.clone();
-        let editor = cx.new(|cx| Editor::new(source, skin.note.clone(), cx));
+        let editor = cx.new(|cx| Editor::new(source, look, cx));
+        let copies = clipboard::copies(cx);
+        editor.update(cx, |editor, _| editor.set_clipboard(copies));
         if let Some(folder) = path.as_ref().and_then(|path| path.parent()) {
             let folder = Rc::new(Folder(folder.to_owned()));
             editor.update(cx, |editor, cx| {
@@ -64,10 +67,23 @@ impl NoteWindow {
         window.focus(&editor.focus_handle(cx), cx);
         let events = cx.subscribe_in(&editor, window, |this, _, event, window, cx| match event {
             EditorEvent::Changed => this.save_soon(cx),
-            EditorEvent::OpenLink(url) if on_the_web(url) => cx.open_url(url),
+            EditorEvent::OpenLink { url, .. } if on_the_web(url) => cx.open_url(url),
             // a file or a program is not for a note to start
-            EditorEvent::OpenLink(_) => {}
-            EditorEvent::AskLink(url) => this.ask_link(url, window, cx),
+            EditorEvent::OpenLink { .. } | EditorEvent::Menu { .. } => {}
+            EditorEvent::AskLink { url, around, .. } => {
+                let editor = this.editor.clone();
+                let fields = vec![("Link address".into(), url.clone().into())];
+                ask_texts(
+                    fields,
+                    0,
+                    Some(*around),
+                    window,
+                    cx,
+                    move |values, _, cx| {
+                        editor.update(cx, |editor, cx| editor.set_link(&values[0], cx));
+                    },
+                );
+            }
             EditorEvent::OpenNote(title, heading) => this.open_note(title, heading, cx),
         });
         // what was typed in the last half second
@@ -79,8 +95,6 @@ impl NoteWindow {
             editor,
             path,
             kept,
-            skin,
-            link: None,
             find: None,
             problem,
             saving: Task::ready(()),
@@ -116,8 +130,8 @@ impl NoteWindow {
 
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.is_none() {
-            let (editor, skin) = (self.editor.clone(), self.skin.clone());
-            let bar = cx.new(|cx| FindBar::new(editor, skin, window, cx));
+            let editor = self.editor.clone();
+            let bar = cx.new(|cx| FindBar::new(editor, "", window, cx));
             let events = cx.subscribe(&bar, |this, _, _: &Closed, cx| {
                 this.find = None;
                 cx.notify();
@@ -127,26 +141,6 @@ impl NoteWindow {
         if let Some((bar, _)) = &self.find {
             bar.update(cx, |bar, cx| bar.focus(window, cx));
         }
-        cx.notify();
-    }
-
-    fn ask_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let url = url.to_owned();
-        let field = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Link address")
-                .default_value(url)
-        });
-        let events = cx.subscribe_in(&field, window, |this, field, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                let url = field.read(cx).value().to_string();
-                this.editor
-                    .update(cx, |editor, cx| editor.set_link(&url, cx));
-                this.close_link(window, cx);
-            }
-        });
-        window.focus(&field.focus_handle(cx), cx);
-        self.link = Some((field, events));
         cx.notify();
     }
 
@@ -182,12 +176,6 @@ impl NoteWindow {
         }
         cx.notify();
     }
-
-    fn close_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.link = None;
-        window.focus(&self.editor.focus_handle(cx), cx);
-        cx.notify();
-    }
 }
 
 /// Saves a note whose file was `kept`: one changed by something else since is
@@ -208,29 +196,36 @@ fn write(path: &Path, source: &str, kept: &str) -> std::io::Result<()> {
     std::fs::rename(new, path)
 }
 
-/// Whether `url` is for the browser or for mail.
-fn on_the_web(url: &str) -> bool {
-    let scheme = url.split(':').next().unwrap_or_default();
-    ["http", "https", "mailto"]
-        .iter()
-        .any(|known| scheme.eq_ignore_ascii_case(known))
-}
-
 /// What went wrong, with the code to send back.
 fn problem(what: &str, err: &Error, code: &str) -> SharedString {
     format!("The note {what}. {err} ({code}-{:?})", err.kind()).into()
 }
 
 impl Render for NoteWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let skin = &self.skin;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = skin(cx).clone();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(skin.surface)
-            .font_family(skin.font.clone())
-            .text_color(skin.note.text)
+            .bg(look.surface)
+            .font_family(look.font.clone())
+            .text_color(look.text)
+            .capture_action(cx.listener(|this, _: &app_editor::Paste, window, cx| {
+                if !this.editor.focus_handle(cx).is_focused(window) {
+                    return;
+                }
+                match clipboard::read(cx) {
+                    Pasted::Text(text) => clipboard::paste_text(&this.editor, &text, cx),
+                    Pasted::Own(markdown) => this
+                        .editor
+                        .update(cx, |editor, cx| editor.paste_markdown(&markdown, cx)),
+                    // there is nowhere to keep a file beside this one
+                    Pasted::Sources(_) | Pasted::Nothing => {}
+                }
+                cx.stop_propagation();
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
                 if key.key == "f" && key.modifiers.control && !key.modifiers.shift {
@@ -245,24 +240,9 @@ impl Render for NoteWindow {
             }))
             .children(self.find.as_ref().map(|(bar, _)| bar.clone()))
             .when_some(self.problem.clone(), |this, problem| {
-                this.child(div().p(px(12.)).text_color(skin.danger).child(problem))
-            })
-            .when_some(self.link.as_ref(), |this, (field, _)| {
-                this.child(
-                    div()
-                        .id("link")
-                        .p(px(8.))
-                        .bg(skin.raised)
-                        .border_b_1()
-                        .border_color(skin.border)
-                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                            if event.keystroke.key == "escape" {
-                                this.close_link(window, cx);
-                            }
-                        }))
-                        .child(Input::new(field)),
-                )
+                this.child(div().p(px(12.)).text_color(look.danger).child(problem))
             })
             .child(div().flex_1().min_h_0().child(self.editor.clone()))
+            .children(menus::layer(window, cx))
     }
 }

@@ -12,7 +12,7 @@ use gpui_kit::{App, ImgResourceLoader, Resource, Window};
 pub struct Folder(pub PathBuf);
 
 /// `%20` and the like as the letters they are.
-fn decoded(address: &str) -> String {
+pub fn decoded(address: &str) -> String {
     let mut out = Vec::with_capacity(address.len());
     let mut bytes = address.bytes();
     while let Some(byte) = bytes.next() {

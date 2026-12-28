@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The choices made on this device. They are not secret and are needed
+//! before encrypted notes open, so they are in a file beside the notes. The
+//! names are those the other apps use.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use app_core::id::{NoteId, TagId};
+use app_core::model::{NoteScope, NoteSort};
+use gpui_kit::{App, BorrowAppContext, Global, Task};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// How long after a change the file is written: dragging a divider changes
+/// a width many times a second.
+const WRITE_AFTER: Duration = Duration::from_millis(400);
+
+/// The notes whose place is remembered.
+const PLACES: usize = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Dark,
+    Light,
+}
+
+/// The size of text, buttons and spacing everywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiSize {
+    Small,
+    Medium,
+    Huge,
+}
+
+impl UiSize {
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Small => 1.,
+            Self::Medium => 1.1,
+            Self::Huge => 1.25,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineSpacing {
+    Compact,
+    Normal,
+    Relaxed,
+}
+
+impl LineSpacing {
+    /// The height of a line, in sizes of its words.
+    pub fn leading(self) -> f32 {
+        match self {
+            Self::Compact => 1.35,
+            Self::Normal => 1.5,
+            Self::Relaxed => 1.65,
+        }
+    }
+}
+
+/// How hours are said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Clock {
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "24")]
+    TwentyFour,
+    #[serde(rename = "12")]
+    Twelve,
+}
+
+/// The notes a list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Scope {
+    All,
+    /// The notes of a folder and of those in it. A folder is kept as a tag.
+    Tag {
+        id: TagId,
+    },
+    /// The notes in no folder.
+    Untagged,
+    Trash,
+}
+
+impl From<Scope> for NoteScope {
+    fn from(scope: Scope) -> Self {
+        match scope {
+            Scope::All => Self::All,
+            Scope::Tag { id } => Self::Tag(id),
+            Scope::Untagged => Self::Untagged,
+            Scope::Trash => Self::Trash,
+        }
+    }
+}
+
+/// Where a note was scrolled: the row at the top and how much of it is above
+/// the edge.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub note: NoteId,
+    pub row: usize,
+    pub past: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prefs {
+    pub mode: Mode,
+    /// Dark on pure black.
+    pub pure_black: bool,
+    /// `None` follows the system.
+    pub language: Option<String>,
+    pub sort: NoteSort,
+    /// The keys changed from their default, by action.
+    pub shortcuts: BTreeMap<String, String>,
+    pub ui_size: UiSize,
+    /// Typing "- " or "1. " starts a list.
+    pub auto_lists: bool,
+    /// `:name:` becomes its emoji.
+    pub emoji_shortcodes: bool,
+    /// What a typed -> becomes, nothing leaves it.
+    pub arrow: String,
+    pub line_spacing: LineSpacing,
+    pub clock: Clock,
+    /// The open note stays first in the list.
+    pub open_note_first: bool,
+    /// The search looks only in the folder shown.
+    pub scoped_search: bool,
+    /// A note left without a title takes its first file's name.
+    pub name_from_attachment: bool,
+    pub animations: bool,
+    /// The caret glides along its line.
+    pub smooth_typing: bool,
+    /// The app opens on the note it closed on.
+    pub open_last_note: bool,
+    /// Formatting buttons left out.
+    pub hidden_tools: Vec<String>,
+    pub last_note: Option<NoteId>,
+    pub last_scope: Option<Scope>,
+    /// Widths before the size of the interface is counted.
+    pub sidebar_width: f32,
+    pub list_width: f32,
+    /// The folders and the list are put away beside an open note.
+    pub sides_hidden: bool,
+    /// The lines of a note are as wide as its pane.
+    pub full_width: bool,
+    /// The last places, the newest last.
+    pub places: Vec<Place>,
+    /// What this version does not know, kept for the one that does.
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Dark,
+            pure_black: false,
+            language: None,
+            sort: NoteSort::UpdatedDesc,
+            shortcuts: BTreeMap::new(),
+            ui_size: UiSize::Medium,
+            auto_lists: true,
+            emoji_shortcodes: true,
+            arrow: "➔".to_owned(),
+            line_spacing: LineSpacing::Normal,
+            clock: Clock::System,
+            open_note_first: false,
+            scoped_search: false,
+            name_from_attachment: true,
+            animations: true,
+            smooth_typing: true,
+            open_last_note: false,
+            hidden_tools: Vec::new(),
+            last_note: None,
+            last_scope: None,
+            sidebar_width: 220.,
+            list_width: 320.,
+            sides_hidden: false,
+            full_width: false,
+            places: Vec::new(),
+            rest: Map::new(),
+        }
+    }
+}
+
+impl Prefs {
+    /// Reads what was saved. A value this version cannot read, a newer
+    /// one's, is the default again and takes no other with it.
+    fn read(source: &str) -> Self {
+        let saved: Map<String, Value> = serde_json::from_str(source).unwrap_or_default();
+        let mut kept = Self::default();
+        let Ok(Value::Object(mut all)) = serde_json::to_value(&kept) else {
+            return kept;
+        };
+        for (name, value) in saved {
+            let before = all.insert(name.clone(), value);
+            match serde_json::from_value(Value::Object(all.clone())) {
+                Ok(read) => kept = read,
+                Err(_) => match before {
+                    Some(before) => drop(all.insert(name, before)),
+                    None => drop(all.remove(&name)),
+                },
+            }
+        }
+        kept
+    }
+
+    /// Where `note` was left.
+    pub fn place_of(&self, note: NoteId) -> Option<Place> {
+        self.places.iter().find(|place| place.note == note).copied()
+    }
+
+    /// Remembers where a note is left. One left at its top needs nothing.
+    pub fn keep_place(&mut self, place: Place) {
+        self.places.retain(|other| other.note != place.note);
+        if place.row > 0 || place.past > 0. {
+            self.places.push(place);
+        }
+        let over = self.places.len().saturating_sub(PLACES);
+        self.places.drain(..over);
+    }
+}
+
+struct Settings {
+    prefs: Prefs,
+    /// `None` keeps them for this run alone, as tests do.
+    file: Option<PathBuf>,
+    /// Changes the file does not have yet.
+    waits: bool,
+    writing: Task<()>,
+}
+
+impl Global for Settings {}
+
+impl Settings {
+    fn write(&mut self) {
+        if !std::mem::take(&mut self.waits) {
+            return;
+        }
+        let Some(file) = &self.file else {
+            return;
+        };
+        let new = file.with_extension("part");
+        let written = serde_json::to_string_pretty(&self.prefs)
+            .map_err(std::io::Error::from)
+            .and_then(|text| std::fs::write(&new, text))
+            .and_then(|()| std::fs::rename(&new, file));
+        if let Err(err) = written {
+            eprintln!("the settings were not saved: {err}");
+        }
+    }
+}
+
+/// Reads the settings from `file`. Before anything asks for them.
+pub fn init(file: Option<PathBuf>, cx: &mut App) {
+    let source = file
+        .as_ref()
+        .and_then(|file| std::fs::read_to_string(file).ok());
+    cx.set_global(Settings {
+        prefs: source.as_deref().map_or_default(Prefs::read),
+        file,
+        waits: false,
+        writing: Task::ready(()),
+    });
+    cx.on_app_quit(|cx| {
+        cx.global_mut::<Settings>().write();
+        async {}
+    })
+    .detach();
+}
+
+/// The settings as they are.
+pub fn prefs(cx: &App) -> &Prefs {
+    &cx.global::<Settings>().prefs
+}
+
+/// Changes the settings, and saves them soon after.
+pub fn change(cx: &mut App, change: impl FnOnce(&mut Prefs)) {
+    cx.update_global(|settings: &mut Settings, cx| {
+        let before = settings.prefs.clone();
+        change(&mut settings.prefs);
+        if settings.prefs == before {
+            return;
+        }
+        settings.waits = true;
+        settings.writing = cx.spawn(async move |cx| {
+            cx.background_executor().timer(WRITE_AFTER).await;
+            cx.update(|cx| cx.global_mut::<Settings>().write());
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_come_back_as_they_were() {
+        let mut prefs = Prefs {
+            list_width: 280.,
+            last_scope: Some(Scope::Untagged),
+            ..Prefs::default()
+        };
+        prefs.keep_place(Place {
+            note: NoteId::new(),
+            row: 4,
+            past: 12.5,
+        });
+        let text = serde_json::to_string(&prefs).unwrap();
+        assert_eq!(Prefs::read(&text), prefs);
+    }
+
+    #[test]
+    fn a_value_of_a_newer_version_loses_no_other() {
+        let read = Prefs::read(r#"{"sort":"byMood","listWidth":300,"newThing":[1]}"#);
+        assert_eq!(read.sort, NoteSort::UpdatedDesc);
+        assert!((read.list_width - 300.).abs() < 0.1);
+        assert!(read.rest.contains_key("newThing"));
+        assert_eq!(Prefs::read("not json"), Prefs::default());
+    }
+
+    #[test]
+    fn a_hundred_places_are_kept_and_the_oldest_goes() {
+        let mut prefs = Prefs::default();
+        let notes: Vec<_> = (0..101).map(|_| NoteId::new()).collect();
+        for note in &notes {
+            prefs.keep_place(Place {
+                note: *note,
+                row: 1,
+                past: 0.,
+            });
+        }
+        assert_eq!(prefs.places.len(), 100);
+        assert!(prefs.place_of(notes[0]).is_none());
+        assert!(prefs.place_of(notes[100]).is_some());
+        // back at its top, there is nothing to remember
+        prefs.keep_place(Place {
+            note: notes[100],
+            row: 0,
+            past: 0.,
+        });
+        assert!(prefs.place_of(notes[100]).is_none());
+    }
+}

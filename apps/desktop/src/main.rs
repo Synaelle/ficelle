@@ -1,42 +1,118 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The desktop app for Windows and Linux. For now one window with one note,
-//! a Markdown file given on the command line.
+//! The desktop app for Windows and Linux. It opens on the notes, or on a
+//! Markdown file given on the command line.
 
+// no console window beside the app
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![allow(
+    clippy::too_many_lines,
+    clippy::unused_self,
+    clippy::struct_excessive_bools,
+    reason = "a tree of elements reads best whole, its parts are methods of its view, and a view has many switches"
+)]
+
+mod clipboard;
+mod desk;
+mod dialogs;
+mod errors;
+mod file_list;
 mod files;
 mod find;
+mod folder_window;
+mod front;
+mod icons;
+mod keys;
+mod links;
 mod look;
+mod menus;
+mod move_to;
 mod note;
+mod note_list;
+mod note_view;
+mod session;
+mod settings;
+mod shelf;
+mod sidebar;
+mod text;
+mod toasts;
+mod ui;
+mod when;
+mod workspace;
 
-use gpui_kit::{Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
+use std::path::PathBuf;
+
+use gpui_kit::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+
+use crate::settings::prefs;
+
+/// Whether a test runs the app: nothing shows on the screen.
+fn hidden() -> bool {
+    std::env::var_os("HIDDEN").is_some()
+}
+
+fn options(width: f32, height: f32, cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(width), px(height)),
+            cx,
+        ))),
+        window_min_size: Some(size(px(400.), px(480.))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(app_brand::DISPLAY_NAME.into()),
+            ..TitlebarOptions::default()
+        }),
+        app_id: Some(app_brand::IDENTIFIER.to_owned()),
+        show: !hidden(),
+        focus: !hidden(),
+        ..WindowOptions::default()
+    }
+}
 
 fn main() {
-    let path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
-    gpui_kit::application().run(|cx| {
+    let file = std::env::args_os().nth(1).map(PathBuf::from);
+    let app = gpui_kit::application().with_assets(icons::Icons);
+    app.run(|cx| {
+        let data = session::data_dir();
+        let kept = data.as_ref().map(|data| data.join("settings.json"));
+        settings::init(kept, cx);
+        if std::env::var_os("LIGHT").is_some() {
+            settings::change(cx, |prefs| prefs.mode = settings::Mode::Light);
+        }
+        text::speak(prefs(cx).language.clone().as_deref());
         look::add_fonts(cx);
         gpui_kit::init(cx);
-        look::dress_controls(std::env::var_os("LIGHT").is_some(), cx);
+        look::apply(cx);
         app_editor::bind_keys(cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(900.), px(720.)),
-                cx,
-            ))),
-            // a test run sets it: nothing shows on the screen
-            show: std::env::var_os("HIDDEN").is_none(),
-            focus: std::env::var_os("HIDDEN").is_none(),
-            ..WindowOptions::default()
+        keys::bind(cx);
+        let opened = match file {
+            Some(file) => {
+                let options = options(900., 720., cx);
+                gpui_kit::open_window(options, cx, |window, cx| {
+                    cx.new(|cx| note::NoteWindow::new(file, window, cx))
+                })
+                .detach_and_log_err(cx);
+                return quit_when_alone(cx);
+            }
+            None => data,
         };
+        workspace::clean_opened();
+        let options = options(1100., 720., cx);
         gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| note::NoteWindow::new(path, window, cx))
+            cx.new(|cx| front::Front::new(opened, window, cx))
         })
         .detach_and_log_err(cx);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
+        quit_when_alone(cx);
     });
+}
+
+/// The app ends with its last window.
+fn quit_when_alone(cx: &mut App) {
+    cx.on_window_closed(|cx, _| {
+        if cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
 }
