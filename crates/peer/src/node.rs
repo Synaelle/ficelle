@@ -143,6 +143,8 @@ struct Slot {
     address: Option<SocketAddr>,
     /// Files opened here that the other device may have, by hash.
     wants: Vec<String>,
+    /// Those it has not answered for yet, see [`Node::awaits`].
+    asked: HashSet<String>,
 }
 
 struct Running {
@@ -182,6 +184,8 @@ struct State {
     unreachable: HashMap<[u8; 32], Instant>,
     /// Names of the devices that told this one they forgot it.
     forgotten_by: Vec<String>,
+    /// The device paired last, from either side.
+    last_paired: Option<[u8; 32]>,
     /// Connections not through their handshake yet, by address.
     greeting: HashMap<IpAddr, usize>,
 }
@@ -235,6 +239,8 @@ pub(crate) struct Shared<H: Host> {
     wake: Condvar,
     /// The port asked for: release and dev builds each have their own.
     preferred_port: u16,
+    /// Where it listens: every network, or this computer alone.
+    listens_on: Ipv4Addr,
     service: String,
 }
 
@@ -404,6 +410,14 @@ impl<H: Host> Shared<H> {
             .map_or_default(|s| std::mem::take(&mut s.wants))
     }
 
+    /// The device sent a file, or said that it has none.
+    pub(crate) fn answered(&self, key: &[u8; 32], id: u64, sha256: &str) {
+        let mut state = self.lock();
+        if let Some(slot) = state.sessions.get_mut(key).filter(|s| s.id == id) {
+            slot.asked.remove(sha256);
+        }
+    }
+
     pub(crate) fn ended(&self, key: &[u8; 32], id: u64, error: Option<Error>) {
         if matches!(error, Some(Error::Forgotten)) {
             self.forgotten_by(*key);
@@ -453,6 +467,8 @@ impl<H: Host> Shared<H> {
         } else {
             key < public
         };
+        // what the connection it replaces was asked for is asked again
+        let mut asked = HashSet::new();
         if let Some(old) = state.sessions.get_mut(&key) {
             if !new_wins {
                 // the device may be dialling again because the connection
@@ -461,6 +477,7 @@ impl<H: Host> Shared<H> {
                 return None;
             }
             old.stop = true;
+            asked = std::mem::take(&mut old.asked);
         }
         state.unreachable.remove(&key);
         state.next_id += 1;
@@ -476,7 +493,8 @@ impl<H: Host> Shared<H> {
                 probe: false,
                 told,
                 address: dialled,
-                wants: Vec::new(),
+                wants: asked.iter().cloned().collect(),
+                asked,
             },
         );
         // the write follower waits while no device is connected: this one
@@ -744,8 +762,12 @@ impl<H: Host> Shared<H> {
             }));
             return Err(e);
         }
-        // paired again: no longer one that forgot this device
-        self.lock().forgotten_by.retain(|name| *name != hello.name);
+        {
+            let mut state = self.lock();
+            // paired again: no longer one that forgot this device
+            state.forgotten_by.retain(|name| *name != hello.name);
+            state.last_paired = Some(key);
+        }
         self.devices_changed();
         Ok(hello.name)
     }
@@ -987,8 +1009,8 @@ impl<H: Host> Shared<H> {
         if self.load_identity().is_err() {
             return;
         }
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, self.preferred_port))
-            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)));
+        let listener = TcpListener::bind((self.listens_on, self.preferred_port))
+            .or_else(|_| TcpListener::bind((self.listens_on, 0)));
         let Ok(listener) = listener else { return };
         let Ok(port) = listener.local_addr().map(|a| a.port()) else {
             return;
@@ -1078,19 +1100,35 @@ impl<H: Host> Node<H> {
     /// A node, not running yet: see [`Self::set_wanted`].
     pub fn new(host: Arc<H>, me: Me) -> Self {
         let (service, port) = identity();
-        Self::with_port(host, me, service, port)
+        Self::listening(host, me, service, port, Ipv4Addr::UNSPECIFIED)
     }
 
     /// As [`Self::new`] with no discovery at all, as on a network that drops
     /// multicast: paired devices are only reached at the addresses kept.
     /// For tests.
     pub fn without_discovery(host: Arc<H>, me: Me) -> Self {
-        Self::with_port(host, me, "", identity().1)
+        Self::listening(host, me, "", identity().1, Ipv4Addr::UNSPECIFIED)
     }
 
-    /// A node on a service type and port of its own, for tests. An empty
-    /// service type turns discovery off.
+    /// As [`Self::without_discovery`], and only for devices on this very
+    /// computer: nothing goes near the network. For tests.
+    pub fn on_loopback(host: Arc<H>, me: Me) -> Self {
+        Self::listening(host, me, "", identity().1, Ipv4Addr::LOCALHOST)
+    }
+
+    /// A node on a service type and port of its own on this computer, for
+    /// tests. An empty service type turns discovery off.
     pub fn with_port(host: Arc<H>, me: Me, service: &str, preferred_port: u16) -> Self {
+        Self::listening(host, me, service, preferred_port, Ipv4Addr::LOCALHOST)
+    }
+
+    fn listening(
+        host: Arc<H>,
+        me: Me,
+        service: &str,
+        preferred_port: u16,
+        listens_on: Ipv4Addr,
+    ) -> Self {
         Self {
             shared: Arc::new(Shared {
                 host,
@@ -1098,6 +1136,7 @@ impl<H: Host> Node<H> {
                 state: Mutex::new(State::default()),
                 wake: Condvar::new(),
                 preferred_port,
+                listens_on,
                 service: service.to_owned(),
             }),
         }
@@ -1141,9 +1180,22 @@ impl<H: Host> Node<H> {
         let shared = self.shared();
         let mut state = shared.lock();
         for slot in state.sessions.values_mut() {
-            slot.wants.push(sha256.to_owned());
+            if slot.asked.insert(sha256.to_owned()) {
+                slot.wants.push(sha256.to_owned());
+            }
         }
         !state.sessions.is_empty()
+    }
+
+    /// Whether a device asked for a file with [`Self::want`] may still send
+    /// it. False once each has sent it, said it has none, or gone away.
+    pub fn awaits(&self, sha256: &str) -> bool {
+        let shared = self.shared();
+        let state = shared.lock();
+        state
+            .sessions
+            .values()
+            .any(|slot| slot.asked.contains(sha256))
     }
 
     /// Ends the session with a device just forgotten.
@@ -1283,6 +1335,12 @@ impl<H: Host> Node<H> {
             }
             std::thread::sleep(TICK);
         }
+    }
+
+    /// The key (hex) of the device paired last, from either side: two can
+    /// have the same name.
+    pub fn last_paired(&self) -> Option<String> {
+        self.shared().lock().last_paired.map(|key| hex(&key))
     }
 
     /// Where things stand.

@@ -259,8 +259,12 @@ impl<H: Host> Session<'_, H> {
                     store(&*self.shared.host, |_, blobs| blobs.put(&bytes))?;
                     self.shared.host.files_arrived();
                 }
+                self.shared.answered(&self.key, self.id, &sha256);
             }
-            Incoming::Msg(Msg::Missing { .. } | Msg::Pong | Msg::Hello { .. }) => {}
+            Incoming::Msg(Msg::Missing { sha256 }) => {
+                self.shared.answered(&self.key, self.id, &sha256);
+            }
+            Incoming::Msg(Msg::Pong | Msg::Hello { .. }) => {}
             Incoming::Msg(Msg::Devices { devices }) => self.learn(devices)?,
             Incoming::Msg(Msg::Ping) => self.say(&Msg::Pong)?,
             Incoming::Msg(Msg::Bye { reason }) if reason == FORGOTTEN => {

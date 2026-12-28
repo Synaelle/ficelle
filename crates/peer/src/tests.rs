@@ -86,7 +86,14 @@ fn node(name: &str) -> (Node<TestHost>, Arc<TestHost>) {
         version: "0.6.0-test".into(),
     };
     // port 0: any free one, the tests find it in the status
-    let node = Node::with_port(host.clone(), me, "_ficelle-test._tcp.local.", 0);
+    // Windows asks whoever is at the computer whether a program may listen on
+    // the network, which discovery does
+    let service = if cfg!(windows) {
+        ""
+    } else {
+        "_ficelle-test._tcp.local."
+    };
+    let node = Node::with_port(host.clone(), me, service, 0);
     node.set_wanted(true);
     (node, host)
 }
@@ -160,6 +167,7 @@ fn pairing_by_address_then_notes_and_files_go_both_ways() {
     let keys = |h: &TestHost| h.s(|s, _| s.peer_devices()).unwrap();
     assert_eq!(keys(&ha).len(), 1);
     assert_eq!(keys(&hb)[0].name, "Desktop");
+    assert_eq!(a.last_paired(), a.status().live.keys().next().cloned());
 
     // a write on b reaches a while both stay connected, by itself
     let id = note(&hb, "From the phone", "typed on the bus");
@@ -700,6 +708,29 @@ fn a_connection_that_still_answers_is_kept_when_the_device_dials_twice() {
     // it said so, and stays past the time it had to answer
     std::thread::sleep(Duration::from_secs(6));
     assert!(answers(&mut first), "the live connection was dropped");
+}
+
+#[test]
+fn a_file_no_device_has_is_told_at_once() {
+    let ((a, ha), (b, hb)) = paired();
+    let bytes = b"a scan kept elsewhere".to_vec();
+    let sha = sha256_hex(&bytes);
+    assert!(b.want(&sha), "a is connected");
+    let asked = Instant::now();
+    until("a says it has none", || !b.awaits(&sha));
+    assert!(asked.elapsed() < Duration::from_secs(5));
+    assert!(!hb.s(|_, blobs| blobs.has(&sha)).unwrap());
+
+    // once a has it, asking again brings it
+    ha.s(|_, blobs| blobs.put(&bytes)).unwrap();
+    assert!(b.want(&sha));
+    until("the answer", || !b.awaits(&sha));
+    assert!(hb.s(|_, blobs| blobs.has(&sha)).unwrap());
+
+    // a device that goes away is not waited for
+    a.set_wanted(false);
+    until("a is gone", || !b.want(&sha));
+    assert!(!b.awaits(&sha));
 }
 
 #[test]
