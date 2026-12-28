@@ -18,7 +18,7 @@ import { workspace } from './workspace.svelte'
  *
  * Every other key of Prefs is about this device and never leaves it:
  * pureBlack, language, uiSize, settingsPage, quickNoteShortcut, lineSpacing,
- * smoothTyping, openLastNote, lastNote, lastScope, updateChecks, updateNotifications,
+ * animations, smoothTyping, openLastNote, lastNote, lastScope, updateChecks, updateNotifications,
  * updatesOnMobileData, channel, channelAsked, syncSettings, autoLockMinutes,
  * sidebarWidth, listWidth, sidesHidden, fullWidth,
  * reportFolder, evenLines, font, codeFont, reportScreenshot,

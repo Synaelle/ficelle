@@ -8,6 +8,7 @@
   import { t } from './i18n.svelte'
   import Icon from './icons/Icon.svelte'
   import { modal } from './modal'
+  import { leave, popFrom } from './motion.svelte'
   import { overlay, textItems, type MenuItem } from './overlay.svelte'
   import { pageZoom } from './uiSize'
 
@@ -106,6 +107,12 @@
         left: Math.max(4, Math.min(x, window.innerWidth - box.width - 4)),
         top: Math.max(4, Math.min(menu.y, window.innerHeight - box.height - 4)),
       }
+      if (menuElement)
+        popFrom(
+          menuElement,
+          (menu.x - position.left) / pageZoom(),
+          (menu.y - position.top) / pageZoom(),
+        )
       menuElement?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     })
   })
@@ -143,6 +150,12 @@
         left: fitsRight ? menuBox.right - 4 : Math.max(4, menuBox.left + 4 - box.width),
         top: Math.max(4, Math.min(row.top - 5, window.innerHeight - box.height - 4)),
       }
+      if (flyoutElement)
+        popFrom(
+          flyoutElement,
+          fitsRight ? 0 : box.width / pageZoom(),
+          (row.top - flyoutPosition.top) / pageZoom(),
+        )
       if (focus) flyoutElement?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     })
   }
@@ -227,6 +240,9 @@
       overlay.closeMenu()
     }}
   ></div>
+{/if}
+<!-- apart from what catches the clicks around it, which goes at once -->
+{#if overlay.menu}
   <div
     class="menu"
     class:sheet={overlay.menu.sheet}
@@ -237,6 +253,7 @@
     style:top={overlay.menu.sheet ? null : `${position.top / pageZoom()}px`}
     aria-label={overlay.menu.title}
     onkeydown={(e) => menuKeys(e, menuElement, false)}
+    out:leave
   >
     {#if overlay.menu.sheet}<div class="grab" aria-hidden="true"></div>{/if}
     {#if overlay.menu.sheet && overlay.menu.title && overlay.menu.parents.length === 0}
@@ -262,6 +279,7 @@
       style:top="{flyoutPosition.top / pageZoom()}px"
       onkeydown={(e) => menuKeys(e, flyoutElement, true)}
       onpointerenter={() => clearTimeout(hoverTimer)}
+      out:leave|global
     >
       {@render entries(flyout.items, true)}
     </div>

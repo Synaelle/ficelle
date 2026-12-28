@@ -17,6 +17,7 @@
   import { sync } from './lib/sync.svelte'
   import { applyTheme } from './lib/theme.svelte'
   import Toasts from './lib/Toasts.svelte'
+  import { applyMotion } from './lib/motion.svelte'
   import { applyUiSize } from './lib/uiSize'
   import {
     announceUnlocked,
@@ -35,6 +36,7 @@
 
   applyTheme(() => backend.systemClock24h())
   $effect(() => void setLocale(prefs.language ?? systemLocale()))
+  applyMotion()
   $effect(() => applyUiSize(prefs.uiSize))
   $effect(() => applyDyslexicFont(prefs.dyslexicFont))
   applyChosenFonts()

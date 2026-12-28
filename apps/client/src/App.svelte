@@ -39,6 +39,7 @@
   import { backupError, backups } from './lib/backups.svelte'
   import { appUpdates } from './lib/appUpdate.svelte'
   import { applyTheme } from './lib/theme.svelte'
+  import { applyMotion } from './lib/motion.svelte'
   import { applyUiSize } from './lib/uiSize'
   import { workspace } from './lib/workspace.svelte'
   import {
@@ -91,6 +92,7 @@
   persistPrefs()
   applyTheme(() => backend.systemClock24h())
   $effect(() => void setLocale(prefs.language ?? systemLocale()))
+  applyMotion()
   $effect(() => applyUiSize(prefs.uiSize))
   $effect(() => applyDyslexicFont(prefs.dyslexicFont))
   applyChosenFonts()

@@ -262,6 +262,48 @@ select {
 .btn:active {
   transform: translateY(1px);
 }
+/* a computer's motion (lib/motion.svelte.ts): windows arrive on a spring,
+   buttons give under the pointer and spring back */
+:root[data-motion='on'] .backdrop {
+  animation: backdrop-in var(--dur-fast) var(--ease-out);
+}
+:root[data-motion='on'] .backdrop > .dialog,
+:root[data-motion='on'] .backdrop > [role='alertdialog']:not(.beside) {
+  animation: window-in 300ms var(--ease-spring);
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes window-in {
+  from {
+    transform: translateY(10px) scale(0.96);
+  }
+}
+:root[data-motion='on'] :is(.btn, .icon-btn) {
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform 320ms var(--ease-spring);
+}
+:root[data-motion='on'] :is(.btn, .icon-btn):active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 60ms;
+}
+:root[data-motion='on'] .icon-btn:active:not(:disabled) {
+  transform: scale(0.88);
+}
+/* the Animations setting is off */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
 .btn.primary {
   background: var(--color-accent);
   border-color: var(--color-accent);

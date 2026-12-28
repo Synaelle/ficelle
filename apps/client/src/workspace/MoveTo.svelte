@@ -9,6 +9,7 @@
   import Icon from '../lib/icons/Icon.svelte'
   import type { IconName } from '../lib/icons/sets'
   import { modal } from '../lib/modal'
+  import { popFrom } from '../lib/motion.svelte'
   import { moveTo } from '../lib/moveTo.svelte'
   import { overlay } from '../lib/overlay.svelte'
   import { tagLabel, tagLeaf, tagParent } from '../lib/tagMark.svelte'
@@ -37,6 +38,7 @@
         left: Math.max(4, Math.min(x, window.innerWidth - size.width - 4)),
         top: Math.max(4, Math.min(y, window.innerHeight - size.height - 4)),
       }
+      if (box) popFrom(box, (x - position.left) / pageZoom(), (y - position.top) / pageZoom())
     })
   })
 

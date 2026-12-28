@@ -5,6 +5,7 @@
 <script lang="ts">
   import ErrorText from '../lib/ErrorText.svelte'
   import { modal } from '../lib/modal'
+  import { turnTo } from '../lib/motion.svelte'
   import { onMount, untrack } from 'svelte'
   import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
@@ -71,7 +72,9 @@
         inside.some(([, , id]) => id === s.id),
     )
   })
+  let page: HTMLDivElement | undefined = $state()
   function open(next: string) {
+    if (next !== section && page) turnTo(page)
     section = next as SectionId
     prefs.settingsPage = next
     settings.message = ''
@@ -130,7 +133,7 @@
           >
         </header>
 
-        <div class="settings-body">
+        <div class="settings-body" bind:this={page}>
           {#if current}
             <SettingsSection section={current} {settings} onopen={open} {data} />
           {/if}

@@ -415,6 +415,7 @@
     {:else}
       <VirtualList
         bind:this={rows}
+        moves
         items={listed}
         place={workspace.listPlace}
         key={(note) => note.id}

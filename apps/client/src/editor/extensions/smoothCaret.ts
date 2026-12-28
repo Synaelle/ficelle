@@ -2,12 +2,13 @@
 // Smooth typing: the browser's caret is hidden and one drawn in its place
 // glides along the line. Letters typed ahead of it stay covered until it
 // reaches them, or it would trail behind the text. The browser's own caret
-// comes back wherever this one has no place: with the setting off, while an
-// input method composes, and when the system asks for less motion.
+// comes back wherever this one has no place: with the setting or animations
+// off, while an input method composes, and when the system asks for less motion.
 
 import { Extension } from '@tiptap/core'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import { still } from '../../lib/motion.svelte'
 import { prefs } from '../../lib/prefs.svelte'
 import { pageZoom } from '../../lib/uiSize'
 import { step, type Spring } from '../spring'
@@ -26,7 +27,6 @@ class SmoothCaret {
   private readonly host: HTMLElement
   private readonly caret = document.createElement('div')
   private readonly cover = document.createElement('div')
-  private readonly still = matchMedia('(prefers-reduced-motion: reduce)')
   private readonly resized = new ResizeObserver(() => this.follow(false))
   private readonly stops = new AbortController()
   private spring: Spring = { at: 0, speed: 0 }
@@ -65,7 +65,6 @@ class SmoothCaret {
     }
     on(window, ['focus', 'blur'], again)
     on(document.fonts, ['loadingdone'], again)
-    on(this.still, ['change'], again)
     on(this.host, ['scroll'], again)
     // the focus settles after its event
     on(view.dom, ['focus', 'blur'], () => queueMicrotask(again))
@@ -115,7 +114,7 @@ class SmoothCaret {
       selection instanceof TextSelection &&
       selection.empty &&
       !this.composing &&
-      !this.still.matches &&
+      !still() &&
       document.hasFocus() &&
       this.view.hasFocus()
     )

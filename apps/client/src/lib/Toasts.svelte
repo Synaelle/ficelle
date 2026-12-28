@@ -7,6 +7,7 @@
   import Icon from './icons/Icon.svelte'
   import UpdateNotice from './UpdateNotice.svelte'
   import { t } from './i18n.svelte'
+  import { arrive, closeGap, leave } from './motion.svelte'
   import { toasts } from './toast.svelte'
 </script>
 
@@ -14,7 +15,7 @@
   <UpdateNotice />
   <ErrorNotice />
   {#each toasts.list as toast (toast.id)}
-    <div class="toast">
+    <div class="toast" in:arrive out:leave animate:closeGap>
       <span class="text"
         ><b>{toast.from}</b>
         {toast.text}

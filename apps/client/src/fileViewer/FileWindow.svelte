@@ -27,6 +27,7 @@
   import { applyTheme } from '../lib/theme.svelte'
   import { toasts } from '../lib/toast.svelte'
   import Toasts from '../lib/Toasts.svelte'
+  import { applyMotion } from '../lib/motion.svelte'
   import { applyUiSize } from '../lib/uiSize'
   import { announceUnlocked, onUnlockedElsewhere, windowReady } from '../lib/windows'
   import {
@@ -46,6 +47,7 @@
   if (DESKTOP) {
     applyTheme(() => backend.systemClock24h())
     $effect(() => void setLocale(prefs.language ?? systemLocale()))
+    applyMotion()
     $effect(() => applyUiSize(prefs.uiSize))
     $effect(() => applyDyslexicFont(prefs.dyslexicFont))
     applyChosenFonts()

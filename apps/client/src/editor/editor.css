@@ -248,6 +248,17 @@
 .prose ul[data-type='taskList'] input {
   accent-color: var(--color-accent);
 }
+/* a tick gives under the pointer and springs back, its line fades */
+:root[data-motion='on'] .prose ul[data-type='taskList'] input {
+  transition: transform 360ms var(--ease-spring);
+}
+:root[data-motion='on'] .prose ul[data-type='taskList'] input:active {
+  transform: scale(0.75);
+  transition-duration: 60ms;
+}
+:root[data-motion='on'] .prose ul[data-type='taskList'] li > div {
+  transition: color var(--dur-slow) var(--ease-out);
+}
 /* a finger gets 44 px round the box, the box keeps its size */
 @media (pointer: coarse) {
   .prose ul[data-type='taskList'] li > label {

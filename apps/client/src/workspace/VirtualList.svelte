@@ -6,6 +6,7 @@
      between rows, so Tab goes on past it to the note. -->
 <script lang="ts" generics="T">
   import { tick, type Snippet } from 'svelte'
+  import { appear, glide, still } from '../lib/motion.svelte'
 
   let {
     items,
@@ -15,6 +16,7 @@
     label,
     active,
     place,
+    moves = false,
   }: {
     items: T[]
     /** What the list shows, a folder or a search: another one starts at the
@@ -27,6 +29,8 @@
     label: string
     /** The row Tab lands on while the keys have not moved, the open note. */
     active?: string
+    /** Its rows glide to their new place when one is added, goes or changes. */
+    moves?: boolean
   } = $props()
 
   /** Rows drawn above and below the visible ones, so fast flicks stay filled. */
@@ -122,6 +126,37 @@
     return () => observer.disconnect()
   })
 
+  // a note added, gone or changed: the rows glide from where they were to
+  // their new place. Another list only shows
+  let before: { place: string; items: T[] } | undefined
+  /** The place changed, its rows not yet. */
+  let turning = false
+  $effect.pre(() => {
+    const was = before
+    before = { place, items }
+    if (was && was.place !== place) turning = true
+    if (!was || was.items === items) return
+    const turned = turning
+    turning = false
+    const ul = list
+    if (!moves || turned || !ul || !was.items.length || still()) return
+    const tops: Record<string, number> = {}
+    for (const li of drawnRows(ul)) tops[li.dataset.row ?? ''] = li.offsetTop
+    void tick().then(() => {
+      for (const li of drawnRows(ul)) {
+        const from = tops[li.dataset.row ?? '']
+        const top = li.offsetTop
+        if (from === undefined) appear(li)
+        // one from far away comes from just out of its new place, it would
+        // cross the whole list otherwise
+        else if (from !== top)
+          glide(li, Math.max(-3 * rowHeight, Math.min(3 * rowHeight, from - top)))
+      }
+    })
+  })
+
+  const drawnRows = (ul: HTMLElement) => ul.querySelectorAll<HTMLElement>('li[data-row]')
+
   // a new list (another folder, a search) starts at the top
   let shown: string | undefined
   $effect(() => {
@@ -153,7 +188,7 @@
   {:else}
     <li class="spacer" aria-hidden="true" style:height="{first * rowHeight}px"></li>
     {#each visible as item, i (key(item))}
-      <li data-row aria-posinset={first + i + 1} aria-setsize={items.length}>
+      <li data-row={key(item)} aria-posinset={first + i + 1} aria-setsize={items.length}>
         {@render row(item, key(item) === stop)}
       </li>
     {/each}

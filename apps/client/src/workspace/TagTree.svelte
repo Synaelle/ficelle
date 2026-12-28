@@ -5,6 +5,7 @@
   import type { Tag } from '../lib/backend'
   import { t } from '../lib/i18n.svelte'
   import Icon from '../lib/icons/Icon.svelte'
+  import { unfold } from '../lib/motion.svelte'
   import { noteDropTarget, startTagDrag, tagDropTarget } from '../lib/noteDrag'
   import { overlay } from '../lib/overlay.svelte'
   import { tagMenuItems } from '../lib/tagMenu'
@@ -67,7 +68,7 @@
         aria-expanded={open}
         onclick={() => (collapsed[tagKey(tag.name)] = open)}
       >
-        <Icon name={open ? 'down' : 'right'} size={12} />
+        <span class="chevron" class:open><Icon name="right" size={12} /></span>
       </button>
     {:else}
       <span class="toggle"></span>
@@ -108,7 +109,9 @@
     {/if}
   </div>
   {#if open}
-    <TagTree parent={tag.name} depth={depth + 1} bind:collapsed />
+    <div class="inside" transition:unfold>
+      <TagTree parent={tag.name} depth={depth + 1} bind:collapsed />
+    </div>
   {/if}
 {/each}
 
@@ -128,6 +131,18 @@
     border: 0;
     background: none;
     color: var(--color-text-muted);
+  }
+  .chevron {
+    display: grid;
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .chevron.open {
+    transform: rotate(90deg);
+  }
+  .inside {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
   }
   /* a long name is cut, never wider than the sidebar */
   .row .tree-item {

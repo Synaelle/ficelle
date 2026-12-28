@@ -64,6 +64,9 @@ export interface Prefs {
   scopedSearch: boolean
   /** A note left without a title takes its first attachment's name. */
   nameFromAttachment: boolean
+  /** Menus, windows and rows move as they open, close and change place. Off,
+   * nothing in the app is animated (lib/motion.svelte.ts). */
+  animations: boolean
   /** The caret glides along the line while typing (editor, computers only). */
   smoothTyping: boolean
   /** The app opens on the note that was open when it closed. */
@@ -144,6 +147,7 @@ export const DEFAULT_PREFS: Prefs = {
   openNoteFirst: false,
   scopedSearch: false,
   nameFromAttachment: true,
+  animations: true,
   smoothTyping: true,
   openLastNote: false,
   hiddenTools: [],

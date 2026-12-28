@@ -14,12 +14,14 @@
   import { announceSaved } from './lib/quickNote'
   import { displayBinding } from './lib/shortcuts'
   import { applyTheme } from './lib/theme.svelte'
+  import { applyMotion } from './lib/motion.svelte'
   import { applyUiSize } from './lib/uiSize'
   import { errorKind, shownError, type ShownError } from './lib/errors'
   import ErrorText from './lib/ErrorText.svelte'
 
   applyTheme(() => backend.systemClock24h())
   $effect(() => void setLocale(prefs.language ?? systemLocale()))
+  applyMotion()
   $effect(() => applyUiSize(prefs.uiSize))
   $effect(() => applyDyslexicFont(prefs.dyslexicFont))
   applyChosenFonts()

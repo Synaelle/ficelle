@@ -293,7 +293,16 @@ export function settingsSections(settings: SettingsState, onlock: () => void): S
                     }
                   : null,
             }),
-            flag('smoothTyping', 'caret', 'settings.smoothTyping', { here: !TOUCH }),
+          ],
+        },
+        {
+          title: 'settings.group.motion',
+          items: [
+            flag('animations', 'motion', 'settings.animations', { here: !TOUCH }),
+            flag('smoothTyping', 'caret', 'settings.smoothTyping', {
+              here: !TOUCH,
+              shown: () => prefs.animations,
+            }),
           ],
         },
         { items: [flag('haptics', 'vibrate', 'settings.haptics', { here: MOBILE })] },
@@ -573,7 +582,8 @@ export function phoneSections(all: Section[], encrypted: boolean): Section[] {
       value: () => [theme(), t(`settings.uiSize_${prefs.uiSize}`), language()].join(', '),
       groups: [
         group('settings.group.colours', 'theme', 'pureBlack'),
-        group('settings.group.text', 'uiSize', 'font', 'dyslexicFont', 'smoothTyping'),
+        group('settings.group.text', 'uiSize', 'font', 'dyslexicFont'),
+        group('settings.group.motion', 'animations', 'smoothTyping'),
         group('settings.phone.languageTime', 'language', 'clock'),
       ],
     },

@@ -98,6 +98,7 @@ export const ICON_NAMES = [
   'vibrate',
   'font',
   'bell',
+  'motion',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]
@@ -198,6 +199,7 @@ export const LUCIDE: Record<IconName, string> = {
   vibrate: 'vibrate',
   font: 'baseline',
   bell: 'bell',
+  motion: 'wind',
 }
 
 /** Phosphor regular file names (@phosphor-icons/core/assets/regular/<name>.svg). */
@@ -296,4 +298,5 @@ export const PHOSPHOR: Record<IconName, string> = {
   vibrate: 'vibrate',
   font: 'text-a-underline',
   bell: 'bell',
+  motion: 'wind',
 }

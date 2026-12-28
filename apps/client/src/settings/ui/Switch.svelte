@@ -90,6 +90,18 @@
       transform: translateX(var(--slide));
     }
   }
+  /* the knob stretches towards the other side while pressed, then springs over */
+  :global(:root[data-motion='on']) .moved i {
+    animation-duration: 320ms;
+    animation-timing-function: var(--ease-spring);
+  }
+  :global(:root[data-motion='on']) .switch i {
+    transition: width var(--dur-fast) var(--ease-out);
+  }
+  :global(:root[data-motion='on'] button:active:not(:disabled)) .switch i,
+  :global(:root[data-motion='on']) .switch:active:not(:disabled) i {
+    width: 19px;
+  }
   @media (prefers-reduced-motion: reduce) {
     .moved i {
       animation: none;
