@@ -97,6 +97,36 @@ export const CREDIT_GROUPS: CreditGroup[] = [
         use: 'note and folder ids',
         license: DUAL,
       },
+      {
+        name: 'GPUI',
+        url: 'https://github.com/zed-industries/gpui',
+        use: "the new desktop app's window and drawing",
+        license: 'Apache-2.0',
+      },
+      {
+        name: 'GPUI Kit',
+        url: 'https://github.com/longbridge/gpui-kit',
+        use: 'buttons, menus and other controls in the new desktop app',
+        license: 'Apache-2.0',
+      },
+      {
+        name: 'pulldown-cmark',
+        url: 'https://github.com/pulldown-cmark/pulldown-cmark',
+        use: 'reading Markdown in the new desktop app',
+        license: 'MIT',
+      },
+      {
+        name: 'arboard',
+        url: 'https://github.com/1Password/arboard',
+        use: 'reading formatted text from the clipboard',
+        license: DUAL_MIT,
+      },
+      {
+        name: 'unicode-segmentation',
+        url: 'https://github.com/unicode-rs/unicode-segmentation',
+        use: 'finding letters and words in text',
+        license: DUAL_MIT,
+      },
     ],
   },
   {

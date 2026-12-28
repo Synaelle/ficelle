@@ -28,6 +28,11 @@ Ficelle stands on the work of the projects below, with thanks. Each is listed wi
 - [serde and serde_json](https://serde.rs/), reading and writing data. MIT or Apache-2.0.
 - [thiserror](https://github.com/dtolnay/thiserror), error types. MIT or Apache-2.0.
 - [uuid](https://github.com/uuid-rs/uuid), note and folder ids. Apache-2.0 or MIT.
+- [GPUI](https://github.com/zed-industries/gpui), the new desktop app's window and drawing. Apache-2.0.
+- [GPUI Kit](https://github.com/longbridge/gpui-kit), buttons, menus and other controls in the new desktop app. Apache-2.0.
+- [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark), reading Markdown in the new desktop app. MIT.
+- [arboard](https://github.com/1Password/arboard), reading formatted text from the clipboard. MIT or Apache-2.0.
+- [unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation), finding letters and words in text. MIT or Apache-2.0.
 
 ### Storage and sync
 
