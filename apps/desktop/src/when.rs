@@ -11,7 +11,7 @@ use jiff::tz::TimeZone;
 use jiff::{ZonedDateTime, civil::Weekday};
 
 use crate::settings::Clock;
-use crate::text::french;
+use crate::text::{fill, french};
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -134,6 +134,62 @@ fn since(age: i64) -> String {
     }
 }
 
+/// `by / size`, to the nearest.
+fn nearest(by: i64, size: i64) -> i64 {
+    by.saturating_add(size / 2) / size
+}
+
+/// `15 minutes`, `3 hours`, `31 days`, whichever way the time goes.
+pub fn duration(ms: i64) -> SharedString {
+    length(ms, french()).into()
+}
+
+fn length(ms: i64, french: bool) -> String {
+    let minutes = nearest(ms.saturating_abs(), 60_000);
+    let (number, unit) = if minutes < 120 {
+        (minutes, ["minute", "minute"])
+    } else if minutes < 48 * 60 {
+        (nearest(minutes, 60), ["hour", "heure"])
+    } else {
+        (nearest(minutes, 24 * 60), ["day", "jour"])
+    };
+    let one = number == 1 || french && number == 0;
+    let end = if one { "" } else { "s" };
+    format!("{number} {}{end}", unit[usize::from(french)])
+}
+
+/// `12 of 340 MB`: how much of a file moved, in the unit of the whole.
+#[expect(clippy::cast_precision_loss, reason = "it is said with two digits")]
+pub fn bytes_of(done: u64, total: u64) -> SharedString {
+    let mut size = 1.;
+    while size < 1024_f64.powi(4) && total as f64 / size >= 1024. {
+        size *= 1024.;
+    }
+    let whole = total as f64 / size;
+    let part = if size > 1. {
+        digits(done as f64 / size, whole < 10.)
+    } else {
+        done.to_string()
+    };
+    fill(
+        "files.progress",
+        &[("done", &part), ("total", &bytes(total))],
+    )
+}
+
+/// `12`, `1.5`
+fn digits(value: f64, decimal: bool) -> String {
+    if !decimal {
+        return format!("{value:.0}");
+    }
+    let said = format!("{value:.1}").trim_end_matches(".0").to_owned();
+    if french() {
+        said.replace('.', ",")
+    } else {
+        said
+    }
+}
+
 /// `33 bytes`, `12 MB`, `1.5 GB`
 #[expect(clippy::cast_precision_loss, reason = "it is said with two digits")]
 pub fn bytes(size: u64) -> SharedString {
@@ -158,15 +214,7 @@ pub fn bytes(size: u64) -> SharedString {
         value /= 1024.;
         unit += 1;
     }
-    let mut number = if value < 10. {
-        format!("{value:.1}").trim_end_matches(".0").to_owned()
-    } else {
-        format!("{value:.0}")
-    };
-    if french {
-        number = number.replace('.', ",");
-    }
-    format!("{number} {}", units[unit]).into()
+    format!("{} {}", digits(value, value < 10.), units[unit]).into()
 }
 
 /// Whether hours are said as 1 PM. The language of the app does not decide
@@ -294,5 +342,27 @@ mod tests {
         assert_eq!(bytes(12 * 1024 * 1024), "12 MB");
         assert_eq!(bytes(1536 * 1024 * 1024), "1.5 GB");
         assert_eq!(bytes(2048), "2 kB");
+        assert_eq!(bytes_of(12 << 20, 340 << 20), "12 of 340 MB");
+        assert_eq!(bytes_of(512 << 10, 3 << 20), "0.5 of 3 MB");
+        assert_eq!(bytes_of(0, 900), "0 of 900 bytes");
+        assert_eq!(bytes_of(2048, 2048), "2 of 2 kB");
+    }
+
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+
+    #[test]
+    fn a_length_of_time_is_rounded() {
+        for (ms, english, french) in [
+            (15 * MINUTE + 20_000, "15 minutes", "15 minutes"),
+            (-MINUTE, "1 minute", "1 minute"),
+            (119 * MINUTE, "119 minutes", "119 minutes"),
+            (3 * HOUR + 10 * MINUTE, "3 hours", "3 heures"),
+            (-31 * DAY, "31 days", "31 jours"),
+        ] {
+            assert_eq!(length(ms, false), english);
+            assert_eq!(length(ms, true), french);
+        }
     }
 }

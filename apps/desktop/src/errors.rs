@@ -51,7 +51,7 @@ impl Shown {
 }
 
 /// SAVE and wrongKey make SAVE-WRONG-KEY.
-fn code(area: &str, kind: &str) -> String {
+pub fn code(area: &str, kind: &str) -> String {
     let mut code = format!("{area}-");
     for letter in kind.chars() {
         if letter.is_uppercase() {

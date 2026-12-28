@@ -63,6 +63,7 @@ impl Front {
                 // and the clock of the system may be another
                 when::ask_system(cx);
                 updates(cx).update(cx, Updates::back);
+                crate::sync::state::came_back(cx);
             }
         })
         .detach();

@@ -6,15 +6,17 @@
 use app_core::id::NoteId;
 use app_core::model::Attachment;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FontWeight, PathPromptOptions, Role, SharedString, Task,
-    TestSupportExt as _, Window, div, prelude::*,
+    AnyElement, App, Context, Entity, FontWeight, Role, SharedString, Task, TestSupportExt as _,
+    Window, div, prelude::*,
 };
 
 use super::NoteView;
 use crate::icons::{Icon, icon};
 use crate::look::{s, skin};
 use crate::menus::{Row, row};
+use crate::picking;
 use crate::text::{count, t};
+use crate::transfers;
 use crate::ui::{button, icon_button};
 use crate::when::bytes;
 use crate::workspace::{NoteFileHere, Source, Workspace, mention, mentioned};
@@ -25,15 +27,15 @@ fn size_of(file: &Attachment) -> u64 {
 
 /// Asks where a copy of a file goes, and writes it there.
 pub fn save_copy(workspace: &Entity<Workspace>, file: Attachment, cx: &mut App) {
-    let home = std::env::home_dir().unwrap_or_default();
-    let downloads = home.join("Downloads");
-    let folder = if downloads.is_dir() { downloads } else { home };
-    let picked = cx.prompt_for_new_path(&folder, Some(&file.file_name));
+    let picked = picking::new_file(&file.file_name, cx);
     let own = workspace.downgrade();
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(path))) = picked.await {
-            let _ = own.update(cx, |workspace, cx| workspace.save_file(&file, path, cx));
-        }
+        let picked = picked.await;
+        let _ = own.update(cx, |workspace, cx| match picked {
+            Ok(Some(path)) => workspace.save_file(&file, path, cx),
+            Ok(None) => {}
+            Err(err) => workspace.report(&err, "FILES", cx),
+        });
     })
     .detach();
 }
@@ -88,30 +90,25 @@ impl NoteView {
         let Some(note) = self.note else {
             return;
         };
+        let put = if pictures { Put::AtCaret } else { Put::Nowhere };
         let name = if pictures {
             "editor.image"
         } else {
             "files.attach"
         };
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t(name)),
-        });
+        let picked = picking::files(t(name), cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picked.await {
-                let sources = paths.into_iter().map(Source::Path).collect();
-                let _ = this.update(cx, |this, cx| {
-                    let attached = this.attach(
-                        note,
-                        sources,
-                        if pictures { Put::AtCaret } else { Put::Nowhere },
-                        cx,
-                    );
-                    attached.detach();
-                });
-            }
+            let picked = picked.await;
+            let _ = this.update(cx, |this, cx| match picked {
+                Ok(Some(paths)) => {
+                    let sources = paths.into_iter().map(Source::Path).collect();
+                    this.attach(note, sources, put, cx).detach();
+                }
+                Ok(None) => {}
+                Err(err) => this
+                    .workspace
+                    .update(cx, |workspace, cx| workspace.report(&err, "ATTACH", cx)),
+            });
         })
         .detach();
     }
@@ -197,11 +194,7 @@ impl NoteView {
             None => file.mime_type.clone(),
         };
         let mut about = vec![kind, bytes(size_of(file)).to_string()];
-        if let Some(why) = &own.refused {
-            about.push(t(&format!("errors.{why}")).to_string());
-        } else if !own.here {
-            about.push(t("files.notHere").to_string());
-        }
+        about.extend(own.standing().map(String::from));
         if !inside {
             about.push(t("files.notMentioned").to_string());
         }
@@ -225,7 +218,8 @@ impl NoteView {
                     .flex_1()
                     .min_w(s(200.))
                     .child(file.file_name.clone())
-                    .child(div().text_color(look.muted).child(about.join(", "))),
+                    .child(div().text_color(look.muted).child(about.join(", ")))
+                    .children(transfers::of(&file.sha256, cx)),
             )
             .child(
                 div()

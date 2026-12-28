@@ -11,22 +11,35 @@ use std::sync::Arc;
 
 use app_core::model::Attachment;
 use app_editor::{Notes, Picture, Pictures, Suggestion};
-use gpui_kit::{App, Entity, RenderImage, Task, Window};
+use gpui_kit::{App, AsyncWindowContext, Entity, RenderImage, Task, Window};
 use image::imageops::FilterType;
 use image::{DynamicImage, Frame, ImageDecoder, ImageReader, metadata::Orientation};
 
 use crate::files::decoded;
-use crate::workspace::{PREFIX, Workspace};
+use crate::workspace::{PICTURE_MAX, PREFIX, Workspace};
 
 /// The widest a picture is kept, in pixels: more than a note is wide on a
 /// large screen. A photo as it was taken needs fifty megabytes to be drawn.
 const WIDEST: u32 = 2400;
 
 enum Slot {
-    Loading(#[expect(dead_code, reason = "dropped, it stops")] Task<()>),
+    /// Dropped, it stops.
+    Loading(Task<()>),
     Shown(Arc<RenderImage>),
+    /// The small preview of one that is not on this device, and what brings
+    /// the picture itself, `None` once that failed.
+    Small(Arc<RenderImage>, Option<Task<()>>),
     /// Not a picture that can be shown, or not on this device.
     Missing,
+}
+
+impl Slot {
+    fn image(self) -> Option<Arc<RenderImage>> {
+        match self {
+            Self::Shown(image) | Self::Small(image, _) => Some(image),
+            Self::Loading(_) | Self::Missing => None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -78,15 +91,14 @@ impl Shelf {
             .pictures
             .extract_if(|sha, slot| {
                 // one that was not here yet may have come
-                matches!(slot, Slot::Missing) || !files.values().any(|file| file.sha256 == *sha)
+                matches!(slot, Slot::Missing | Slot::Small(_, None))
+                    || !files.values().any(|file| file.sha256 == *sha)
             })
             .collect();
         kept.files = files;
         drop(kept);
-        for (_, slot) in gone {
-            if let Slot::Shown(image) = slot {
-                cx.drop_image(image, Some(window));
-            }
+        for image in gone.into_iter().filter_map(|(_, slot)| slot.image()) {
+            cx.drop_image(image, Some(window));
         }
     }
 
@@ -96,32 +108,71 @@ impl Shelf {
         self.kept.borrow().files.get(&name).cloned()
     }
 
-    fn load(&self, sha: &str, window: &mut Window, cx: &mut App) -> Slot {
-        let bytes = self
-            .workspace
-            .update(cx, |workspace, cx| workspace.picture(sha, cx));
-        let (kept, sha) = (self.kept.clone(), sha.to_owned());
+    /// Reads the picture `file`. One that is not on this device is brought,
+    /// its preview shown meanwhile when that one is here.
+    fn load(&self, file: &Attachment, window: &mut Window, cx: &mut App) -> Slot {
+        let (kept, sha) = (self.kept.clone(), file.sha256.clone());
+        let small = file.thumb_sha256.clone();
+        let wanted = u64::try_from(file.size).is_ok_and(|size| size <= PICTURE_MAX);
+        let workspace = self.workspace.clone();
         Slot::Loading(window.spawn(cx, async move |cx| {
-            let read = match bytes.await {
-                Ok(bytes) => {
-                    cx.background_executor()
-                        .spawn(async move { read(bytes) })
-                        .await
+            let mut image = shown(&workspace, &sha, cx).await;
+            if image.is_none() && wanted {
+                let here = workspace.update(cx, |workspace, cx| workspace.is_here(&sha, cx));
+                if !here.await {
+                    if let Some(small) = small
+                        && let Some(image) = shown(&workspace, &small, cx).await
+                    {
+                        if let Some(slot) = kept.borrow_mut().pictures.get_mut(&sha)
+                            && let Slot::Loading(task) = std::mem::replace(slot, Slot::Missing)
+                        {
+                            *slot = Slot::Small(image, Some(task));
+                        }
+                        let _ = cx.update(|window, _| window.refresh());
+                    }
+                    let brought = workspace.update(cx, |workspace, cx| workspace.bring(&sha, cx));
+                    // a picture that does not come says so by not being there
+                    if brought.await.is_ok() {
+                        image = shown(&workspace, &sha, cx).await;
+                    }
                 }
-                Err(err) => Err(image::ImageError::IoError(std::io::Error::other(
-                    err.detail,
-                ))),
-            };
-            let slot = match read {
-                Ok(image) => Slot::Shown(Arc::new(image)),
-                Err(_) => Slot::Missing,
-            };
-            if let Some(own) = kept.borrow_mut().pictures.get_mut(&sha) {
-                *own = slot;
             }
-            let _ = cx.update(|window, _| window.refresh());
+            let gone = if let Some(slot) = kept.borrow_mut().pictures.get_mut(&sha) {
+                let before = std::mem::replace(slot, Slot::Missing);
+                match (image, before) {
+                    (Some(image), before) => {
+                        *slot = Slot::Shown(image);
+                        before.image()
+                    }
+                    (None, Slot::Small(image, _)) => {
+                        *slot = Slot::Small(image, None);
+                        None
+                    }
+                    (None, _) => None,
+                }
+            } else {
+                None
+            };
+            let _ = cx.update(|window, cx| {
+                if let Some(gone) = gone {
+                    cx.drop_image(gone, Some(window));
+                }
+                window.refresh();
+            });
         }))
     }
+}
+
+/// A picture that is on this device, as it is drawn.
+async fn shown(
+    workspace: &Entity<Workspace>,
+    sha: &str,
+    cx: &mut AsyncWindowContext,
+) -> Option<Arc<RenderImage>> {
+    let bytes = workspace.update(cx, |workspace, cx| workspace.picture(sha, cx));
+    let bytes = bytes.await.ok()?;
+    let read = cx.background_executor().spawn(async move { read(bytes) });
+    read.await.ok().map(Arc::new)
 }
 
 impl Pictures for Shelf {
@@ -133,14 +184,14 @@ impl Pictures for Shelf {
             return Picture::Missing;
         };
         if !self.kept.borrow().pictures.contains_key(&file.sha256) {
-            let slot = self.load(&file.sha256, window, cx);
+            let slot = self.load(&file, window, cx);
             self.kept
                 .borrow_mut()
                 .pictures
                 .insert(file.sha256.clone(), slot);
         }
         match self.kept.borrow().pictures.get(&file.sha256) {
-            Some(Slot::Shown(image)) => Picture::Shown(image.clone()),
+            Some(Slot::Shown(image) | Slot::Small(image, _)) => Picture::Shown(image.clone()),
             Some(Slot::Loading(_)) => Picture::Loading,
             _ => Picture::Missing,
         }

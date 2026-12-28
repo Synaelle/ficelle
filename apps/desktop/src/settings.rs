@@ -179,6 +179,10 @@ pub struct Prefs {
     pub auto_lock_minutes: u32,
     /// The caret glides along its line.
     pub smooth_typing: bool,
+    /// Edits of other devices show in the open note, with a server.
+    pub coediting: bool,
+    /// Some choices are the same on every device, see [`crate::sync`].
+    pub sync_settings: bool,
     /// The app opens on the note it closed on.
     pub open_last_note: bool,
     /// The section of the settings last looked at.
@@ -246,6 +250,8 @@ impl Default for Prefs {
             animations: true,
             auto_lock_minutes: 15,
             smooth_typing: true,
+            coediting: true,
+            sync_settings: false,
             open_last_note: false,
             settings_page: "appearance".to_owned(),
             hidden_tools: Vec::new(),

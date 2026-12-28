@@ -23,6 +23,7 @@ use crate::menus::{self, row};
 use crate::note_list::OpenFolders;
 use crate::settings_window;
 use crate::text::{count, fill, t};
+use crate::transfers;
 use crate::ui::{icon_button, placed, search_field};
 use crate::when::{bytes, day};
 use crate::workspace::{Workspace, WorkspaceEvent};
@@ -93,6 +94,7 @@ impl FileList {
             }
         })
         .detach();
+        transfers::follow(cx);
         Self {
             workspace,
             files: Rc::default(),
@@ -244,13 +246,15 @@ impl FileList {
                             )
                             .child(small().child(size)),
                     )
-                    .child(
-                        div()
+                    .child(match transfers::of(&file.sha256, cx) {
+                        Some(moving) => moving,
+                        None => div()
                             .flex()
                             .gap(s(8.))
                             .child(small().flex_1().min_w_0().truncate().child(title))
-                            .child(small().child(day(file.created_at))),
-                    ),
+                            .child(small().child(day(file.created_at)))
+                            .into_any_element(),
+                    }),
             )
             .child(
                 icon_button(

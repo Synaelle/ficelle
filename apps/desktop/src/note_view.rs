@@ -174,6 +174,7 @@ impl NoteView {
         };
         view.obey(cx);
         cx.observe_global::<Skin>(Self::obey).detach();
+        crate::transfers::follow(cx);
         view.show(window, cx);
         view
     }
@@ -495,13 +496,20 @@ impl NoteView {
         cut: bool,
         cx: &mut Context<Self>,
     ) {
-        let bytes = self
+        let brought = self
             .workspace
-            .update(cx, |workspace, cx| workspace.picture(&file.sha256, cx));
+            .update(cx, |workspace, cx| workspace.bring(&file.sha256, cx));
+        let (workspace, sha) = (self.workspace.clone(), file.sha256.clone());
         let name = file.file_name.clone();
         let (note, version) = (self.note, self.editor.read(cx).editing().version());
         cx.spawn(async move |this, cx| {
-            let bytes = bytes.await;
+            let bytes = match brought.await {
+                Ok(()) => {
+                    let read = workspace.update(cx, |workspace, cx| workspace.picture(&sha, cx));
+                    read.await
+                }
+                Err(err) => Err(err),
+            };
             let _ = this.update(cx, |this, cx| {
                 let copied = bytes.is_ok_and(|bytes| clipboard::copy_picture(&name, bytes, cx));
                 // only as long as it is still what is selected

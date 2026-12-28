@@ -136,7 +136,8 @@ impl Notes {
     }
 
     /// Kept by what reads or writes files of the notes without holding them:
-    /// they are not encrypted meanwhile. Waits while they are, so never on
+    /// they are not encrypted meanwhile, and a file that no note has yet is not
+    /// cleaned up. Waits while they are, so never on
     /// the window's thread.
     pub fn copying(&self) -> RwLockReadGuard<'_, ()> {
         // it guards nothing that a call that panicked could leave broken
@@ -289,6 +290,28 @@ impl Notes {
     /// Closes the notes, and with them every key in the memory.
     pub fn close(&self) -> Option<Session> {
         self.session().take()
+    }
+
+    /// Forgets the files taken off their note more than `keep` milliseconds
+    /// ago, and deletes what no note has any more. False when a file is
+    /// copied, which no note may have yet: another time will do.
+    pub fn clean_files(&self, keep: i64) -> Result<bool, Failure> {
+        // held to the end: storing one waits meanwhile
+        let _alone = match self.0.copying.try_write() {
+            Ok(alone) => alone,
+            Err(TryLockError::Poisoned(alone)) => alone.into_inner(),
+            Err(TryLockError::WouldBlock) => return Ok(false),
+        };
+        self.quietly(|s| {
+            s.store.forget_removed_files(keep)?;
+            s.blobs.remove_unreferenced(&s.store.referenced_blobs()?)?;
+            Ok(true)
+        })
+    }
+
+    /// No sync found this device's clock right yet, and one has to.
+    pub fn waits_for_clock(&self) -> bool {
+        self.session().as_ref().is_some_and(|s| s.trash_waits)
     }
 
     /// A sync found this device's clock right: the trash past its time that
@@ -455,6 +478,35 @@ mod tests {
         assert!(notes.is_open());
         drop(notes.close());
         assert!(!notes.is_open());
+    }
+
+    #[test]
+    fn a_removed_file_goes_after_a_while_and_one_being_stored_stays() {
+        let data = tempfile::tempdir().unwrap();
+        let notes = open(data.path()).unwrap();
+        let blobs = notes.with(|s| Ok(s.blobs.clone())).unwrap();
+        let note = notes
+            .with(|s| s.store.create_note(&NewNote::default()))
+            .unwrap();
+        let copying = notes.copying();
+        let sha = blobs.put(b"a scan").unwrap();
+        assert!(!notes.clean_files(0).unwrap());
+        assert!(blobs.has(&sha).unwrap());
+        let file = notes
+            .with(|s| {
+                s.store
+                    .add_attachment(note.id, "a.pdf", "application/pdf", 6, &sha)
+            })
+            .unwrap();
+        drop(copying);
+        assert!(notes.clean_files(0).unwrap());
+        assert!(blobs.has(&sha).unwrap());
+        notes.with(|s| s.store.remove_attachment(file.id)).unwrap();
+        // taken off a moment ago, it is kept
+        assert!(notes.clean_files(60_000).unwrap());
+        assert!(blobs.has(&sha).unwrap());
+        assert!(notes.clean_files(-1).unwrap());
+        assert!(!blobs.has(&sha).unwrap());
     }
 
     #[test]

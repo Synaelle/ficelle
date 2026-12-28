@@ -201,6 +201,7 @@ pub fn follow(before: &Prefs, cx: &mut App) {
         hub(cx).update(cx, Hub::lock_later);
     }
     fonts::follow(cx);
+    crate::sync::state::chosen(before, cx);
     apply(cx);
 }
 

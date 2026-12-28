@@ -10,7 +10,9 @@ license = "AGPL-3.0-or-later"
 [dependencies]
 app-brand.workspace = true
 app-core.workspace = true
+app-e2ee = { path = "../../crates/e2ee" }
 app-editor = { path = "../../crates/editor" }
+app-peer = { path = "../../crates/peer" }
 app-protocol.workspace = true
 # reads the exports of other apps
 app-import = { path = "../../crates/import" }
@@ -19,6 +21,8 @@ app-spell = { path = "../../crates/spell" }
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 # the signature of an update comes as text
 base64 = "0.23.1"
+# the threads that sync tell the windows through it. GPUI has it too
+async-channel = "2.5.0"
 # the folder for documents
 dirs = "6.0.0"
 gpui-kit.workspace = true
@@ -33,10 +37,11 @@ serde.workspace = true
 serde_json.workspace = true
 # the language of the system
 sys-locale = "0.3.2"
-# downloads the fonts the app does not carry
-ureq = { version = "3.5.0", default-features = false, features = ["rustls"] }
 # unpacks them: GPUI reads no WOFF2
 woff2-patched = "0.4.0"
+# the live connection with a server
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+ureq = { version = "3.5.0", features = ["json"] }
 # a key is wiped from the memory once it is used
 zeroize = "1.9.1"
 

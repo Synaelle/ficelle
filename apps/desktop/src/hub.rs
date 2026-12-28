@@ -50,6 +50,8 @@ pub struct Hub {
     lockable: bool,
     /// See [`Hub::hold`]. Each [`Hold`] shares it.
     held: Rc<()>,
+    /// Edits of other devices show in the open notes as they come.
+    follows: bool,
     /// What each window shows.
     shown: Vec<WeakEntity<Workspace>>,
     /// Said while no window was there to show it.
@@ -84,6 +86,7 @@ pub fn init(data: Option<PathBuf>, cx: &mut App) {
         stage: Stage::Locked,
         lockable: false,
         held: Rc::new(()),
+        follows: false,
         shown: Vec::new(),
         unsaid: Vec::new(),
         active: SystemTime::now(),
@@ -93,6 +96,7 @@ pub fn init(data: Option<PathBuf>, cx: &mut App) {
     // before anything takes the key for itself
     cx.intercept_keystrokes(|_, _, cx| crate::hub::hub(cx).update(cx, |hub, _| hub.touched()))
         .detach();
+    crate::sync::state::init(cx);
 }
 
 impl Hub {
@@ -107,7 +111,10 @@ impl Hub {
                 .ok_or_else(|| Failure::new("file", "the system names no folder for the app"))
                 .and_then(|data| Notes::find(data));
             match found {
-                Ok(notes) => self.notes = Some(notes),
+                Ok(notes) => {
+                    crate::sync::state::start(&notes, &cx.entity(), cx);
+                    self.notes = Some(notes);
+                }
                 Err(failure) => return self.set(Stage::Problem(failure), cx),
             }
         }
@@ -310,6 +317,8 @@ impl Hub {
             })
             .detach();
         }
+        let follows = self.follows;
+        workspace.update(cx, |workspace, _| workspace.follows = follows);
         cx.subscribe(workspace, |this, from, event, cx| {
             if matches!(event, WorkspaceEvent::Wrote) {
                 // an input method types without keys
@@ -345,6 +354,21 @@ impl Hub {
     pub fn changed(&mut self, cx: &mut Context<Self>) {
         for shown in self.live() {
             shown.update(cx, Workspace::changed_elsewhere);
+        }
+    }
+
+    /// Files that were not on this device came.
+    pub fn files_arrived(&mut self, cx: &mut Context<Self>) {
+        for shown in self.live() {
+            shown.update(cx, |_, cx| cx.emit(WorkspaceEvent::FilesChanged));
+        }
+    }
+
+    /// Whether the edits of other devices show in the open notes.
+    pub fn follow_edits(&mut self, follows: bool, cx: &mut Context<Self>) {
+        self.follows = follows;
+        for shown in self.live() {
+            shown.update(cx, |workspace, _| workspace.follows = follows);
         }
     }
 }

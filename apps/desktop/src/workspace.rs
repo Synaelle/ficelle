@@ -13,6 +13,7 @@ mod follow;
 mod import;
 mod saving;
 mod search;
+mod shrinking;
 #[cfg(test)]
 mod tests;
 
@@ -32,7 +33,9 @@ use crate::session::{Failure, Notes, Session};
 use crate::settings::{self, Scope, prefs};
 use crate::text::{fill, t};
 
-pub use attachments::{NoteFileHere, PREFIX, Source, address, clean_opened, mention, mentioned};
+pub use attachments::{
+    NoteFileHere, PICTURE_MAX, PREFIX, Source, address, clean_opened, mention, mentioned, refusal,
+};
 pub use folders::{depth, key, leaf, parent, path_said, within};
 pub use import::is_markdown;
 
@@ -433,6 +436,7 @@ impl Workspace {
         if !self.leave(cx) {
             return;
         }
+        let mut away = Vec::new();
         let copied = self.write(cx, |s| {
             let source = s.store.note(id)?;
             let name = name_of(&source.title, &source.first_line);
@@ -445,16 +449,26 @@ impl Workspace {
             // the same names, so that the text's links and pictures find
             // them. What a file holds is kept once, whatever has it
             for file in s.store.list_attachments(id)? {
-                s.store.add_attachment(
+                let added = s.store.add_attachment(
                     copy.id,
                     &file.file_name,
                     &file.mime_type,
                     file.size,
                     &file.sha256,
                 )?;
+                if let Some(small) = &file.thumb_sha256 {
+                    s.store.set_attachment_thumb(added.id, small)?;
+                }
+                if !s.blobs.has(&file.sha256)? {
+                    away.push(file.sha256);
+                }
             }
             Ok(copy)
         });
+        // the copy has them all the same, and says so until they come
+        for sha in away {
+            self.bring(&sha, cx).detach();
+        }
         match copied {
             Ok(copy) => self.show(Some(copy), cx),
             Err(err) => self.report(&err, "COPY", cx),
@@ -688,13 +702,18 @@ impl Workspace {
         cx.emit(WorkspaceEvent::Toast(toast));
     }
 
-    /// Ctrl+S: saves now, and says so.
+    /// Ctrl+S: saves and syncs now, and says so.
     pub fn save_now(&mut self, cx: &mut Context<Self>) {
         self.flush(cx);
         if !self.unsaved {
+            let syncs = crate::sync::state::sync_now(cx);
             let toast = Toast {
                 from: t("note.label"),
-                text: t("note.saved"),
+                text: t(if syncs {
+                    "note.savedSyncing"
+                } else {
+                    "note.saved"
+                }),
                 code: None,
                 undo: None,
             };

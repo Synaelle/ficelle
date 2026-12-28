@@ -11,12 +11,14 @@ use std::time::Duration;
 use app_core::id::{AttachmentId, NoteId};
 use app_core::model::{Attachment, NoteAttachment};
 use app_core::store::NoteChange;
-use gpui_kit::{App, Context, Task};
+use app_protocol::files::FilesPolicy;
+use gpui_kit::{App, Context, SharedString, Task};
 
-use super::{Toast, Workspace, WorkspaceEvent};
+use super::{Toast, Workspace, WorkspaceEvent, shrinking};
 use crate::errors::shown;
 use crate::hub::hub;
 use crate::session::{Failure, Notes, opened_dir};
+use crate::sync::state::{bring, engines};
 use crate::text::{fill, t};
 
 /// What comes before a file's name where the text points at it.
@@ -27,7 +29,7 @@ pub const PREFIX: &str = "attachments/";
 const OPENED_KEEP: Duration = Duration::from_mins(2);
 
 /// Larger than any picture worth showing in a text.
-const PICTURE_MAX: u64 = 64 * 1024 * 1024;
+pub const PICTURE_MAX: u64 = 64 * 1024 * 1024;
 
 /// A file to attach.
 pub enum Source {
@@ -59,6 +61,32 @@ pub struct NoteFileHere {
     pub here: bool,
     /// Why the server refused it, as the language files name it.
     pub refused: Option<String>,
+}
+
+impl NoteFileHere {
+    /// Where its file is, when it is not only here.
+    pub fn standing(&self) -> Option<SharedString> {
+        if let Some(why) = &self.refused {
+            return Some(refusal(why));
+        }
+        (!self.here).then(|| t("files.notHere"))
+    }
+}
+
+/// Why a file did not go to the server, in words: what the server said, or
+/// `local: ` and what went wrong as it was read here.
+pub fn refusal(why: &str) -> SharedString {
+    if why.starts_with("local: ") {
+        return t("files.reason.local");
+    }
+    let key = format!("files.reason.{why}");
+    let said = t(&key);
+    if said == key {
+        // one of a newer server
+        why.to_owned().into()
+    } else {
+        said
+    }
 }
 
 /// What a file is, by its name. Unknown ones are only bytes.
@@ -157,35 +185,114 @@ pub fn mention(file: &Attachment) -> String {
     }
 }
 
-fn attach_one(notes: &Notes, note: NoteId, source: &Source) -> Result<Attachment, Failure> {
+/// Whether the server's rules for this account take a file, when it keeps
+/// files.
+fn allowed(
+    notes: &Notes,
+    policy: &FilesPolicy,
+    note: NoteId,
+    (name, mime, size): (&str, &str, u64),
+) -> Result<(), Failure> {
+    if policy.max_file_bytes > 0 && size > policy.max_file_bytes {
+        return Err(Failure::new("tooLarge", "the file is larger than allowed"));
+    }
+    if !app_protocol::files::allows(policy, name, mime) {
+        return Err(Failure::new("typeRefused", "this type is not allowed"));
+    }
+    let most = usize::try_from(policy.max_files_per_note).unwrap_or(usize::MAX);
+    if most > 0 && notes.quietly(|s| s.store.list_attachments(note))?.len() >= most {
+        return Err(Failure::new(
+            "tooManyFiles",
+            "the note has as many as allowed",
+        ));
+    }
+    Ok(())
+}
+
+/// The bytes of a picture that is to be drawn again, `None` for any other
+/// file.
+fn picture_bytes(source: &Source) -> Option<Vec<u8>> {
+    match source {
+        Source::Path(path) if shrinking::redrawable(mime_of(path)) => {
+            let small = path
+                .metadata()
+                .is_ok_and(|about| about.len() <= PICTURE_MAX);
+            small.then(|| std::fs::read(path).ok()).flatten()
+        }
+        Source::Bytes { mime, bytes, .. } if shrinking::redrawable(mime) => Some(bytes.clone()),
+        _ => None,
+    }
+}
+
+/// The same name for a picture that is of another kind now.
+fn renamed(name: &str, ending: &str) -> String {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    format!("{stem}.{ending}")
+}
+
+fn attach_one(
+    notes: &Notes,
+    policy: Option<&FilesPolicy>,
+    note: NoteId,
+    source: &Source,
+) -> Result<Attachment, Failure> {
     let _copying = notes.copying();
     // a copy of the shelf: the notes are not held while a film is copied
     let blobs = notes.quietly(|s| Ok(s.blobs.clone()))?;
-    let (mime, size, sha) = match source {
+    // the rules of a server, without one a file is stored as it is
+    let asks = policy.filter(|policy| policy.image_max_px > 0 || policy.thumbnails);
+    let picture = asks.and_then(|policy| Some((policy, picture_bytes(source)?)));
+    let shrunk = picture.as_ref().and_then(|(policy, bytes)| {
+        let quality = u8::try_from(policy.image_quality).unwrap_or(100);
+        let most = Some(policy.image_max_px).filter(|most| *most > 0)?;
+        shrinking::shrunk(bytes, most, quality)
+    });
+    let (mime, size) = match source {
         Source::Path(path) => {
             let about = path.metadata()?;
             if !about.is_file() {
                 return Err(Failure::new("file", "a folder cannot be attached"));
             }
-            let sha = blobs.put_path(path)?;
-            (mime_of(path), about.len(), sha)
+            (mime_of(path), about.len())
         }
-        Source::Bytes { mime, bytes, .. } => {
-            let sha = blobs.put(bytes)?;
-            (*mime, bytes.len() as u64, sha)
-        }
+        Source::Bytes { mime, bytes, .. } => (*mime, bytes.len() as u64),
     };
+    let (name, mime, size) = match &shrunk {
+        Some(own) => (
+            renamed(&source.name(), own.ending),
+            own.mime,
+            own.bytes.len() as u64,
+        ),
+        None => (source.name(), mime, size),
+    };
+    if let Some(policy) = policy {
+        allowed(notes, policy, note, (&name, mime, size))?;
+    }
+    let sha = match (&shrunk, source) {
+        (Some(own), _) => blobs.put(&own.bytes)?,
+        (None, Source::Path(path)) => blobs.put_path(path)?,
+        (None, Source::Bytes { bytes, .. }) => blobs.put(bytes)?,
+    };
+    let small = picture.filter(|(policy, _)| policy.thumbnails);
+    let small = small.and_then(|(_, bytes)| {
+        shrinking::preview(shrunk.as_ref().map_or(&bytes, |own| &own.bytes))
+    });
+    let small = small.map(|bytes| blobs.put(&bytes)).transpose()?;
     let size = i64::try_from(size).unwrap_or(i64::MAX);
     notes.with(|s| {
-        s.store
-            .add_attachment(note, &source.name(), mime, size, &sha)
+        let mut file = s.store.add_attachment(note, &name, mime, size, &sha)?;
+        if let Some(small) = small {
+            s.store.set_attachment_thumb(file.id, &small)?;
+            file.thumb_sha256 = Some(small);
+        }
+        Ok(file)
     })
 }
 
 fn read_blob(notes: &Notes, sha: &str) -> Result<app_core::blobs::BlobReader, Failure> {
     notes
         .quietly(|s| s.blobs.open(sha))?
-        .ok_or_else(|| Failure::new("notFound", "the file is not on this device yet"))
+        .ok_or_else(|| Failure::new("notSynced", "the file is not on this device yet"))
 }
 
 /// Writes a file beside its place first: one cut short never has its name.
@@ -312,8 +419,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<Vec<Attachment>> {
         let notes = self.notes_here.clone();
+        let policy = engines(cx).and_then(|engines| engines.server.files_policy());
         let stored = cx.background_executor().spawn(async move {
-            let stored = |source: Source| (source.name(), attach_one(&notes, note, &source));
+            let stored = |source: Source| {
+                let file = attach_one(&notes, policy.as_ref(), note, &source);
+                (source.name(), file)
+            };
             sources.into_iter().map(stored).collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
@@ -346,6 +457,18 @@ impl Workspace {
         cx.emit(WorkspaceEvent::FilesChanged);
     }
 
+    /// Whether a file is on this device.
+    pub fn is_here(&self, sha: &str, cx: &Context<Self>) -> Task<bool> {
+        let (notes, sha) = (self.notes_here.clone(), sha.to_owned());
+        cx.background_executor()
+            .spawn(async move { notes.quietly(|s| s.blobs.has(&sha)).unwrap_or(false) })
+    }
+
+    /// Has a file of a note here, brought from where it is when it is not.
+    pub fn bring(&self, sha: &str, cx: &Context<Self>) -> Task<Result<(), Failure>> {
+        bring(&self.notes_here, sha, cx)
+    }
+
     /// Opens a file in the system's app for it.
     pub fn open_file(&mut self, file: &Attachment, cx: &mut Context<Self>) {
         let (notes, sha, name) = (
@@ -353,11 +476,16 @@ impl Workspace {
             file.sha256.clone(),
             file.file_name.clone(),
         );
-        let copied = cx
-            .background_executor()
-            .spawn(async move { copy_to_open(&notes, &sha, &name) });
+        let brought = self.bring(&sha, cx);
         cx.spawn(async move |this, cx| {
-            let copied = copied.await;
+            let copied = match brought.await {
+                Ok(()) => {
+                    cx.background_executor()
+                        .spawn(async move { copy_to_open(&notes, &sha, &name) })
+                        .await
+                }
+                Err(err) => Err(err),
+            };
             let _ = this.update(cx, |this, cx| match copied {
                 Ok(path) => cx.open_with_system(&path),
                 Err(err) => this.report(&err, "FILES", cx),
@@ -369,18 +497,24 @@ impl Workspace {
     /// Writes a copy of a file where the person chose.
     pub fn save_file(&mut self, file: &Attachment, path: PathBuf, cx: &mut Context<Self>) {
         let (notes, sha) = (self.notes_here.clone(), file.sha256.clone());
-        let saved = cx
-            .background_executor()
-            .spawn(async move { write_copy(&notes, &sha, &path) });
+        let brought = self.bring(&sha, cx);
         cx.spawn(async move |this, cx| {
-            if let Err(err) = saved.await {
+            let saved = match brought.await {
+                Ok(()) => {
+                    cx.background_executor()
+                        .spawn(async move { write_copy(&notes, &sha, &path) })
+                        .await
+                }
+                Err(err) => Err(err),
+            };
+            if let Err(err) = saved {
                 let _ = this.update(cx, |this, cx| this.report(&err, "FILES", cx));
             }
         })
         .detach();
     }
 
-    /// Reads a picture of a note, in another thread.
+    /// Reads a picture of a note that is here, in another thread.
     pub fn picture(&self, sha: &str, cx: &Context<Self>) -> Task<Result<Vec<u8>, Failure>> {
         let (notes, sha) = (self.notes_here.clone(), sha.to_owned());
         cx.background_executor().spawn(async move {
@@ -440,6 +574,32 @@ mod tests {
         for name in ["report.pdf", "photo.png", "notes.txt", "noextension"] {
             assert!(!runs_as_program(Path::new(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn a_refused_file_says_why_in_words() {
+        let file = |refused: Option<&str>, here| NoteFileHere {
+            file: Attachment {
+                id: AttachmentId::new(),
+                note_id: NoteId::new(),
+                file_name: "film.mp4".into(),
+                mime_type: "video/mp4".into(),
+                size: 12,
+                sha256: String::new(),
+                created_at: 0,
+                thumb_sha256: None,
+            },
+            here,
+            refused: refused.map(str::to_owned),
+        };
+        let said = |refused, here| file(refused, here).standing().map(String::from);
+        assert_eq!(said(Some("fileTooLarge"), true).unwrap(), "too large");
+        assert_eq!(said(Some("quotaFull"), true).unwrap(), "storage full");
+        // what the core keeps when the file could not be read here
+        let local = said(Some("local: no such file"), true).unwrap();
+        assert_eq!(local, "unreadable here");
+        assert_eq!(said(None, false).unwrap(), "not on this device");
+        assert_eq!(said(None, true), None);
     }
 
     #[test]
