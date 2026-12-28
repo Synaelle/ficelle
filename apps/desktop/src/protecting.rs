@@ -325,6 +325,26 @@ mod tests {
     }
 
     #[test]
+    fn notes_this_device_opened_alone_get_a_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryKeyStore::default();
+        let keys = keys(&store, &Agrees);
+        let notes = open(dir.path()).unwrap();
+        let session = notes.close().unwrap();
+        drop(session.blobs);
+        let old = vault::encrypt(session.vault, session.store, None, Some(&store));
+        let (vault, opened) = old.map_err(|failed| failed.error).unwrap();
+        notes.open(vault, opened).unwrap();
+        assert_eq!(status(&notes, &keys).unwrap().way, Way::Device);
+        give_password(&notes, "cedar", &keys).unwrap();
+        assert_eq!(status(&notes, &keys).unwrap().way, Way::Password);
+        drop(notes.close());
+        notes
+            .unlock_with(&Key::Password("cedar".into()), &keys)
+            .unwrap();
+    }
+
+    #[test]
     fn a_forgotten_password_is_replaced_with_the_recovery_key() {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryKeyStore::default();
