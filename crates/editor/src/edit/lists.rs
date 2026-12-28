@@ -3,7 +3,7 @@
 //! Lists, checklists, quotes and headings.
 
 use super::{Act, Editing, Selection};
-use crate::document::{Document, Place};
+use crate::document::Place;
 use crate::row::{Item, Kind, Level, Marker};
 use crate::write::Draft;
 
@@ -31,7 +31,10 @@ pub(super) fn move_under(draft: &mut Draft, gone: &[Level], to: &[Level]) {
             levels.push(level.clone());
             continue;
         }
-        if let Some(Level::Item(new)) = to.get(depth) {
+        // what is under a list is not in the text of a footnote for it
+        let note =
+            |level: &Level| matches!(level, Level::Item(item) if item.marker == Marker::Note);
+        if let Some(Level::Item(new)) = to.get(depth).filter(|new| note(new) == note(level)) {
             levels.push(Level::Item(Item {
                 first: false,
                 ..new.clone()
@@ -41,7 +44,33 @@ pub(super) fn move_under(draft: &mut Draft, gone: &[Level], to: &[Level]) {
     draft.levels = levels;
 }
 
-fn later(levels: &mut [Level]) {
+/// Makes rows of one item the same item again, after some were changed: the
+/// first of them says what it is.
+fn agree(drafts: &mut [Draft]) {
+    for index in 1..drafts.len() {
+        let (above, below) = drafts.split_at_mut(index);
+        for (own, last) in below[0].levels.iter_mut().zip(&above[index - 1].levels) {
+            if let (Level::Item(own), Level::Item(last)) = (own, last)
+                && own.id == last.id
+            {
+                *own = Item {
+                    first: false,
+                    ..last.clone()
+                };
+            }
+        }
+    }
+}
+
+/// Takes a row out of the items it is right in, not of those around a quote or
+/// a section it is in.
+pub(super) fn unlist(levels: &mut Vec<Level>) {
+    while matches!(levels.last(), Some(Level::Item(_))) {
+        levels.pop();
+    }
+}
+
+pub(super) fn later(levels: &mut [Level]) {
     for level in levels {
         if let Level::Item(item) = level {
             item.first = false;
@@ -50,7 +79,7 @@ fn later(levels: &mut [Level]) {
 }
 
 impl Editing {
-    fn id(&mut self) -> usize {
+    pub(super) fn id(&mut self) -> usize {
         self.ids -= 1;
         self.ids
     }
@@ -70,6 +99,15 @@ impl Editing {
         }
     }
 
+    /// The first row of the item `row` is right in, or `row` itself.
+    fn item_start(&self, row: usize) -> usize {
+        let levels = &self.document.row(row).levels;
+        match levels.last() {
+            Some(Level::Item(item)) if !item.first => self.inside(row, levels.len() - 1).start,
+            _ => row,
+        }
+    }
+
     /// The rows of the item `row` is in, or `row` alone.
     fn item_end(&self, row: usize) -> usize {
         let Some(id) = self
@@ -79,7 +117,7 @@ impl Editing {
             .last()
             .and_then(|level| match level {
                 Level::Item(item) => Some(item.id),
-                Level::Quote => None,
+                _ => None,
             })
         else {
             return row + 1;
@@ -99,19 +137,38 @@ impl Editing {
     /// Takes a row out of the innermost list or quote it is in. What was
     /// inside its item stays with it.
     pub(super) fn lift(&mut self, row: usize) {
+        if let Some(depth) = self.document.row(row).levels.len().checked_sub(1) {
+            self.lift_from(row, depth);
+        }
+    }
+
+    /// Takes a row out of the innermost item it is in, with the quote around
+    /// it there.
+    fn lift_item(&mut self, row: usize) {
+        let mut levels = self.document.row(row).levels.iter();
+        let item =
+            |level: &Level| matches!(level, Level::Item(item) if item.marker != Marker::Note);
+        if let Some(depth) = levels.rposition(item) {
+            self.lift_from(row, depth);
+        }
+    }
+
+    /// Takes a row out of what it is in at `depth`.
+    fn lift_from(&mut self, row: usize, depth: usize) {
         let mut draft = self.document.draft(row);
         let gone = draft.levels.clone();
+        let deeper = draft.levels.split_off(depth + 1);
         let Some(inner) = draft.levels.pop() else {
             return;
         };
         let outer = matches!(
             (&inner, draft.levels.last()),
-            (Level::Item(_), Some(Level::Item(_)))
+            (Level::Item(_), Some(Level::Item(item))) if item.marker != Marker::Note
         );
         if outer {
             let task = match &inner {
                 Level::Item(item) => item.task,
-                Level::Quote => None,
+                _ => None,
             };
             self.next_item(&mut draft.levels);
             if let Some(Level::Item(item)) = draft.levels.last_mut() {
@@ -119,7 +176,7 @@ impl Editing {
             }
         }
         let to = draft.levels.clone();
-        let depth = gone.len() - 1;
+        draft.levels.extend(deeper);
         self.replace_with(row..row + 1, vec![draft], |draft| {
             let Some(Level::Item(old)) = gone.get(depth) else {
                 return;
@@ -133,8 +190,6 @@ impl Editing {
             if outer {
                 // the items after it are now inside it
                 move_under(draft, &gone[..depth], &to);
-            } else if own && depth == 0 {
-                later(&mut []);
             }
         });
         self.number(row);
@@ -172,18 +227,25 @@ impl Editing {
         let Some(Level::Item(before)) = above.levels.get(depth).cloned() else {
             return end;
         };
-        if !own.first || before.id == own.id {
+        let together = draft.levels[..depth]
+            .iter()
+            .zip(&above.levels)
+            .all(|(a, b)| a.same(b));
+        let note = [&own, &before]
+            .iter()
+            .any(|item| item.marker == Marker::Note);
+        if !own.first || before.id == own.id || !together || note {
             return end;
         }
         // it goes on the list that one may already hold
         let marker = match above.levels.get(depth + 1) {
-            Some(Level::Item(last)) => match last.marker {
+            Some(Level::Item(last)) if last.marker != Marker::Note => match last.marker {
                 Marker::Number(number, sign) => Marker::Number(number + 1, sign),
-                bullet @ Marker::Bullet(_) => bullet,
+                other => other,
             },
             _ => match own.marker {
                 Marker::Number(_, sign) => Marker::Number(1, sign),
-                bullet @ Marker::Bullet(_) => bullet,
+                other => other,
             },
         };
         let drafts: Vec<Draft> = (row..end)
@@ -222,7 +284,7 @@ impl Editing {
             while row <= range.end.row && row < this.document.len() {
                 let next = this.item_end(row);
                 if this.document.row(row).item().is_some_and(|item| item.first) {
-                    this.lift(row);
+                    this.lift_item(row);
                 }
                 row = next;
             }
@@ -254,7 +316,7 @@ impl Editing {
                 .iter()
                 .map(|level| match level {
                     Level::Item(item) => Some(item.id),
-                    Level::Quote => None,
+                    _ => None,
                 })
                 .collect()
         };
@@ -302,10 +364,15 @@ impl Editing {
         let range = self.selection.range();
         let mut found = None;
         for row in range.start.row..=range.end.row {
-            let item = self.document.row(row).item()?;
+            let Some(Level::Item(item)) = self.document.row(row).levels.last() else {
+                return None;
+            };
+            if item.marker == Marker::Note {
+                return None;
+            }
             let list = match (item.task, item.marker) {
                 (Some(_), _) => List::Tasks,
-                (None, Marker::Bullet(_)) => List::Bullets,
+                (None, Marker::Bullet(_) | Marker::Note) => List::Bullets,
                 (None, Marker::Number(..)) => List::Numbers,
             };
             if found.is_some_and(|found| found != list) {
@@ -318,6 +385,9 @@ impl Editing {
 
     /// Makes a list of what is selected, or text again when it is that list.
     pub fn toggle_list(&mut self, list: List) {
+        if self.document.raw() {
+            return;
+        }
         let off = self.list() == Some(list);
         let range = self.selection.range();
         let selection = self.selection;
@@ -325,34 +395,52 @@ impl Editing {
             if off {
                 // from the last one up, so that no row is moved before its turn
                 for row in (range.start.row..=range.end.row).rev() {
-                    while row < this.document.len()
-                        && this.document.row(row).item().is_some_and(|item| item.first)
-                    {
-                        this.lift(row);
+                    let levels = this.document.row(row).levels.len();
+                    for depth in (0..levels).rev() {
+                        let levels = &this.document.row(row).levels;
+                        let Some(Level::Item(item)) = levels.get(depth) else {
+                            break;
+                        };
+                        // the item it goes on, when it is not its first line
+                        let first = if item.first {
+                            row
+                        } else {
+                            this.inside(row, depth).start
+                        };
+                        this.lift_from(first, depth);
                     }
                 }
             } else {
                 let many = range.start.row != range.end.row;
                 let mut number = 0;
-                let drafts = (range.start.row..=range.end.row)
+                // an item is another from its first line on
+                let top = this.item_start(range.start.row);
+                let drafts = (top..=range.end.row)
                     // empty lines between paragraphs do not become items
                     .filter(|row| !many || !this.document.draft(*row).blank())
                     .collect::<Vec<_>>();
                 let mut made = Vec::new();
                 for row in drafts {
                     number += 1;
-                    made.push(this.listed(row, list, number));
+                    let own = row == top || row >= range.start.row;
+                    if own && this.document.row(row).kind.text() {
+                        made.push(this.listed(row, list, number));
+                    } else {
+                        made.push(this.document.draft(row));
+                    }
                 }
                 let count = made.len();
                 if count == 0 {
                     return;
                 }
-                this.replace(range.start.row..range.end.row + 1, made, &[]);
-                this.number(range.start.row);
+                agree(&mut made);
+                let gone = this.document.draft(range.end.row).levels;
+                this.replace(top..range.end.row + 1, made, &gone);
+                this.number(top);
                 this.selection = selection;
-                if count <= range.end.row - range.start.row {
+                if count <= range.end.row - top {
                     let end = this.nearest(Place {
-                        row: range.start.row + count - 1,
+                        row: top + count - 1,
                         at: usize::MAX,
                     });
                     this.selection = Selection {
@@ -370,7 +458,9 @@ impl Editing {
             draft.kind = Kind::Paragraph;
         }
         let task = (list == List::Tasks).then_some(false);
-        if let Some(Level::Item(item)) = draft.levels.last_mut() {
+        if let Some(Level::Item(item)) = draft.levels.last_mut()
+            && item.marker != Marker::Note
+        {
             let marker = match (list, item.marker) {
                 (List::Numbers, Marker::Number(..)) | (_, Marker::Bullet(_))
                     if list != List::Numbers || matches!(item.marker, Marker::Number(..)) =>
@@ -382,6 +472,9 @@ impl Editing {
             };
             item.remark(marker);
             item.task = task.map(|off| item.task.unwrap_or(off));
+            if draft.lines == ["&nbsp;"] {
+                draft.hold_open();
+            }
             return draft;
         }
         let marker = match list {
@@ -395,6 +488,7 @@ impl Editing {
 
     /// Ticks or unticks the checkbox of `row`.
     pub fn tick(&mut self, row: usize) {
+        let row = self.item_start(row);
         let mut draft = self.document.draft(row);
         let Some(Level::Item(item)) = draft.levels.last_mut() else {
             return;
@@ -412,6 +506,9 @@ impl Editing {
 
     /// Makes what is selected headings of `depth`, or text again when it is.
     pub fn toggle_heading(&mut self, depth: u8) {
+        if self.document.raw() {
+            return;
+        }
         let range = self.selection.range();
         let rows = range.start.row..range.end.row + 1;
         let kind = Kind::Heading(depth);
@@ -423,24 +520,16 @@ impl Editing {
                     continue;
                 }
                 let here = this.document.row(row).clone();
-                if !here.styled() || here.rich.is_empty() && range.start.row != range.end.row {
+                if !here.kind.text() || here.rich.is_empty() && range.start.row != range.end.row {
                     continue;
                 }
                 let mut draft = this.document.draft(row);
                 draft.kind = if off { Kind::Paragraph } else { kind };
                 // it is not one of a list any more
-                draft.levels.retain(|level| off || *level == Level::Quote);
-                // a heading is one line
-                let words = if off {
-                    here.rich.clone()
-                } else {
-                    let mut line = crate::rich::Rich::default();
-                    for (at, style) in here.rich.stretches() {
-                        line.push(&here.rich.text()[at].replace('\n', " "), style);
-                    }
-                    line
-                };
-                draft.lines = Document::words_of(&words, draft.kind);
+                if !off {
+                    unlist(&mut draft.levels);
+                }
+                draft.say(&here.rich);
                 let gone = this.document.draft(row).levels;
                 this.replace(row..row + 1, vec![draft], &gone);
             }
@@ -448,30 +537,68 @@ impl Editing {
         });
     }
 
-    /// Puts what is selected in a quote, or takes it out.
+    /// Puts what is selected in a quote, or takes it out. In a callout or a
+    /// section the quote is inside it. In a table there can be none.
     pub fn toggle_quote(&mut self) {
         let range = self.selection.range();
         let rows = range.start.row..range.end.row + 1;
-        let quoted = |row: usize| self.document.row(row).levels.contains(&Level::Quote);
-        let off = rows.clone().all(quoted);
+        let table = self.document.table(rows.start);
+        if table.is_some_and(|table| table.contains(&range.end.row)) {
+            return;
+        }
+        // the callouts and the sections that all of it is in
+        let mut around = self.document.draft(rows.start).levels;
+        for row in rows.clone() {
+            let draft = self.document.draft(row);
+            let own = matches!(draft.kind, Kind::Title | Kind::Summary);
+            let levels = &draft.levels[..draft.levels.len() - usize::from(own)];
+            let same = around
+                .iter()
+                .zip(levels)
+                .take_while(|(a, b)| a.same(b))
+                .count();
+            around.truncate(same);
+        }
+        let depth = around
+            .iter()
+            .rposition(super::blocks::holds)
+            .map_or(0, |at| at + 1);
+        let quote = |row: usize| {
+            let levels = &self.document.row(row).levels;
+            let found = levels
+                .iter()
+                .skip(depth)
+                .position(|level| *level == Level::Quote);
+            found.map(|at| at + depth)
+        };
+        let off = rows.clone().all(|row| quote(row).is_some());
+        // an item, a table or a callout goes with all that is in it
+        let mut whole = rows.clone();
+        for row in [rows.start, rows.end - 1] {
+            let from = quote(row).filter(|_| off).map_or(depth, |at| at + 1);
+            let mut levels = self.document.row(row).levels.iter().skip(from);
+            let part = levels
+                .position(|level| *level != Level::Quote)
+                .map(|at| self.inside(row, at + from));
+            for part in part.into_iter().chain(self.document.table(row)) {
+                whole = whole.start.min(part.start)..whole.end.max(part.end);
+            }
+        }
+        let drafts: Vec<_> = whole
+            .clone()
+            .map(|row| {
+                let mut draft = self.document.draft(row);
+                match quote(row) {
+                    Some(at) if off => drop(draft.levels.remove(at)),
+                    _ if off => {}
+                    _ => draft.levels.insert(depth, Level::Quote),
+                }
+                draft
+            })
+            .collect();
         let selection = self.selection;
         self.act(Act::Other, |this| {
-            let drafts: Vec<_> = rows
-                .clone()
-                .map(|row| {
-                    let mut draft = this.document.draft(row);
-                    if off {
-                        let at = draft.levels.iter().position(|level| *level == Level::Quote);
-                        if let Some(at) = at {
-                            draft.levels.remove(at);
-                        }
-                    } else {
-                        draft.levels.insert(0, Level::Quote);
-                    }
-                    draft
-                })
-                .collect();
-            this.document.redraft(rows, &drafts);
+            this.document.redraft(whole, &drafts);
             this.selection = selection;
         });
     }

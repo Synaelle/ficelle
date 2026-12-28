@@ -6,16 +6,26 @@
 //! be shown, and an edit rewrites the piece of Markdown it touches and
 //! nothing else, so opening a note never changes it.
 
+mod clipboard;
 mod document;
 mod edit;
+mod emoji;
+mod find;
+mod highlight;
 mod parse;
+mod patch;
 mod rich;
 mod row;
+mod spring;
 mod view;
 mod write;
 
 pub use document::{Document, Place};
-pub use edit::{Editing, List, Selection, Step};
-pub use rich::{Link, Mark, Rich, Style};
-pub use row::{Item, Kind, Level, Marker, Row};
-pub use view::{Editor, EditorEvent, Look, bind_keys};
+pub use edit::{Cells, Editing, List, Selection, Side, Step, Typing};
+pub use highlight::LANGUAGES;
+pub use rich::{ATOM, Atom, Image, Link, Mark, Object, Rich, Style, Wrap};
+pub use row::{Align, Callout, Grid, Item, Kind, Level, Marker, Row};
+pub use view::{
+    Callouts, CodeColors, Editor, EditorEvent, Look, Notes, Picture, Pictures, ROOM, Suggestion,
+    Texts, bind_keys,
+};

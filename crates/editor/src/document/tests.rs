@@ -16,7 +16,7 @@ fn shape(source: &str) -> Vec<String> {
                 match level {
                     Level::Quote => out.push('>'),
                     Level::Item(item) if item.first => {
-                        out.push_str(&item.marker.write());
+                        out.push_str(&item.sign());
                         match item.task {
                             Some(true) => out.push('x'),
                             Some(false) => out.push('o'),
@@ -24,16 +24,28 @@ fn shape(source: &str) -> Vec<String> {
                         }
                     }
                     Level::Item(_) => out.push(' '),
+                    Level::Callout(callout) => {
+                        let _ = write!(out, "{{{}}}", callout.kind);
+                    }
+                    Level::Fold(_) => out.push('+'),
                 }
             }
             match row.kind {
                 Kind::Heading(depth) => out.push_str(&"#".repeat(depth.into())),
                 Kind::Divider => out.push_str("---"),
                 Kind::Block => out.push('|'),
-                Kind::Paragraph => {}
+                Kind::Math => out.push('$'),
+                Kind::Code => {
+                    let _ = write!(out, "`{}", row.language);
+                }
+                Kind::Cell { line, column } => {
+                    let _ = write!(out, "{line}/{column}");
+                }
+                Kind::Title | Kind::Summary => out.push('!'),
+                Kind::Paragraph | Kind::Source => {}
             }
             if row.kind != Kind::Divider {
-                let _ = write!(out, "{:?}", row.rich.text());
+                let _ = write!(out, "{:?}", row.rich.said());
             }
             out
         })
@@ -51,6 +63,165 @@ fn reads_what_a_note_is_made_of() {
             ">\"quoted\"",
             ">>\"twice\""
         ]
+    );
+}
+
+#[test]
+fn reads_code() {
+    assert_eq!(
+        shape("```js\na\n\n  b\n```\n\n~~~\n~~~\n\n    in\n      deep\n\n- x\n  ```\n  y\n  ```"),
+        [
+            "`js\"a\\n\\n  b\"",
+            "`\"\"",
+            "`\"in\\n  deep\"",
+            "-\"x\"",
+            " `\"y\""
+        ]
+    );
+    // set in as far as its fence is
+    assert_eq!(shape("  ```\n  a\n    b\nc\n  ```"), ["`\"a\\n  b\\nc\""]);
+    // to the end of the note when nothing closes it
+    assert_eq!(shape("```\na\n\nb"), ["`\"a\\n\\nb\""]);
+}
+
+#[test]
+fn reads_tables() {
+    assert_eq!(
+        shape("| a | **b** |\n|:--|:-:|\n| c \\| d | `e|f` |\n| g |\n\nx"),
+        [
+            "0/0\"a\"",
+            "0/1\"b\"",
+            "1/0\"c | d\"",
+            "1/1\"e|f\"",
+            "2/0\"g\"",
+            "2/1\"\"",
+            "\"x\""
+        ]
+    );
+    assert_eq!(
+        shape("| [[N\\|al]] |\n|-|\n| a<br>b |"),
+        ["0/0\"al\"", "1/0\"a\\nb\""]
+    );
+}
+
+#[test]
+fn reads_callouts_and_sections() {
+    assert_eq!(
+        shape("> [!NOTE]- Two *words*\n> one\n>\n> - two\n\n> [!my-kind]\n\n> a [!note]"),
+        [
+            "{note}!\"Two words\"",
+            "{note}\"one\"",
+            "{note}-\"two\"",
+            "{my-kind}!\"\"",
+            ">\"a [!note]\""
+        ]
+    );
+    assert_eq!(
+        shape(
+            "<details open>\n<summary>S **b**</summary>\n\na\n\n<details>\n<summary>T</summary>\n\n```\n</details>\n```\n\n</details>\n\nb\n\n</details>\nc"
+        ),
+        [
+            "+!\"S b\"",
+            "+\"a\"",
+            "++!\"T\"",
+            "++`\"</details>\"",
+            "+\"b\"",
+            "\"c\""
+        ]
+    );
+}
+
+#[test]
+fn reads_sections_and_callouts_in_what_holds_them() {
+    assert_eq!(
+        shape("> <details>\n> <summary>S</summary>\n>\n> a\n>\n> </details>\n>\n> b"),
+        [">+!\"S\"", ">+\"a\"", ">\"b\""]
+    );
+    assert_eq!(
+        shape("- ```\n  x\n  ```\n\n  <details>\n  <summary>S</summary>\n  </details>\n\n- c"),
+        ["-`\"x\"", " +!\"S\"", "-\"c\""]
+    );
+    // the fence of the item closes nothing under it
+    assert_eq!(
+        shape("- ```\n  x\n  ```\n\n<details>\n<summary>S</summary>\n\na\n\n</details>"),
+        ["-`\"x\"", "+!\"S\"", "+\"a\""]
+    );
+    // the second can only be seen once the first line is not text any more
+    assert_eq!(
+        shape("> [!a]\n> 3. x\n> 4. > [!b] y"),
+        ["{a}!\"\"", "{a}3.\"x\"", "{a}4.{b}!\"y\""]
+    );
+    assert_eq!(shape("> [!a] t\n> "), ["{a}!\"t\"", "{a}\"\""]);
+}
+
+#[test]
+fn reads_the_files_of_windows() {
+    let lines = "- a\n  b\n\n```js\nx\n\n y\n```\n\n    in\n\n| a |\n|-|\n| b |\n\n> [!tip] t\n> <b>\n> c\n\n$$\nx\n$$\n\n\n\n";
+    let windows = lines.replace('\n', "\r\n");
+    assert_eq!(shape(&windows), shape(lines));
+    for row in 0..Document::new(lines).len() {
+        let written = |source: &str| {
+            let mut document = Document::new(source);
+            document.rewrite(row, 0..0, &Rich::plain("x"));
+            let draft = document.draft(row);
+            document.redraft(row..row + 1, &[draft, Draft::nothing(Vec::new())]);
+            document.source
+        };
+        assert_eq!(written(&windows), written(lines).replace('\n', "\r\n"));
+    }
+}
+
+#[test]
+fn reads_tabs_as_wide_as_they_are() {
+    assert_eq!(
+        shape("- a\n\t- b\n\t\t1.\tc\n\n\t\t\tmore\n\n\t```\n\tx\n\t\ty\n\t```\n-\td"),
+        [
+            "-\"a\"",
+            " -\"b\"",
+            "  1.\"c\"",
+            "   \"more\"",
+            " `\"x\\n\\ty\"",
+            "-\"d\""
+        ]
+    );
+}
+
+#[test]
+fn a_link_defined_apart_is_known_everywhere() {
+    let source = "[a] and [b c]\n\n<details>\n<summary>[a]</summary>\n\n[B  c][]\n\n</details>\n\n| [a] |\n| --- |\n\n[a]: x.y\n\n[b c]: z \"t\"";
+    let links = |document: &Document| -> Vec<String> {
+        let runs = document.rows().flat_map(|row| row.rich.runs().to_vec());
+        runs.filter_map(|(_, style)| Some(style.link?.url.clone()))
+            .collect()
+    };
+    let mut document = Document::new(source);
+    assert_eq!(links(&document), ["x.y", "z", "x.y", "z", "x.y"]);
+    let at = source.find("x.y").unwrap();
+    document.splice(at..at + 1, "w");
+    assert_eq!(links(&document), ["w.y", "z", "w.y", "z", "w.y"]);
+}
+
+#[test]
+fn reads_what_is_one_sign() {
+    assert_eq!(
+        shape("a[^1] [[N#H]] [[N|x]] :tada: `:tada:` \\[[N]]\n\n[^1]: the *text*"),
+        [
+            "\"a[1] N \u{203a} H x \u{1f389} :tada: [[N]]\"",
+            "[^1]:\"the text\""
+        ]
+    );
+    let document =
+        Document::new("![a b](<x y (1).png> \"t\"){width=320 crop=10,0,5,20.5 .c wrap=left}!");
+    let row = document.row(0);
+    assert_eq!(row.rich.text(), "\u{fffc}!");
+    let atom = row.rich.runs()[0].1.atom.clone().unwrap();
+    let crate::rich::Object::Image(image) = &atom.object else {
+        panic!("{atom:?}")
+    };
+    assert_eq!((image.width, image.crop), (Some(320), [100, 0, 50, 205]));
+    assert_eq!(
+        image.write(),
+        "![a b](<x y (1).png> \"t\"){width=320 wrap=left crop=10,0,5,20.5 .c}"
     );
 }
 
@@ -112,7 +283,12 @@ fn leaves_the_marks_out_and_keeps_their_places() {
     }
 }
 
-const CORPUS: &str = include_str!("../../../../apps/client/src/editor/fixtures/corpus.md");
+/// What today's sample has, and the blocks it has none of.
+const CORPUS: &str = concat!(
+    include_str!("../../../../apps/client/src/editor/fixtures/corpus.md"),
+    "\nA mark[^1] and :tada:.\n\n[^1]: Its text.\n\n<details open>\n<summary>Folded *title*</summary>\n\n",
+    "Inside.\n\n- one\n- two\n\n<details>\n<summary></summary>\n\n```\n</details>\n```\n\n</details>\n\n</details>\n\nEnd\n",
+);
 
 /// Every row written again says the same.
 #[test]
@@ -138,6 +314,37 @@ fn a_note_written_again_reads_the_same() {
 }
 
 #[test]
+fn a_letter_changes_only_the_markdown_of_its_row() {
+    for corpus in [CORPUS.to_owned(), CORPUS.replace('\n', "\r\n")] {
+        let document = Document::new(&*corpus);
+        assert_eq!(document.source(), corpus);
+        for index in 0..document.len() {
+            let row = document.row(index);
+            if !row.styled() && row.kind != Kind::Code {
+                continue;
+            }
+            let end = row.rich.len();
+            for at in [0, end] {
+                let mut edited = document.clone();
+                edited.rewrite(index, at..at, &Rich::plain("x"));
+                let lines = document.lines_of(index);
+                let after = corpus.len() - lines.end;
+                let source = edited.source();
+                assert_eq!(source[..lines.start], corpus[..lines.start], "row {index}");
+                assert_eq!(
+                    source[source.len() - after..],
+                    corpus[lines.end..],
+                    "row {index}"
+                );
+                let text = row.rich.text();
+                let words = format!("{}x{}", &text[..at], &text[at..]);
+                assert_eq!(edited.row(index).rich.text(), words);
+            }
+        }
+    }
+}
+
+#[test]
 fn typing_touches_nothing_else() {
     let source = "* one   \n* two **bold** and __bold__ too\n\n\n\nSetext\n======\n";
     let mut document = Document::new(source);
@@ -158,7 +365,9 @@ fn signs_typed_as_text_stay_text() {
         ("1. no", "1\\. no"),
         ("- no", "\\- no"),
         ("a <b> c", "a \\<b> c"),
-        ("[[Note]] and [x]", "[[Note]] and [x]"),
+        ("[[Note]] and [x]", "\\[\\[Note\\]\\] and \\[x\\]"),
+        (":tada:", "\\:tada:"),
+        ("```js", "\\`\\`\\`js"),
         ("C:\\*", "C:\\\\\\*"),
         ("https://a.org/b_c_d", "https://a.org/b_c_d"),
     ] {
@@ -193,6 +402,18 @@ impl Dice {
     }
 }
 
+/// Whether a note reads in part, once `with` takes the place of `range`, as
+/// it does when all of it is read.
+fn part_is_whole(document: &mut Document, range: Range<usize>, with: &str) -> bool {
+    let rows =
+        |d: &Document| -> Vec<_> { d.rows.iter().map(|p| (p.base, p.row.clone())).collect() };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        document.splice(range, with);
+        rows(document) == rows(&Document::new(document.source.clone()))
+    }))
+    .unwrap_or(false)
+}
+
 /// Reading only what a change touches gives what reading it all does.
 #[test]
 fn reading_a_part_is_reading_the_whole() {
@@ -211,9 +432,26 @@ fn reading_a_part_is_reading_the_whole() {
         "---\n",
         "<div>\n",
         "$$\n",
+        "[a]: b.c\n",
+        "[A]: d 't'\n",
+        "[a]",
+        "x [^1] [a [^2] b](c)",
+        "\n[^1]: ",
+        "\n<details>\n<summary>s</summary>\n\n",
+        "\n\n</details>\n",
+        "> [!tip] t\n",
+        "\r\n",
+        "- ```\n",
+        "| [a] | [b][a] |\n| - | - |\n",
+        "~~~\n",
+        "\t",
+        "<!--",
+        "-->\n",
     ];
-    let mut dice = Dice(7);
-    for _ in 0..60 {
+    let number =
+        |name: &str, or: u64| std::env::var(name).map_or(or, |value| value.parse().unwrap());
+    let mut dice = Dice(number("SEED", 3) * 2 + 1);
+    for _ in 0..number("ROUNDS", 60) {
         let mut document = Document::new(CORPUS);
         for _ in 0..25 {
             let mut at = dice.roll(document.source.len() + 1);
@@ -224,24 +462,27 @@ fn reading_a_part_is_reading_the_whole() {
             while !document.source.is_char_boundary(to) {
                 to -= 1;
             }
-            document.splice(at..to.max(at), bits[dice.roll(bits.len())]);
-            let whole = Document::new(document.source.clone());
-            let rows = |d: &Document| {
-                d.rows
-                    .iter()
-                    .map(|p| (p.base, p.row.clone()))
-                    .collect::<Vec<_>>()
-            };
-            let (part, whole) = (rows(&document), rows(&whole));
-            let differs = part.iter().zip(&whole).position(|(a, b)| a != b);
-            assert_eq!(
-                differs,
-                None,
-                "{:#?}\n{:#?}",
-                part[differs.unwrap()],
-                whole[differs.unwrap()]
-            );
-            assert_eq!(part.len(), whole.len());
+            let with = bits[dice.roll(bits.len())];
+            let mut before = document.source.clone();
+            if part_is_whole(&mut document, at..to.max(at), with) {
+                continue;
+            }
+            // the same in a note without the lines that do not matter
+            let (mut at, mut to, mut start) = (at, to.max(at), 0);
+            while let Some(len) = before[start..].split_inclusive('\n').next().map(str::len) {
+                let line = start..start + len;
+                let mut less = before.clone();
+                less.replace_range(line.clone(), "");
+                let by = if line.end <= at { len } else { 0 };
+                let apart = line.end <= at || line.start >= to;
+                let mut document = Document::new(less.clone());
+                if apart && !part_is_whole(&mut document, at - by..to - by, with) {
+                    (before, at, to) = (less, at - by, to - by);
+                } else {
+                    start = line.end;
+                }
+            }
+            panic!("{before:?}\n{:?} by {with:?}", &before[at..to]);
         }
     }
 }

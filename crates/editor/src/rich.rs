@@ -16,6 +16,87 @@ pub struct Link {
     pub bare: bool,
 }
 
+/// Something in the text that is one sign to the caret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Atom {
+    /// Its Markdown.
+    pub written: String,
+    /// What it is.
+    pub object: Object,
+}
+
+/// What an [`Atom`] is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Object {
+    /// `[[Note#Heading|label]]`
+    Note {
+        /// The title of the note it leads to.
+        title: String,
+        /// The heading in it, empty for none.
+        heading: String,
+        /// What it is shown as, empty for the title.
+        label: String,
+    },
+    /// `[^1]`, with its label.
+    Footnote(String),
+    /// `![alt](address){width=320}`
+    Image(Image),
+}
+
+/// A picture in the text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Image {
+    /// Said in its place.
+    pub alt: String,
+    /// Where the file is.
+    pub url: String,
+    /// The title it carries, empty for most.
+    pub title: String,
+    /// How wide it is shown, its own width when `None`.
+    pub width: Option<u32>,
+    /// How high, when it does not follow from the width.
+    pub height: Option<u32>,
+    /// Where it stands.
+    pub wrap: Wrap,
+    /// Tenths of a percent cut from its top, right, bottom and left.
+    pub crop: [u16; 4],
+    /// What else its braces hold, kept as it is.
+    pub others: String,
+}
+
+/// Where a picture stands in the text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Wrap {
+    /// In its line, as a letter.
+    #[default]
+    Inline,
+    /// On the left, the text beside it.
+    Left,
+    /// On the right, the text beside it.
+    Right,
+    /// Alone on its line, in the middle.
+    Center,
+    /// As wide as the text.
+    Full,
+}
+
+/// The sign that stands for an [`Atom`] in the words.
+pub const ATOM: char = '\u{fffc}';
+
+impl Atom {
+    /// What it says: read aloud, copied as text.
+    #[must_use]
+    pub fn said(&self) -> String {
+        match &self.object {
+            Object::Note { label, .. } if !label.is_empty() => label.clone(),
+            Object::Note { title, heading, .. } if heading.is_empty() => title.clone(),
+            Object::Note { title, heading, .. } => format!("{title} \u{203a} {heading}"),
+            Object::Footnote(label) => format!("[{label}]"),
+            Object::Image(_) => String::new(),
+        }
+    }
+}
+
 /// How a stretch of text looks.
 #[expect(clippy::struct_excessive_bools, reason = "each is on or off by itself")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,8 +111,12 @@ pub struct Style {
     pub code: bool,
     /// `[link](address)`
     pub link: Option<Arc<Link>>,
-    /// Markdown this editor shows as written (an image, maths, a tag).
+    /// `<u>underlined</u>`
+    pub underline: bool,
+    /// Markdown shown as written (maths, a tag).
     pub raw: bool,
+    /// Each [`ATOM`] of the stretch is this.
+    pub atom: Option<Arc<Atom>>,
 }
 
 /// The styles a command turns on and off.
@@ -45,6 +130,8 @@ pub enum Mark {
     Strike,
     /// Inline code.
     Code,
+    /// Underlined.
+    Underline,
 }
 
 impl Style {
@@ -56,6 +143,7 @@ impl Style {
             Mark::Italic => self.italic,
             Mark::Strike => self.strike,
             Mark::Code => self.code,
+            Mark::Underline => self.underline,
         }
     }
 
@@ -66,6 +154,28 @@ impl Style {
             Mark::Italic => self.italic = on,
             Mark::Strike => self.strike = on,
             Mark::Code => self.code = on,
+            Mark::Underline => self.underline = on,
+        }
+    }
+}
+
+/// The marks that go around words.
+pub(crate) const AROUND: [Mark; 4] = [Mark::Bold, Mark::Italic, Mark::Strike, Mark::Underline];
+
+impl Style {
+    /// Whether it has bold, italic, a line through or under.
+    pub(crate) fn marked(&self) -> bool {
+        AROUND.iter().any(|mark| self.has(*mark))
+    }
+
+    /// The same marks around words, and nothing else.
+    pub(crate) fn marks(&self) -> Self {
+        Self {
+            bold: self.bold,
+            italic: self.italic,
+            strike: self.strike,
+            underline: self.underline,
+            ..Self::default()
         }
     }
 }
@@ -131,6 +241,45 @@ impl Rich {
             Some((len, last)) if last == style => *len += text.len(),
             _ => self.runs.push((text.len(), style.clone())),
         }
+    }
+
+    /// Adds `atom` at the end, as one sign.
+    pub fn push_atom(&mut self, atom: Atom, style: &Style) {
+        let style = Style {
+            atom: Some(Arc::new(atom)),
+            ..style.clone()
+        };
+        self.push(ATOM.encode_utf8(&mut [0; 4]), &style);
+    }
+
+    /// The words as they are read, what stands for something said.
+    #[must_use]
+    pub fn said(&self) -> String {
+        let mut out = String::new();
+        for (range, style) in self.stretches() {
+            match &style.atom {
+                Some(atom) => {
+                    let count = self.text[range].chars().count();
+                    out.push_str(&atom.said().repeat(count));
+                }
+                None => out.push_str(&self.text[range]),
+            }
+        }
+        out
+    }
+
+    /// The words where nothing can stand for something: what does is spelled
+    /// out as its Markdown.
+    pub(crate) fn spelled(&self) -> String {
+        let mut out = String::new();
+        for (range, style) in self.stretches() {
+            let words = &self.text[range];
+            match &style.atom {
+                Some(atom) => out.push_str(&atom.written.repeat(words.chars().count())),
+                None => out.push_str(words),
+            }
+        }
+        out
     }
 
     /// Adds `other` at the end.
@@ -219,7 +368,7 @@ impl Rich {
             let words = line.trim_start_matches([' ', '\t']);
             let from = start + line.len() - words.len();
             let to = if ended {
-                from + words.trim_end().len()
+                from + words.trim_end_matches([' ', '\t', '\r', '\n']).len()
             } else {
                 from + words.len()
             };
@@ -237,7 +386,7 @@ impl Rich {
                 }
             }
         }
-        for mark in [Mark::Bold, Mark::Italic, Mark::Strike] {
+        for mark in AROUND {
             for range in keep.ranges(|style| style.has(mark)) {
                 let text = &keep.text[range.clone()];
                 let start = range.start + text.len() - text.trim_start().len();
@@ -250,6 +399,14 @@ impl Rich {
                     keep = keep.restyled(end..range.end, plain);
                 }
             }
+        }
+        // they lead somewhere already
+        let leads = |style: &Style| {
+            let object = style.atom.as_ref().map(|atom| &atom.object);
+            matches!(object, Some(Object::Note { .. } | Object::Footnote(_)))
+        };
+        for range in keep.ranges(|style| style.link.is_some() && leads(style)) {
+            keep = keep.restyled(range, |style| style.link = None);
         }
         (keep, place)
     }
@@ -278,6 +435,44 @@ impl Rich {
             if itself {
                 out = out.restyled(range, |style| style.link = None);
             }
+        }
+        out
+    }
+
+    /// How far both are the same.
+    pub(crate) fn shared(&self, other: &Self) -> usize {
+        let same = self
+            .text
+            .bytes()
+            .zip(other.text.bytes())
+            .take_while(|(a, b)| a == b);
+        let mut at = same.count();
+        while !self.text.is_char_boundary(at) || !other.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        let mut from = 0;
+        for (range, style) in self.stretches() {
+            let end = range.end.min(at);
+            if from >= end
+                || other.slice(from..end) != Self::new(&self.text[from..end], style.clone())
+            {
+                break;
+            }
+            from = end;
+        }
+        from
+    }
+
+    /// The same with a space for each line break.
+    pub(crate) fn on_one_line(&self) -> Self {
+        self.with('\n', " ")
+    }
+
+    /// The same with `with` for each `sign`.
+    pub(crate) fn with(&self, sign: char, with: &str) -> Self {
+        let mut out = Self::default();
+        for (range, style) in self.stretches() {
+            out.push(&self.text[range].replace(sign, with), style);
         }
         out
     }

@@ -3,6 +3,8 @@
 //! The desktop app for Windows and Linux. For now one window with one note,
 //! a Markdown file given on the command line.
 
+mod files;
+mod find;
 mod look;
 mod note;
 
@@ -13,7 +15,7 @@ fn main() {
     gpui_kit::application().run(|cx| {
         look::add_fonts(cx);
         gpui_kit::init(cx);
-        look::dress_controls(cx);
+        look::dress_controls(std::env::var_os("LIGHT").is_some(), cx);
         app_editor::bind_keys(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(

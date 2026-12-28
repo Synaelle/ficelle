@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
+use crate::row::Align;
 
 /// Opens `marked`, where `|` is the caret and `‹` and `›` the ends of what
-/// is selected, counted in what is shown.
+/// is selected, counted in what is shown. With a table, `¦` is the caret.
 fn open(marked: &str) -> Editing {
+    let table = marked.contains('¦') || marked.contains("| ---");
+    let caret = if table { '¦' } else { '|' };
     let source: String = marked
         .chars()
-        .filter(|c| !matches!(c, '|' | '‹' | '›'))
+        .filter(|c| *c != caret && !matches!(c, '‹' | '›'))
         .collect();
     let shown = Document::new(marked.to_owned());
     let mut editing = Editing::new(source);
     let mut found = Vec::new();
     for (row, words) in shown.rows().enumerate() {
         let text = words.rich.text();
-        for (at, sign) in text.match_indices(['|', '‹', '›']) {
+        for (at, sign) in text.match_indices([caret, '‹', '›']) {
             let before: usize = text[..at]
                 .chars()
-                .filter(|c| !matches!(c, '|' | '‹' | '›'))
+                .filter(|c| *c != caret && !matches!(c, '‹' | '›'))
                 .map(char::len_utf8)
                 .sum();
             found.push((sign.to_owned(), Place { row, at: before }));
@@ -145,6 +148,11 @@ fn a_line_break_at_the_end_waits_for_words() {
     editing.line_break();
     assert_eq!(editing.document().source(), "one\n\ntwo");
     assert_eq!(editing.document().row(0).rich.text(), "one\n");
+    // code can have an empty last line, so there it is one
+    let mut code = editing.clone();
+    code.toggle_code_block();
+    code.enter();
+    assert_eq!(code.document().source(), "```\none\n\n\n```\n\ntwo");
     typed(&mut editing, "x");
     assert_eq!(editing.document().source(), "one  \nx\n\ntwo");
     editing.line_break();
@@ -196,6 +204,10 @@ fn makes_and_unmakes_lists() {
         "1. one\n2. two"
     );
     assert_eq!(after("- [ ] |one", |editing| editing.tick(0)), "- [x] one");
+    assert_eq!(
+        after("- [ ] one\n\n  |two", |editing| editing.tick(1)),
+        "- [x] one\n\n  two"
+    );
 }
 
 #[test]
@@ -253,6 +265,336 @@ fn backspace_gives_back_what_was_typed() {
     assert_eq!(editing.document().row(0).kind, Kind::Paragraph);
 }
 
+const TABLE: &str = "| a | b |\n| --- | --- |\n| ¦c | d |";
+
+#[test]
+fn goes_through_a_table() {
+    let mut editing = open(TABLE);
+    typed(&mut editing, "x|");
+    assert_eq!(
+        editing.document().source(),
+        "| a | b |\n| --- | --- |\n| x\\|c | d |"
+    );
+    editing.next_cell(false);
+    typed(&mut editing, "new");
+    editing.line_break();
+    typed(&mut editing, "line");
+    editing.next_cell(false);
+    typed(&mut editing, "e");
+    assert_eq!(
+        editing.document().source(),
+        "| a | b |\n| --- | --- |\n| x\\|c | new<br>line |\n| e | |"
+    );
+}
+
+#[test]
+fn changes_a_table() {
+    let add = |side| move |editing: &mut Editing| assert!(editing.add(side));
+    assert_eq!(
+        after(TABLE, add(Side::Right)),
+        "| a | | b |\n| --- | --- | --- |\n| c | | d |"
+    );
+    assert_eq!(
+        after(TABLE, add(Side::Above)),
+        "| a | b |\n| --- | --- |\n| | |\n| c | d |"
+    );
+    assert_eq!(
+        after(TABLE, |e| assert!(e.delete_columns())),
+        "| b |\n| --- |\n| d |"
+    );
+    assert_eq!(
+        after(TABLE, |e| assert!(e.delete_lines())),
+        "| a | b |\n| --- | --- |"
+    );
+    assert_eq!(after(TABLE, |e| assert!(e.delete_table())), "");
+    assert_eq!(
+        after(TABLE, |e| assert!(e.align(Align::Right))),
+        "| a | b |\n| ---: | --- |\n| c | d |"
+    );
+    // a line that was too short is filled in when it is written in
+    assert_eq!(
+        after("| a | b |\n|-|-|\n| ¦c |", |e| {
+            e.insert("d");
+            e.next_cell(false);
+            e.insert("e");
+        }),
+        "| a | b |\n| --- | --- |\n| dc | e |"
+    );
+    assert_eq!(
+        after("> one|", Editing::insert_table),
+        "> one\n>\n> | | | |\n> | --- | --- | --- |\n> | | | |\n> | | | |"
+    );
+}
+
+#[test]
+fn erases_over_a_table() {
+    let back = |editing: &mut Editing| editing.backspace(false);
+    let table = |cells: [&str; 4]| {
+        let [a, b, c, d] = cells;
+        format!("| {a} | {b} |\n| --- | --- |\n| {c} | {d} |")
+    };
+    assert_eq!(
+        after(&table(["‹a", "b", "c›", "d"]), back),
+        "| | b |\n| --- | --- |\n| | d |"
+    );
+    assert_eq!(after(&table(["‹a", "b", "c", "d›"]), back), "");
+    let around = format!("on‹e\n\n{}\n\nt›wo", table(["a", "b", "c", "d"]));
+    assert_eq!(after(&around, back), "onwo");
+    let into = format!("on‹e\n\n{}\n\ntwo", table(["a", "b›", "c", "d"]));
+    assert_eq!(
+        after(&into, back),
+        format!("on\n\n{}\n\ntwo", "| | |\n| --- | --- |\n| c | d |")
+    );
+    // the first one selects it, the second takes it away
+    let under = format!("{}\n\n¦two", table(["a", "b", "c", "d"]));
+    let mut editing = open(&under);
+    editing.backspace(false);
+    assert_eq!(editing.document().source(), under.replace('¦', ""));
+    editing.backspace(false);
+    assert_eq!(editing.document().source(), "\n\ntwo");
+}
+
+#[test]
+fn writes_code() {
+    let mut editing = Editing::new("");
+    typed(&mut editing, "```c++\nif x {\n  y\nz");
+    assert_eq!(editing.document().source(), "```c++\nif x {\n  y\n  z\n```");
+    editing.line_break();
+    typed(&mut editing, "end");
+    assert_eq!(
+        editing.document().source(),
+        "```c++\nif x {\n  y\n  z\n```\n\nend"
+    );
+    let enter = |editing: &mut Editing| editing.enter();
+    assert_eq!(after("```\na\n\n|\n```\n", enter), "```\na\n```\n\n\n");
+    let back = |editing: &mut Editing| editing.backspace(false);
+    assert_eq!(after("```js\n|a\n\n*b*\n```", back), "a\n\n\n\n\\*b*");
+    assert_eq!(
+        after("- ```\n  a|\n  ```", |e| e.insert("b")),
+        "- ```\n  ab\n  ```"
+    );
+    // a fence typed inside asks for a longer one around
+    assert_eq!(
+        after("```\na\n|\n```", |e| typed(e, "```")),
+        "````\na\n```\n````"
+    );
+    assert_eq!(
+        after("‹one\n\n**two**›", Editing::toggle_code_block),
+        "```\none\ntwo\n```"
+    );
+    assert_eq!(
+        after("```\n|a\n```", |e| e.set_language(0, "rust")),
+        "```rust\na\n```"
+    );
+}
+
+#[test]
+fn writes_in_callouts_and_sections() {
+    let enter = |editing: &mut Editing| editing.enter();
+    let twice = |editing: &mut Editing| {
+        editing.enter();
+        editing.enter();
+    };
+    let back = |editing: &mut Editing| editing.backspace(false);
+    assert_eq!(after("> [!note] a|", enter), "> [!note] a\n> ");
+    assert_eq!(after("> [!note]|", |e| e.insert("x")), "> [!note] x");
+    assert_eq!(
+        after("> [!note] a\n> b|\n\nc", twice),
+        "> [!note] a\n> b\n\n\n\nc"
+    );
+    assert_eq!(after("> [!note] |a\n> b", back), "> a\n>\n> b");
+    assert_eq!(after("> [!note] a\n> |b", back), "> [!note] ab");
+    assert_eq!(after("on‹e\n\n> [!note] a›b\n> c", back), "onb\n\n> c");
+    let section = |body: &str| format!("<details>\n<summary>a</summary>\n\n{body}\n\n</details>");
+    assert_eq!(after(&section("b|"), enter), section("b\n\n"));
+    assert_eq!(after(&section("b|"), twice), section("b") + "\n\n");
+    assert_eq!(
+        after(&(section("b|") + "\n\nc"), twice),
+        section("b") + "\n\n\n\nc"
+    );
+    assert_eq!(
+        after(
+            "<details>\n<summary>|a</summary>\n\nb\n\n</details>\n\nc",
+            back
+        ),
+        "a\n\nb\n\nc"
+    );
+}
+
+#[test]
+fn pastes_markdown() {
+    let paste = |source: &'static str| move |editing: &mut Editing| editing.paste_markdown(source);
+    assert_eq!(after("a|b", paste("**x** y")), "a**x** yb");
+    assert_eq!(after("a|b", paste("one\n\n- two")), "aone\n\n- two\n\nb");
+    assert_eq!(after("|", paste("# t\n\n1. a\n2. b")), "# t\n\n1. a\n2. b");
+    assert_eq!(after("> a|", paste("- x\n- y")), "> a\n>\n> - x\n> - y");
+    assert_eq!(
+        after(TABLE, paste("one\n\n**two**")),
+        "| a | b |\n| --- | --- |\n| one<br>**two**c | d |"
+    );
+    assert_eq!(
+        after("```\n|\n```", paste("# x\n- y")),
+        "```\n# x\n- y\n```"
+    );
+    assert_eq!(after("- a\n\n  b|c", paste("# x")), "- a\n\n  bxc");
+}
+
+/// Words that are only words by themselves are not always where they go.
+#[test]
+fn words_stay_words_where_they_are_put() {
+    let type_ = |text: &'static str| move |editing: &mut Editing| typed(editing, text);
+    let back = |editing: &mut Editing| editing.backspace(false);
+    assert_eq!(after("> |a", type_("[!note]")), "> \\[!note\\]a");
+    assert_eq!(after("- |a", |e| e.paste("[ ] ")), "- \\[ \\] a");
+    assert_eq!(after("one\n\n> -|-\n\ntwo", back), "one\n\n> -\n\ntwo");
+    // a line of signs under one with bars makes a table
+    let mut editing = Editing::new("a|b\nx-|-");
+    let place = |at| Place { row: 0, at };
+    editing.select(place(4), place(5));
+    editing.backspace(false);
+    assert_eq!(editing.document().source(), "a|b  \n\\-|-");
+    assert_eq!(after("# a| #b", Editing::enter), "# a\n\n#b");
+    assert_eq!(after("# a| b", type_(" #")), "# a # b");
+    assert_eq!(after("# a|", type_(" #")), "# a \\#");
+    // a divider in an item of dashes is no divider of its own
+    assert_eq!(
+        after("- a\n* |---", |e| e.toggle_list(List::Tasks)),
+        "- a\n* ---"
+    );
+}
+
+/// Markdown has no empty line in an item, nor between two lists that would be
+/// one: a space holds its place.
+#[test]
+fn empty_lines_are_kept_where_markdown_drops_them() {
+    let enter = |editing: &mut Editing| editing.enter();
+    let back = |editing: &mut Editing| editing.backspace(false);
+    assert_eq!(after("- a\n- |\n- c", back), "- a\n\n&nbsp;\n\n- c");
+    assert_eq!(after("- ‹a›\n\n  b", back), "- &nbsp;\n\n  b");
+    assert_eq!(after("> [!note] a|\n> b", enter), "> [!note] a\n> \n>\n> b");
+}
+
+#[test]
+fn what_is_in_an_item_follows_it() {
+    let back = |editing: &mut Editing| editing.backspace(false);
+    let list = |list| move |editing: &mut Editing| editing.toggle_list(list);
+    // one whose first line goes is still an item
+    assert_eq!(after("a\n\n\n\n- ‹b\n\n  ›c", back), "a\n\n\n\n- c");
+    assert_eq!(
+        after("- |a\n\n  ```\n  x\n  ```", list(List::Numbers)),
+        "1. a\n\n   ```\n   x\n   ```"
+    );
+    assert_eq!(
+        after("- a\n\n  > |b\n\n  c", list(List::Bullets)),
+        "- a\n\n  > - b\n\n  c"
+    );
+    assert_eq!(
+        after("- a\n  - |b\n\n    c", |e| assert!(e.outdent())),
+        "- a\n- b\n\n  c"
+    );
+    // the item goes, whichever of its lines the caret is on
+    assert_eq!(
+        after("- a\n\n  |b\n- c", list(List::Bullets)),
+        "a\n\nb\n\n- c"
+    );
+    assert_eq!(
+        after("- |a\n\n  > b", Editing::toggle_quote),
+        "> - a\n>\n>   > b"
+    );
+}
+
+#[test]
+fn quotes_go_inside_what_holds_the_line() {
+    assert_eq!(
+        after("> [!note] t\n> |a\n>\n> b", Editing::toggle_quote),
+        "> [!note] t\n> > a\n>\n> b"
+    );
+    let section = |body: &str| format!("<details>\n<summary>s</summary>\n\n{body}\n\n</details>");
+    assert_eq!(after(&section("|a"), Editing::toggle_quote), section("> a"));
+    assert_eq!(after(&section("> |a"), Editing::toggle_quote), section("a"));
+    assert_eq!(
+        after(
+            "<details>\n<summary>|s</summary>\n\na\n\n</details>",
+            Editing::toggle_quote
+        ),
+        "> <details>\n> <summary>s</summary>\n>\n> a\n>\n> </details>"
+    );
+    assert_eq!(after(TABLE, Editing::toggle_quote), TABLE.replace('¦', ""));
+}
+
+#[test]
+fn spaces_are_typed_between_the_words_of_a_cell() {
+    assert_eq!(
+        after("| a |\n| --- |\n| ¦ |", |e| typed(e, "one two  three ")),
+        "| a |\n| --- |\n| one two three |"
+    );
+    assert_eq!(
+        after("<details>\n<summary>a|</summary>\n\n</details>", |e| typed(
+            e,
+            " b </summary>"
+        )),
+        "<details>\n<summary>a b &lt;/summary></summary>\n\n</details>"
+    );
+    // only the cell that is typed in, however its table is written
+    assert_eq!(
+        after("a|b|c\n-|-|-\n¦d|e", |e| e.insert("x")),
+        "a|b|c\n-|-|-\nxd|e"
+    );
+}
+
+#[test]
+fn a_table_goes_where_the_caret_is() {
+    let table = "| | | |\n| --- | --- | --- |\n| | | |\n| | | |";
+    let put = Editing::insert_table;
+    assert_eq!(after("one| two", put), format!("one\n\n{table}\n\ntwo"));
+    assert_eq!(after("|one", put), format!("{table}\n\none"));
+    assert_eq!(
+        after("- one|\n- two", put),
+        format!("- one\n\n{}\n- two", set_in(table))
+    );
+    assert_eq!(
+        after("<details>\n<summary>|s</summary>\n\na\n\n</details>", put),
+        format!("<details>\n<summary>s</summary>\n\n{table}\n\na\n\n</details>")
+    );
+}
+
+fn set_in(text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(|line| format!("  {line}")).collect();
+    lines.join("\n")
+}
+
+#[test]
+fn markdown_shown_as_written_is_left_whole() {
+    let back = |editing: &mut Editing| editing.backspace(false);
+    let on = |editing: &mut Editing| editing.delete(false);
+    let math = "$$\nx\n$$\n\n|a";
+    assert_eq!(after(math, back), math.replace('|', ""));
+    assert_eq!(after("a|\n\n$$\nx\n$$", on), "a\n\n$$\nx\n$$");
+    assert_eq!(after("$$\nx\n$$\n\n\n\n|\n\na", back), "$$\nx\n$$\n\n\n\na");
+    // what stands for something is spelled out in code
+    assert_eq!(
+        after("a ![b](c.png) [[N]]|", Editing::toggle_code_block),
+        "```\na ![b](c.png) [[N]]\n```"
+    );
+}
+
+#[test]
+fn bold_all_is_one_change_of_each_row() {
+    let source = "a\n\n- b\n- *c*\n\n| d | e |\n| --- | --- |\n| f |\n\n`g`\n\nh [i](j)\n\nk\n\nl";
+    let bold = |editing: &mut Editing| {
+        editing.select_all();
+        editing.toggle(Mark::Bold);
+    };
+    let mut editing = Editing::new(source);
+    bold(&mut editing);
+    assert_eq!(
+        editing.document().source(),
+        "**a**\n\n- **b**\n- ***c***\n\n| **d** | **e** |\n| --- | --- |\n| **f** |\n\n`g`\n\n**h [i](j)**\n\n**k**\n\n**l**"
+    );
+    assert!(editing.undo());
+    assert_eq!(editing.document().source(), source);
+}
+
 #[test]
 fn undoes_a_word_at_a_time() {
     let mut editing = Editing::new("");
@@ -265,86 +607,11 @@ fn undoes_a_word_at_a_time() {
     assert!(!editing.undo());
 }
 
-const CORPUS: &str = include_str!("../../../../apps/client/src/editor/fixtures/corpus.md");
+/// What today's sample has, and the blocks it has none of.
+const CORPUS: &str = concat!(
+    include_str!("../../../../apps/client/src/editor/fixtures/corpus.md"),
+    "\nA mark[^1] and :tada:.\n\n[^1]: Its text.\n\n<details open>\n<summary>Folded *title*</summary>\n\n",
+    "Inside.\n\n- one\n- two\n\n<details>\n<summary></summary>\n\n```\n</details>\n```\n\n</details>\n\n</details>\n\nEnd\n",
+);
 
-/// Whatever is done, what is shown is what the Markdown says, the caret is
-/// in it, and it can all be taken back.
-#[test]
-fn nothing_breaks_a_note() {
-    let mut seed: u64 = 11;
-    let mut roll = |sides: usize| {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        usize::try_from(seed % sides as u64).unwrap()
-    };
-    let words = [
-        "a", " ", "*", "**", "_", "`", "[", "]", "#", "-", "1.", ">", "é", "\\", "&", "<b>", "~~",
-        "$", "|",
-    ];
-    let rounds = std::env::var("ROUNDS").map_or(40, |rounds| rounds.parse().unwrap());
-    for _ in 0..rounds {
-        let mut editing = Editing::new(CORPUS);
-        for _ in 0..60 {
-            let place = |roll: &mut dyn FnMut(usize) -> usize| {
-                let row = roll(editing.document().len());
-                Place {
-                    row,
-                    at: roll(editing.document().row(row).rich.len() + 1),
-                }
-            };
-            let head = place(&mut roll);
-            let anchor = if roll(3) == 0 { place(&mut roll) } else { head };
-            editing.select(anchor, head);
-            let before = editing.document().source().to_owned();
-            let done = roll(17);
-            match done {
-                0 => editing.enter(),
-                1 => editing.backspace(false),
-                2 => editing.delete(true),
-                3 => drop(editing.indent()),
-                4 => drop(editing.outdent()),
-                5 => editing.toggle_list(List::Bullets),
-                6 => editing.toggle_list(List::Numbers),
-                7 => editing.toggle_list(List::Tasks),
-                8 => editing.toggle(Mark::Bold),
-                9 => editing.toggle(Mark::Italic),
-                10 => editing.toggle(Mark::Code),
-                11 => editing.toggle_heading(2),
-                12 => editing.set_link("https://example.org/a"),
-                13 => editing.line_break(),
-                14 => editing.toggle_quote(),
-                _ => {
-                    for _ in 0..4 {
-                        editing.insert(words[roll(words.len())]);
-                    }
-                }
-            }
-            let document = editing.document();
-            let again = Document::new(document.source());
-            if document.open_line.is_none() {
-                for (part, whole) in document.rows().zip(again.rows()) {
-                    assert_eq!(part, whole, "{done}");
-                }
-            }
-            assert!(
-                document.open_line.is_some() || document.rows().eq(again.rows()),
-                "{done} at {anchor:?} {head:?}\n{before}\n=====\n{}",
-                document.source()
-            );
-            for place in [editing.selection().anchor, editing.selection().head] {
-                assert!(
-                    place.row < document.len(),
-                    "{done}: the caret is past the note"
-                );
-                let text = document.row(place.row).rich.text();
-                assert!(
-                    text.is_char_boundary(place.at),
-                    "{done} at {anchor:?} {head:?}: {place:?} in {text:?}\n{before}"
-                );
-            }
-        }
-        while editing.undo() {}
-        assert_eq!(editing.document().source(), CORPUS);
-    }
-}
+mod random;

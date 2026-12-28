@@ -3,8 +3,14 @@
 //! What the keys and the buttons do to a note: typing, splitting and joining
 //! rows, lists, styles, undo. Nothing here knows of a window.
 
+mod blocks;
+mod copy;
+mod images;
 mod lists;
+mod outside;
+mod raw;
 mod rules;
+mod table;
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -12,10 +18,12 @@ use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub use lists::List;
+pub use rules::Typing;
+pub use table::{Cells, Side};
 
 use crate::document::{Change, Document, Place};
-use crate::rich::{Link, Mark, Rich, Style};
-use crate::row::{Kind, Level};
+use crate::rich::{AROUND, Link, Mark, Rich, Style};
+use crate::row::{Kind, Level, Marker};
 use crate::write::Draft;
 
 /// What is selected: from where it began to where the caret is.
@@ -85,6 +93,8 @@ struct Past {
     before: Selection,
     after: Selection,
     act: Act,
+    /// It was made in the raw view.
+    raw: bool,
 }
 
 /// Steps kept to undo.
@@ -103,6 +113,8 @@ pub struct Editing {
     /// Backspace gives it back as typed.
     turned: bool,
     version: usize,
+    /// What typing turns into something else.
+    pub typing: Typing,
     /// New list items' ids, counted down from the highest.
     ids: usize,
 }
@@ -119,6 +131,7 @@ impl Editing {
             redo: Vec::new(),
             turned: false,
             version: 0,
+            typing: Typing::default(),
             ids: usize::MAX,
         }
     }
@@ -160,7 +173,7 @@ impl Editing {
     fn leave_open_line(&mut self) {
         if self
             .document
-            .open_line
+            .open_row()
             .is_some_and(|row| row != self.selection.head.row)
         {
             self.document.set_open_line(None);
@@ -200,6 +213,13 @@ impl Editing {
             at -= 1;
         }
         Place { row, at }
+    }
+
+    fn settled_selection(&self, selection: Selection) -> Selection {
+        Selection {
+            anchor: self.nearest(selection.anchor),
+            head: self.nearest(selection.head),
+        }
     }
 
     /// The place one step from `from`.
@@ -297,10 +317,7 @@ impl Editing {
         change(self);
         self.leave_open_line();
         let changes = std::mem::take(&mut self.document.changes);
-        let after = Selection {
-            anchor: self.nearest(self.selection.anchor),
-            head: self.nearest(self.selection.head),
-        };
+        let after = self.settled_selection(self.selection);
         self.selection = after;
         if changes.is_empty() {
             return;
@@ -321,6 +338,7 @@ impl Editing {
                     before,
                     after,
                     act,
+                    raw: self.document.raw(),
                 });
             }
         }
@@ -333,13 +351,22 @@ impl Editing {
         };
         self.version += 1;
         self.document.set_open_line(None);
-        self.document.hold(|document| {
-            for change in past.changes.iter().rev() {
-                document.splice(change.at..change.at + change.added.len(), &change.removed);
-            }
-        });
+        let back = past.changes.iter().rev();
+        self.document.splice_all(
+            back.map(|change| (change.at..change.at + change.added.len(), &*change.removed)),
+        );
         self.document.changes.clear();
-        self.selection = past.before;
+        self.selection = if past.raw == self.document.raw() {
+            self.settled_selection(past.before)
+        } else {
+            let places: Vec<_> = past
+                .changes
+                .iter()
+                .rev()
+                .map(|c| (c.at, c.removed.len()))
+                .collect();
+            self.caret_at_change(&places)
+        };
         self.pending = None;
         self.turned = false;
         self.redo.push(past);
@@ -353,13 +380,17 @@ impl Editing {
         };
         self.version += 1;
         self.document.set_open_line(None);
-        self.document.hold(|document| {
-            for change in &past.changes {
-                document.splice(change.at..change.at + change.removed.len(), &change.added);
-            }
-        });
+        let again = past.changes.iter();
+        self.document.splice_all(
+            again.map(|change| (change.at..change.at + change.removed.len(), &*change.added)),
+        );
         self.document.changes.clear();
-        self.selection = past.after;
+        self.selection = if past.raw == self.document.raw() {
+            self.settled_selection(past.after)
+        } else {
+            let places: Vec<_> = past.changes.iter().map(|c| (c.at, c.added.len())).collect();
+            self.caret_at_change(&places)
+        };
         self.pending = None;
         self.undo.push(past);
         true
@@ -376,7 +407,10 @@ impl Editing {
         let from = self.selection.range().start;
         let rich = &self.document.row(from.row).rich;
         if !self.selection.is_caret() {
-            return rich.style_after(from.at);
+            return Style {
+                atom: None,
+                ..rich.style_after(from.at)
+            };
         }
         let after = (from.at < rich.len()).then(|| rich.style_after(from.at));
         let mut style = rich.style_before(from.at);
@@ -385,6 +419,7 @@ impl Editing {
         if !inside || after.as_ref().is_some_and(|after| after.link != style.link) {
             style.link = None;
         }
+        style.atom = None;
         style.raw &= inside && after.is_some_and(|after| after.raw);
         style.code &= from.at > 0;
         style
@@ -393,6 +428,17 @@ impl Editing {
     /// Types `text` in place of what is selected.
     pub fn insert(&mut self, text: &str) {
         if text.is_empty() {
+            return;
+        }
+        // the fence of a block of code, as with Enter
+        let head = self.selection.head;
+        if text == " "
+            && self.selection.is_caret()
+            && head.at == self.document.row(head.row).rich.len()
+            && let Some(language) = self.fence(head.row)
+        {
+            self.act(Act::Other, |this| this.start_code(&language));
+            self.turned = true;
             return;
         }
         // a step to undo is a word with the spaces after it
@@ -443,7 +489,37 @@ impl Editing {
     }
 
     fn put(&mut self, text: &str) {
+        if self.document.raw() && text.contains('\n') {
+            self.erase();
+            let after = self.document.source().len() - self.document.offset_of(self.selection.head);
+            let text = self.document.native(&text.replace('\r', "")).into_owned();
+            self.put_raw(&text);
+            let end = self.document.source().len() - after;
+            self.selection = Selection::caret(self.document.place_of(end));
+            return;
+        }
         let style = self.typing_style();
+        // what has its lines in one row, unless all of it was selected
+        let holds = |this: &Self| {
+            let row = this.document.row(this.selection.range().start.row);
+            row.kind.cell() || !row.styled() && row.kind != Kind::Divider
+        };
+        if text.contains('\n') && holds(self) {
+            self.erase();
+        }
+        if text.contains('\n') && holds(self) {
+            let text = text.replace('\r', "");
+            let Place { row, at } = self.selection.head;
+            let style = if self.document.row(row).kind.cell() {
+                style
+            } else {
+                Style::default()
+            };
+            let with = Rich::new(text.trim_end_matches('\n'), style);
+            let place = self.document.rewrite(row, at..at, &with);
+            self.selection = Selection::caret(place);
+            return;
+        }
         let mut lines = text.split('\n');
         let first = lines.next().unwrap_or_default().trim_end_matches('\r');
         let Range { start, end } = self.selection.range();
@@ -479,17 +555,16 @@ impl Editing {
         let words = before.trim_end_matches([' ', '\t']).len();
         let joins = words > 0 && words < head.at && {
             let was = rich.style_before(words);
-            [Mark::Bold, Mark::Italic, Mark::Strike]
-                .iter()
-                .any(|m| style.has(*m) && was.has(*m))
+            AROUND.iter().any(|m| style.has(*m) && was.has(*m))
         };
         let (from, mut with) = if joins {
             let mut spaces = style.clone();
             let was = rich.style_before(words);
-            for mark in [Mark::Bold, Mark::Italic, Mark::Strike] {
+            for mark in AROUND {
                 spaces.set(mark, style.has(mark) && was.has(mark));
             }
             spaces.link = None;
+            spaces.atom = None;
             spaces.code = false;
             (words, Rich::new(&before[words..], spaces))
         } else {
@@ -498,8 +573,8 @@ impl Editing {
         with.push(text, style);
         let place = self.document.rewrite(head.row, from..head.at + over, &with);
         self.selection = Selection::caret(place);
-        let marked = style.bold || style.italic || style.strike;
-        self.pending = (marked && text.ends_with(char::is_whitespace)).then(|| style.clone());
+        self.pending =
+            (style.marked() && text.ends_with(char::is_whitespace)).then(|| style.clone());
     }
 
     /// Takes out what is selected.
@@ -513,14 +588,20 @@ impl Editing {
         if start == end {
             return;
         }
+        if self.document.raw() {
+            return self.cut_raw(start, end);
+        }
+        let tables = (start.row..=end.row).any(|row| self.document.row(row).kind.cell());
+        if start.row != end.row && tables {
+            let all = start == Place::default() && end == self.document.end();
+            if !all && (self.erase_cells() || self.erase_with_tables()) {
+                return;
+            }
+        }
         self.selection = Selection::caret(start);
         // nothing left of the note, not even that it was a heading
         if start == Place::default() && end == self.document.end() {
-            let blank = Draft {
-                kind: Kind::Paragraph,
-                levels: Vec::new(),
-                lines: vec![String::new()],
-            };
+            let blank = Draft::nothing(Vec::new());
             self.document.redraft(0..self.document.len(), &[blank]);
             return;
         }
@@ -540,10 +621,17 @@ impl Editing {
     /// Takes out everything from `start` to `end`, on two rows: what is left
     /// of them is one row, the first one's kind.
     fn join(&mut self, start: Place, end: Place) {
+        self.selection = Selection::caret(start);
+        // a callout or a section whose first line goes is none any more
+        let cut = self.document.row(end.row).clone();
+        let rest = cut.rich.slice(end.at..cut.rich.len());
+        let kept = self.document.row(start.row).rich.slice(0..start.at);
+        for row in start.row + 1..=end.row {
+            self.unwrap(row);
+        }
         let first = self.document.row(start.row).clone();
         let last = self.document.row(end.row).clone();
-        let kept = first.rich.slice(0..start.at);
-        let mut rest = last.rich.slice(end.at..last.rich.len());
+        let gone = self.document.draft(end.row).levels;
         // an empty line in front of something goes, not what follows it
         if kept.is_empty() && self.document.draft(start.row).blank() && end.at == 0 {
             let draft = self.document.draft(end.row);
@@ -553,37 +641,59 @@ impl Editing {
         }
         let mut draft = self.document.draft(start.row);
         if first.styled() {
-            if !last.styled() {
-                rest = Rich::plain(rest.text().replace('\n', " "));
+            if first.kind.cell() || last.kind.cell() {
+                return;
             }
             let mut words = kept;
             let at = words.len();
-            words.append(&rest);
+            if last.styled() {
+                words.append(&rest);
+            } else {
+                words.append(&Rich::plain(rest.text()));
+            }
             let (words, at) = words.settled_at(at);
-            draft.lines = Document::words_of(&words, first.kind);
-            self.replace(start.row..end.row + 1, vec![draft], &last.levels);
-            self.selection = Selection::caret(Place { at, ..start });
+            draft.say(&words);
+            self.replace(start.row..end.row + 1, vec![draft], &gone);
+            let place = self.document.landed(Place { at, ..start }, &words);
+            self.selection = Selection::caret(place);
         } else if first.kind == Kind::Divider {
             let mut drafts = Vec::new();
             if !rest.is_empty() {
                 let mut below = self.document.draft(end.row);
-                if last.styled() {
-                    below.lines = Document::words_of(&rest, last.kind);
-                }
+                below.say(&rest);
                 drafts.push(below);
             }
             drafts.insert(0, draft);
-            self.replace(start.row..end.row + 1, drafts, &[]);
+            self.replace(start.row..end.row + 1, drafts, &gone);
         } else {
             let mut text = kept.text().to_owned();
-            text.push_str(rest.text());
-            draft.lines = text.split('\n').map(str::to_owned).collect();
-            self.replace(start.row..end.row + 1, vec![draft], &last.levels);
+            text.push_str(&rest.spelled());
+            if first.kind != Kind::Code && text.is_empty() {
+                draft = Draft::nothing(draft.levels);
+            } else if first.kind != Kind::Code && kept.is_empty() {
+                // nothing is left of it
+                draft.kind = last.kind;
+                draft.lines = self.document.draft(end.row).lines;
+                draft.say(&rest);
+            } else if first.kind == Kind::Code {
+                draft = Draft::code(draft.levels, &first.language, &text);
+            } else {
+                draft.lines = text.split('\n').map(str::to_owned).collect();
+            }
+            self.replace(start.row..end.row + 1, vec![draft], &gone);
         }
     }
 
     /// Enter.
     pub fn enter(&mut self) {
+        if self.selection.is_caret() {
+            if self.cell_below() {
+                return;
+            }
+            if let Some(language) = self.fence(self.selection.head.row) {
+                return self.act(Act::Other, |this| this.start_code(&language));
+            }
+        }
         self.act(Act::Other, |this| {
             this.erase();
             this.split();
@@ -593,26 +703,34 @@ impl Editing {
     /// Shift and Enter: another line of the same row.
     pub fn line_break(&mut self) {
         let row = self.document.row(self.selection.range().start.row);
-        if row.kind != Kind::Paragraph {
+        if row.kind == Kind::Code {
+            // it leaves the block
+            return self.act(Act::Other, Self::paragraph_below);
+        }
+        let cell = row.kind.cell() || row.kind == Kind::Summary;
+        if row.kind != Kind::Paragraph && !cell {
             return self.enter();
         }
         let style = Style {
             code: false,
             raw: false,
+            atom: None,
             ..self.typing_style()
         };
         self.act(Act::Other, |this| {
             this.erase();
             let Place { row, at } = this.selection.head;
             let rich = &this.document.row(row).rich;
-            if at == 0
+            if cell {
+                // an empty last line has no Markdown of its own
+            } else if at == 0
                 || rich.text()[..at].ends_with('\n')
                 || rich.text()[at..].starts_with('\n') && this.document.open_line.is_none()
             {
                 return this.split();
             }
             // a second one leaves the row, as Enter does
-            if this.document.open_line == Some(row) && at + 1 >= rich.len() {
+            if !cell && this.document.open_line == Some(row) && at + 1 >= rich.len() {
                 return this.split();
             }
             let place = this.document.rewrite(row, at..at, &Rich::new("\n", style));
@@ -622,9 +740,13 @@ impl Editing {
 
     /// Parts the row in two at the caret.
     fn split(&mut self) {
+        if self.document.raw() {
+            return self.put_raw("\n");
+        }
         let Place { row, at } = self.selection.head;
         self.document.set_open_line(None);
-        let at = self.nearest(Place { row, at }).at;
+        self.selection = Selection::caret(self.nearest(Place { row, at }));
+        let at = self.selection.head.at;
         let here = self.document.row(row).clone();
         let below = Place {
             row: row + 1,
@@ -632,56 +754,68 @@ impl Editing {
         };
         self.pending = None;
         match here.kind {
-            Kind::Block if at < here.rich.len() => {
+            Kind::Code => return self.code_line(),
+            Kind::Block | Kind::Math if at < here.rich.len() => {
                 let place = self.document.rewrite(row, at..at, &Rich::plain("\n"));
                 self.selection = Selection::caret(place);
                 return;
             }
-            Kind::Divider | Kind::Block => return self.paragraph_below(),
+            Kind::Cell { .. } => return,
+            Kind::Divider | Kind::Block | Kind::Math => return self.paragraph_below(),
             _ => {}
         }
-        if here.rich.is_empty() && here.kind == Kind::Paragraph && !here.levels.is_empty() {
+        // a callout or a section is left by its last line only, or it would
+        // be parted in two
+        let leaves = match here.levels.last() {
+            Some(Level::Callout(_) | Level::Fold(_)) => self.ends(row),
+            level => level.is_some(),
+        };
+        if here.rich.is_empty() && here.kind == Kind::Paragraph && leaves {
             return self.lift(row);
         }
         let style = here.rich.style_before(at);
         let mut above = self.document.draft(row);
         let mut rest = above.clone();
-        above.lines = Document::words_of(&here.rich.slice(0..at), here.kind);
-        rest.lines = Document::words_of(&here.rich.slice(at..here.rich.len()), here.kind);
-        if at == 0 && !here.rich.is_empty() {
+        if at == 0 && !here.rich.is_empty() && here.kind.text() {
             // the line made above a heading is text
             above.kind = Kind::Paragraph;
         } else {
             rest.kind = Kind::Paragraph;
         }
-        self.next_item(&mut rest.levels);
-        let levels = here.levels.clone();
+        above.say(&here.rich.slice(0..at));
+        rest.say(&here.rich.slice(at..here.rich.len()));
+        if matches!(rest.levels.last(), Some(Level::Item(item)) if item.marker == Marker::Note) {
+            // what comes after the text of a footnote is not in it
+            rest.levels.pop();
+        } else {
+            self.next_item(&mut rest.levels);
+        }
+        let levels = self.document.draft(row).levels;
         self.replace_with(row..row + 1, vec![above, rest.clone()], |draft| {
             crate::edit::lists::move_under(draft, &levels, &rest.levels);
         });
         self.number(below.row);
         self.selection = Selection::caret(below);
         // bold goes on on the next line
-        if at == here.rich.len() && (style.bold || style.italic || style.strike) {
-            self.pending = Some(Style {
-                bold: style.bold,
-                italic: style.italic,
-                strike: style.strike,
-                ..Style::default()
-            });
+        if at == here.rich.len() && style.marked() {
+            self.pending = Some(style.marks());
         }
     }
 
     /// An empty line under the caret's row, the caret in it.
     fn paragraph_below(&mut self) {
-        let row = self.selection.head.row;
+        let mut row = self.selection.head.row;
+        if let Some(table) = self.document.table(row) {
+            row = table.end - 1;
+        }
         let here = self.document.draft(row);
-        let blank = Draft {
-            kind: Kind::Paragraph,
-            levels: Vec::new(),
-            lines: vec![String::new()],
-        };
-        self.replace(row..row + 1, vec![here, blank], &[]);
+        // still in the callout or the quote, not in the item
+        let mut levels = here.levels.clone();
+        lists::unlist(&mut levels);
+        lists::later(&mut levels);
+        let blank = Draft::nothing(levels);
+        let gone = here.levels.clone();
+        self.replace(row..row + 1, vec![here, blank], &gone);
         self.selection = Selection::caret(Place {
             row: row + 1,
             at: 0,
@@ -693,6 +827,9 @@ impl Editing {
     pub fn write_at_end(&mut self) {
         let end = self.document.end();
         self.select(end, end);
+        if self.document.raw() {
+            return;
+        }
         let row = self.document.row(end.row);
         if !row.rich.is_empty() || !row.levels.is_empty() || row.kind != Kind::Paragraph {
             self.act(Act::Other, Self::paragraph_below);
@@ -725,8 +862,33 @@ impl Editing {
         if to.row == head.row {
             return self.cut_words(head, to);
         }
+        if self.document.raw() {
+            return self.act(Act::Other, |this| this.cut_raw(head, to));
+        }
+        let (here, next) = (
+            self.document.row(head.row).kind,
+            self.document.row(to.row).kind,
+        );
+        if here.cell() {
+            return;
+        }
+        if next.cell() {
+            return self.select_table(to.row);
+        }
+        // Markdown shown as written would no longer be what it is
+        let written = |kind: Kind| matches!(kind, Kind::Block | Kind::Math);
+        if (written(here) || written(next)) && !self.document.draft(head.row).blank() {
+            if self.document.draft(to.row).blank() {
+                self.act(Act::Other, |this| {
+                    this.replace(to.row..to.row + 1, Vec::new(), &[]);
+                });
+            } else {
+                self.select(to, to);
+            }
+            return;
+        }
         self.act(Act::Other, |this| {
-            if this.document.row(to.row).kind == Kind::Divider {
+            if next == Kind::Divider {
                 this.replace(to.row..to.row + 1, Vec::new(), &[]);
             } else {
                 this.join(head, to);
@@ -744,8 +906,7 @@ impl Editing {
                 .rewrite(from.row, from.at..to.at, &Rich::default());
             this.selection = Selection::caret(place);
             // the next word typed is as the one erased
-            let marked = style.bold || style.italic || style.strike;
-            this.pending = marked.then_some(Style {
+            this.pending = style.marked().then_some(Style {
                 link: None,
                 ..style
             });
@@ -756,19 +917,49 @@ impl Editing {
     /// time, and then joins it to the row above.
     fn back_from_start(&mut self) {
         let row = self.selection.head.row;
+        if self.document.raw() {
+            if row > 0 {
+                let head = self.selection.head;
+                self.cut_raw(self.step(head, Step::Left), head);
+            }
+            return;
+        }
         let here = self.document.row(row).clone();
         if matches!(here.kind, Kind::Heading(_)) {
             let mut draft = self.document.draft(row);
             draft.kind = Kind::Paragraph;
-            draft.lines = Document::words_of(&here.rich, Kind::Paragraph);
+            draft.say(&here.rich);
             return self.replace(row..row + 1, vec![draft], &[]);
         }
-        if here.item().is_none_or(|item| item.first) && !here.levels.is_empty() {
+        match here.kind {
+            Kind::Cell { .. } => return,
+            Kind::Title | Kind::Summary => return self.unwrap(row),
+            Kind::Code => return self.uncode(row),
+            _ => {}
+        }
+        let own = match here.levels.last() {
+            Some(Level::Item(item)) => item.first,
+            Some(Level::Quote) => true,
+            _ => false,
+        };
+        if own {
             return self.lift(row);
         }
         let Some(above) = row.checked_sub(1) else {
             return;
         };
+        if self.document.row(above).kind.cell() {
+            if here.rich.is_empty() && here.kind == Kind::Paragraph {
+                self.replace(row..row + 1, Vec::new(), &[]);
+                self.selection = Selection::caret(self.nearest(Place {
+                    row: above,
+                    at: usize::MAX,
+                }));
+            } else {
+                self.select_table(above);
+            }
+            return;
+        }
         if self.document.row(above).kind == Kind::Divider {
             self.replace(above..row, Vec::new(), &[]);
             self.selection = Selection::caret(Place { row: above, at: 0 });
@@ -778,15 +969,49 @@ impl Editing {
             row: above,
             at: self.document.row(above).rich.len(),
         };
+        // Markdown shown as written would no longer be what it is
+        let written = |kind: Kind| matches!(kind, Kind::Block | Kind::Math);
+        let raw = written(here.kind) || written(self.document.row(above).kind);
+        if raw && !self.document.draft(above).blank() {
+            if self.document.draft(row).blank() {
+                self.replace(row..row + 1, Vec::new(), &[]);
+            }
+            self.selection = Selection::caret(end);
+            return;
+        }
         self.join(end, Place { row, at: 0 });
         self.number(above);
         self.number(row);
+    }
+
+    /// Selects the whole table that `row` is a cell of: the next key takes it
+    /// away.
+    fn select_table(&mut self, row: usize) {
+        if let Some(table) = self.document.table(row) {
+            let last = table.end - 1;
+            self.selection = Selection {
+                anchor: Place {
+                    row: table.start,
+                    at: 0,
+                },
+                head: Place {
+                    row: last,
+                    at: self.document.row(last).rich.len(),
+                },
+            };
+        }
     }
 
     // --- styles
 
     /// The rows and the part of each that is selected.
     fn parts(&self) -> Vec<(usize, Range<usize>)> {
+        if let Some(cells) = self.cells(false) {
+            return cells
+                .rows()
+                .map(|row| (row, 0..self.document.row(row).rich.len()))
+                .collect();
+        }
         let Range { start, end } = self.selection.range();
         (start.row..=end.row)
             .map(|row| {
@@ -827,6 +1052,9 @@ impl Editing {
     /// Turns `mark` on or off for what is selected, or for what is typed
     /// next.
     pub fn toggle(&mut self, mark: Mark) {
+        if self.document.raw() {
+            return;
+        }
         let on = !self.has(mark);
         if self.selection.is_caret() {
             let mut style = self.typing_style();
@@ -838,9 +1066,9 @@ impl Editing {
             style.set(mark, on);
             // Markdown has no bold inside code
             if mark == Mark::Code && on {
-                style.bold = false;
-                style.italic = false;
-                style.strike = false;
+                for mark in AROUND {
+                    style.set(mark, false);
+                }
             } else if style.code && mark != Mark::Code {
                 style.set(mark, false);
             }
@@ -850,7 +1078,7 @@ impl Editing {
     fn restyle(&mut self, change: impl Fn(&mut Style) + Copy) {
         let parts = self.parts();
         self.restyle_parts(parts, |style| {
-            if !style.raw {
+            if !style.raw && style.atom.is_none() {
                 change(style);
             }
         });
@@ -858,17 +1086,16 @@ impl Editing {
 
     fn restyle_parts(&mut self, parts: Vec<(usize, Range<usize>)>, change: impl Fn(&mut Style)) {
         let selection = self.selection;
+        let meant: Vec<_> = parts
+            .into_iter()
+            .filter(|(row, range)| self.document.row(*row).styled() && !range.is_empty())
+            .map(|(row, range)| {
+                let with = self.document.row(row).rich.slice(range.clone());
+                (row, range, with.restyled(0..with.len(), &change))
+            })
+            .collect();
         self.act(Act::Other, |this| {
-            this.document.hold(|document| {
-                for (row, range) in parts.into_iter().rev() {
-                    let here = document.row(row).clone();
-                    if here.styled() && !range.is_empty() {
-                        let with = here.rich.slice(range.clone());
-                        let with = with.restyled(0..with.len(), &change);
-                        document.rewrite(row, range, &with);
-                    }
-                }
-            });
+            this.document.rewrite_all(&meant);
             this.selection = selection;
         });
     }
@@ -895,6 +1122,9 @@ impl Editing {
     /// Links what is selected, or the link at the caret, to `url`. An empty
     /// one takes the link off. With nothing to link, the address is written.
     pub fn set_link(&mut self, url: &str) {
+        if self.document.raw() {
+            return;
+        }
         let url = rules::address(url);
         let mut parts = self.parts();
         let mut caret = self.selection.is_caret();
@@ -930,7 +1160,7 @@ impl Editing {
     pub fn selected_text(&self) -> String {
         self.parts()
             .into_iter()
-            .map(|(row, range)| &self.document.row(row).rich.text()[range])
+            .map(|(row, range)| self.document.row(row).rich.slice(range).said())
             .collect::<Vec<_>>()
             .join("\n")
     }

@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Draws the rows in sight, and what stands beside and behind their words.
+//! Lays out the rows in sight, and scrolls them.
 
-use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Element, ElementId, ElementInputHandler,
-    Entity, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseMoveEvent, PathBuilder,
-    Pixels, Point, SharedString, Style, TextRun, Window, fill, font, point, px, quad, relative,
-    size,
+    App, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
+    InspectorElementId, LayoutId, MouseMoveEvent, Pixels, Style, Window, point, px, relative, size,
 };
 
-use super::layout::{RowLayout, inset, scale};
-use super::{Editor, Look};
+use super::Editor;
+use super::frame::{Bar, Drawn, DrawnPicture, DrawnTable, Frame};
+use super::layout::{Beside, Fit, RowLayout, scale};
+use super::pictures::{Natural, Picture, Sizes, stand};
 use crate::document::Place;
-use crate::row::{Item, Kind, Level, Marker};
+use crate::rich::{ATOM, Image, Object, Wrap};
+use crate::row::{Kind, Level, Row};
 
 /// Room around the note, in sizes of the words.
 const MARGIN: f32 = 2.;
@@ -23,110 +23,40 @@ const MARGIN: f32 = 2.;
 /// The bar's width, and its shortest length, in sizes of the words.
 const BAR: (f32, f32) = (0.4, 2.);
 
-/// The bar that shows how far down the note is.
-pub(super) struct Bar {
-    /// All the way it can go.
-    track: Bounds<Pixels>,
-    pub thumb: Bounds<Pixels>,
+/// How many rows up a picture that text flows around is looked for.
+const FLOWS: usize = 60;
+
+/// The room a picture beside the text keeps from it, in sizes of the words:
+/// above it, beside it and below.
+const AROUND: (f32, f32, f32) = (0.3, 1.2, 0.6);
+
+/// What stands beside a row, and how far the row goes down to be clear of it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Flow {
+    beside: Beside,
+    clear: Pixels,
 }
 
-impl Bar {
-    /// Whether `position` is on the bar's side of the window.
-    pub fn at(&self, position: Point<Pixels>) -> bool {
-        position.x >= self.track.left() - self.track.size.width && self.track.bottom() > position.y
-    }
-
-    /// How far down the note the bar is with its top at `y`, from 0 to 1.
-    pub fn part(&self, y: Pixels) -> f32 {
-        let free = self.track.size.height - self.thumb.size.height;
-        ((y - self.track.top()) / free.max(px(1.))).clamp(0., 1.)
-    }
-}
-
-/// A row and where it is on screen.
-struct Drawn {
-    index: usize,
-    top: Pixels,
-    layout: Rc<RowLayout>,
-}
-
-/// What was drawn, in the window's own places.
-pub(super) struct Frame {
-    pub bounds: Bounds<Pixels>,
-    left: Pixels,
-    /// The room rows are laid out in.
-    pub width: Pixels,
-    unit: Pixels,
-    rows: Vec<Drawn>,
-    pub bar: Option<Bar>,
-}
-
-impl Frame {
-    fn words(&self, drawn: &Drawn) -> Point<Pixels> {
-        point(
-            self.left + drawn.layout.inset,
-            drawn.top + drawn.layout.room,
-        )
-    }
-
-    fn at(&self, y: Pixels) -> Option<&Drawn> {
-        let past = self.rows.partition_point(|drawn| drawn.top <= y);
-        self.rows.get(past.saturating_sub(1))
-    }
-
-    /// The place closest to `position`.
-    pub fn place(&self, position: Point<Pixels>) -> Place {
-        self.at(position.y)
-            .map_or_else(Place::default, |drawn| Place {
-                row: drawn.index,
-                at: drawn.layout.closest(position - self.words(drawn)),
-            })
-    }
-
-    /// The character under `position`, and whether it is over words at all.
-    pub fn exact(&self, position: Point<Pixels>) -> Option<(Place, bool)> {
-        let drawn = self.at(position.y)?;
-        let inside = position - self.words(drawn);
-        let half = point(self.unit / 4., px(0.));
-        let at = drawn.layout.closest(inside - half);
-        let place = Place {
-            row: drawn.index,
-            at,
+/// The pictures of a row, each with where it is in it.
+pub(super) fn images(row: &Row) -> impl Iterator<Item = (usize, &Image)> {
+    row.rich.stretches().flat_map(|(range, style)| {
+        let image = match style.atom.as_deref().map(|atom| &atom.object) {
+            Some(Object::Image(image)) => Some(image),
+            _ => None,
         };
-        Some((place, drawn.layout.over(inside)))
-    }
+        image.into_iter().flat_map(move |image| {
+            range
+                .clone()
+                .step_by(ATOM.len_utf8())
+                .map(move |at| (at, image))
+        })
+    })
+}
 
-    /// Whether `position` is under the last row.
-    pub fn under(&self, position: Point<Pixels>) -> bool {
-        self.rows
-            .last()
-            .is_some_and(|drawn| position.y > drawn.top + drawn.layout.height)
-    }
-
-    /// The row whose checkbox is at `position`.
-    pub fn checkbox(&self, position: Point<Pixels>) -> Option<usize> {
-        let drawn = self.at(position.y)?;
-        let item = drawn.layout.row.item()?;
-        let own = item.first && item.task.is_some();
-        // the finger's room of a checkbox is all of its place
-        let to = self.left + drawn.layout.inset;
-        let from = to - self.unit * inset(&Level::Item(item.clone()));
-        let line = position.y < drawn.top + drawn.layout.line_height;
-        (own && line && position.x >= from && position.x < to).then_some(drawn.index)
-    }
-
-    /// Where the caret at `place` is.
-    pub fn caret(&self, place: Place) -> Option<Bounds<Pixels>> {
-        let drawn = self.rows.iter().find(|drawn| drawn.index == place.row)?;
-        let layout = &drawn.layout;
-        let at = self.words(drawn) + layout.caret(place.at);
-        let tall = self.unit * scale(layout.row.kind) * 1.25;
-        let width = (self.unit / 16.).max(px(1.));
-        Some(Bounds::new(
-            at + point(px(0.), (layout.line_height - tall) / 2.),
-            size(width, tall),
-        ))
-    }
+/// How high each row is about to be, for the note at a version and a width.
+pub(super) struct Guesses {
+    of: (usize, Pixels),
+    rows: Rc<[f32]>,
 }
 
 /// The note, filling the room it is given.
@@ -135,9 +65,45 @@ pub(super) struct NoteElement {
 }
 
 impl Editor {
+    /// The sizes of the pictures in a row, of those known so far.
+    pub(super) fn sizes(&self, row: &Row) -> Sizes {
+        let held = self.pulled_in(row);
+        let sizes: Vec<_> = images(row)
+            .map(|(at, image)| match held {
+                Some((own, stand)) if own == at => Natural::Held(stand),
+                _ => self
+                    .pictures
+                    .get(&image.url)
+                    .map_or(Natural::Unknown, Natural::of),
+            })
+            .collect();
+        if sizes.is_empty() {
+            Sizes::default()
+        } else {
+            Sizes::new(sizes)
+        }
+    }
+
+    /// Asks for the pictures of a row.
+    fn fetch(&mut self, index: usize, window: &mut Window, cx: &mut App) {
+        let row = self.editing.document().row(index).clone();
+        for (_, image) in images(&row) {
+            let picture = match &self.source_of_pictures {
+                Some(source) => source.picture(&image.url, window, cx),
+                None => Picture::Missing,
+            };
+            let now = Natural::of(&picture);
+            let was = self.pictures.insert(image.url.clone(), picture);
+            if row.kind.cell() && was.is_none_or(|was| Natural::of(&was) != now) {
+                self.tables.look_again();
+            }
+        }
+    }
+
     /// Lays out the rows from the one at the top down to the bottom edge.
-    fn lay_out(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
+    fn lay_out(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         self.layouts.next_frame();
+        self.flows.clear();
         let unit = self.look.size;
         let margin = unit * MARGIN;
         let width = (bounds.size.width - margin * 2.)
@@ -148,51 +114,246 @@ impl Editor {
         if self.top.0 >= count {
             self.top = (count - 1, px(0.));
         }
+        // those that flow into sight from above are drawn too
+        let above = self.top.0.saturating_sub(FLOWS);
+        for index in above..self.top.0 {
+            self.fetch(index, window, cx);
+        }
         if self.reveal {
             self.reveal = false;
             self.bring_caret(bounds.size.height, width, window);
         }
+        if let Some(place) = self.show.take() {
+            self.bring_middle(place, bounds.size.height, width, window);
+        }
         let by = std::mem::take(&mut self.scrolled);
         self.scroll_by(by, bounds.size.height, width, window);
-        let mut rows = Vec::new();
+        let mut frame = Frame {
+            version: self.editing.version(),
+            bounds,
+            left,
+            width,
+            unit,
+            rows: Vec::new(),
+            tables: Vec::new(),
+            pictures: Vec::new(),
+            bar: None,
+        };
+        self.pictures_above(&mut frame, window);
         let mut y = bounds.top() - self.top.1;
         for index in self.top.0..count {
             if y > bounds.bottom() {
                 break;
             }
-            y += self.margin_above(index);
-            let layout = self.layout(index, width, window);
-            let height = layout.height;
-            rows.push(Drawn {
-                index,
-                top: y,
-                layout,
-            });
-            y += height;
+            self.fetch(index, window, cx);
+            y += self.margin_above(index, width, window);
+            y += self.place_row(index, y, &mut frame, window);
         }
-        let bar = self.bar(bounds, width);
-        self.frame = Some(Frame {
+        frame.bar = self.bar(bounds, width);
+        self.frame = Some(frame);
+    }
+
+    /// Puts a row in the frame at `y`, and gives back its height: a cell's is
+    /// 0 but for the first of its line, which has all of it.
+    fn place_row(
+        &mut self,
+        index: usize,
+        y: Pixels,
+        frame: &mut Frame,
+        window: &mut Window,
+    ) -> Pixels {
+        let width = frame.width;
+        let document = self.editing.document();
+        let row = document.row(index).clone();
+        if let (Kind::Cell { line, column }, Some(table)) = (row.kind, document.table(index)) {
+            return self.place_cell(index, table.start, (line, column), y, frame, window);
+        }
+        let layout = self.layout(index, width, window);
+        let shift = if row.kind == Kind::Code {
+            let seen = width - layout.inset - layout.room.side;
+            self.shift(index, layout.wide - seen)
+        } else {
+            px(0.)
+        };
+        let words = point(frame.left + layout.inset - shift, y + layout.room.top);
+        let height = layout.height;
+        let box_left = frame.left + layout.inset - layout.room.side;
+        let right = frame.unit
+            * row
+                .levels
+                .iter()
+                .map(super::layout::inset_right)
+                .sum::<f32>();
+        let bounds = Bounds::from_corners(
+            point(box_left, y),
+            point(frame.left + width - right, y + height),
+        );
+        self.place_pictures(index, &layout, words, bounds, frame);
+        frame.rows.push(Drawn {
+            index,
             bounds,
-            left,
-            width,
-            unit,
-            rows,
-            bar,
+            words,
+            layout,
         });
+        height
+    }
+
+    fn place_cell(
+        &mut self,
+        index: usize,
+        first: usize,
+        (line, column): (usize, usize),
+        y: Pixels,
+        frame: &mut Frame,
+        window: &mut Window,
+    ) -> Pixels {
+        let table = self.table(first, frame.width, window);
+        let seen = frame.width - table.inset;
+        let shift = self.shift(first, table.width - seen);
+        // the cells of a line are all at its top, though only the first one
+        // moves what is under it down
+        let (_, height) = table.lines[line];
+        let top = if column == 0 { y } else { y - height };
+        let (left, wide) = table.columns[column];
+        let origin = point(frame.left + table.inset - shift, top);
+        if frame.tables.last().is_none_or(|last| last.first != first) {
+            let (above, _) = table.lines[line];
+            frame.tables.push(DrawnTable {
+                first,
+                origin: point(origin.x, top - above),
+                lines: line..line,
+                seen: Bounds::from_corners(
+                    point(frame.left + table.inset - px(1.), frame.bounds.top()),
+                    point(frame.left + frame.width + px(1.), frame.bounds.bottom()),
+                ),
+                layout: table.clone(),
+            });
+        }
+        if let Some(last) = frame.tables.last_mut() {
+            last.lines.end = line + 1;
+        }
+        let layout = self.layout(index, wide, window);
+        let words = origin + point(left + layout.inset, layout.room.top);
+        let bounds = Bounds::new(origin + point(left, px(0.)), size(wide, height));
+        self.place_pictures(index, &layout, words, bounds, frame);
+        frame.rows.push(Drawn {
+            index,
+            bounds,
+            words,
+            layout,
+        });
+        if column == 0 { height } else { px(0.) }
+    }
+
+    /// How far the block in `row` is moved sideways, no more than what it has
+    /// out of sight.
+    fn shift(&self, row: usize, over: Pixels) -> Pixels {
+        self.shifts
+            .iter()
+            .find(|(own, _)| *own == row)
+            .map_or(px(0.), |(_, shift)| *shift)
+            .clamp(px(0.), over.max(px(0.)))
+    }
+
+    /// Moves the block in `row` sideways.
+    pub(super) fn set_shift(&mut self, row: usize, shift: Pixels) {
+        self.shifts.retain(|(own, _)| *own != row);
+        if shift > px(0.) {
+            self.shifts.push((row, shift));
+        }
+    }
+
+    fn place_pictures(
+        &self,
+        index: usize,
+        layout: &Rc<RowLayout>,
+        words: gpui::Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        frame: &mut Frame,
+    ) {
+        let row = &layout.row;
+        let sizes = self.sizes(row);
+        let room = bounds.size.width - (words.x - bounds.left()) - layout.room.side;
+        let unit = frame.unit;
+        for (count, (at, image)) in images(row).enumerate() {
+            let place = stand(image, sizes.get(count), room, &self.look);
+            let Some((foot, _)) = layout.object(at) else {
+                continue;
+            };
+            let origin = match image.wrap {
+                Wrap::Left => point(words.x, words.y + unit * AROUND.0),
+                Wrap::Right => point(bounds.right() - place.size.width, words.y + unit * AROUND.0),
+                Wrap::Center | Wrap::Full => point(
+                    words.x + (room - place.size.width) / 2.,
+                    words.y + foot.y - place.size.height,
+                ),
+                Wrap::Inline => words + foot - point(px(0.), place.size.height),
+            };
+            frame.pictures.push(DrawnPicture {
+                at: Place { row: index, at },
+                image: image.clone(),
+                bounds: Bounds::new(origin, place.size),
+                room,
+            });
+        }
+    }
+
+    /// The pictures of rows above the top that go down into sight.
+    fn pictures_above(&mut self, frame: &mut Frame, window: &mut Window) {
+        let mut y = frame.bounds.top() - self.top.1;
+        for index in (self.top.0.saturating_sub(FLOWS)..self.top.0).rev() {
+            y -= self.full_height(index, frame.width, window);
+            let row = self.editing.document().row(index).clone();
+            if !flows(&row) {
+                continue;
+            }
+            let layout = self.layout(index, frame.width, window);
+            let top = y + self.margin_above(index, frame.width, window);
+            let words = point(frame.left + layout.inset, top + layout.room.top);
+            let right: f32 = row.levels.iter().map(super::layout::inset_right).sum();
+            let bounds = Bounds::new(
+                point(frame.left + layout.inset, top),
+                size(
+                    frame.width - layout.inset - frame.unit * right,
+                    layout.height,
+                ),
+            );
+            self.place_pictures(index, &layout, words, bounds, frame);
+        }
     }
 
     /// How high each row is about to be, without laying it out: close enough
     /// for a bar, and quick in a note of thousands.
+    fn guesses(&self, width: Pixels) -> Rc<[f32]> {
+        let version = self.editing.version();
+        let mut kept = self.guessed.borrow_mut();
+        if let Some(kept) = kept.as_ref().filter(|kept| kept.of == (version, width)) {
+            return kept.rows.clone();
+        }
+        let rows: Rc<[f32]> = self.guess(width).into();
+        *kept = Some(Guesses {
+            of: (version, width),
+            rows: rows.clone(),
+        });
+        rows
+    }
+
     #[expect(clippy::cast_precision_loss, reason = "it is a guess")]
-    fn guesses(&self, width: Pixels) -> Vec<f32> {
+    fn guess(&self, width: Pixels) -> Vec<f32> {
         let letters = (width / (self.look.size * 0.5)).max(1.);
         self.editing
             .document()
             .rows()
             .map(|row| {
+                if let Kind::Cell { column, .. } = row.kind {
+                    return if column == 0 { 1.4 } else { 0. };
+                }
                 let text = row.rich.text();
                 let breaks = text.bytes().filter(|b| *b == b'\n').count();
-                (text.len() as f32 / letters).floor() + breaks as f32 + scale(row.kind)
+                let boxed = if row.kind == Kind::Code { 2.4 } else { 0. };
+                let pictures = images(row).count() as f32 * 8.;
+                let wrapped = (text.len() as f32 / letters).floor();
+                wrapped + breaks as f32 + scale(row) + boxed + pictures
             })
             .collect()
     }
@@ -235,24 +396,200 @@ impl Editor {
         self.top = (row, self.look.size * self.look.leading * left);
     }
 
-    /// Room over a row: the note's own at its top, and around blocks in a
-    /// box, whose edge would touch the words otherwise.
-    fn margin_above(&self, index: usize) -> Pixels {
-        let unit = self.look.size;
-        let Some(above) = index.checked_sub(1) else {
-            return unit * MARGIN / 2.;
-        };
+    /// The row laid out where it is, beside the pictures that are there.
+    pub(super) fn layout(
+        &mut self,
+        index: usize,
+        width: Pixels,
+        window: &mut Window,
+    ) -> Rc<RowLayout> {
+        let beside = self.flow(index, width, window).beside;
+        self.layout_beside(index, width, beside, window)
+    }
+
+    /// The margin for the numbers of lines in the raw view: as wide as the
+    /// last one, of three digits at least.
+    pub(super) fn gutter(&self) -> Pixels {
         let document = self.editing.document();
-        let boxed = |row: usize| matches!(document.row(row).kind, Kind::Block);
-        if boxed(index) || boxed(above) {
-            unit * (self.look.leading - 1.)
-        } else {
-            px(0.)
+        if !document.raw() {
+            return px(0.);
+        }
+        #[expect(clippy::cast_precision_loss, reason = "a few digits")]
+        let digits = (document.len().ilog10() + 1).max(3) as f32;
+        self.look.size * (digits * 0.44 + 1.2)
+    }
+
+    fn layout_beside(
+        &mut self,
+        index: usize,
+        width: Pixels,
+        beside: Beside,
+        window: &mut Window,
+    ) -> Rc<RowLayout> {
+        let row = self.editing.document().row(index).clone();
+        let fit = Fit {
+            width,
+            beside,
+            sizes: self.sizes(&row),
+            gutter: self.gutter(),
+        };
+        let marked = self.marked_in(index);
+        self.layouts
+            .get(&row, fit, &self.look, marked.as_ref(), window)
+    }
+
+    /// What stands beside a row. Rows in a box, and tables, go under it.
+    fn flow(&mut self, index: usize, width: Pixels, window: &mut Window) -> Flow {
+        let document = self.editing.document();
+        if document.row(index).kind.cell() {
+            return Flow::default();
+        }
+        if let Some(flow) = self.flows.get(&index) {
+            return *flow;
+        }
+        let from = index.saturating_sub(FLOWS);
+        let Some(first) = (from..=index).find(|row| flows(document.row(*row))) else {
+            return Flow::default();
+        };
+        let mut beside = Beside::default();
+        for row in first..=index {
+            let boxed = self.boxed(row);
+            let mut clear = px(0.);
+            if boxed {
+                clear = beside.left_until.max(beside.right_until).max(px(0.));
+                beside = Beside::default();
+            }
+            self.add_flows(row, width, &mut beside);
+            let flow = Flow { beside, clear };
+            self.flows.insert(row, flow);
+            if row < index {
+                let mut by = self.row_height(row, width, beside, window);
+                by += self.plain_margin(row + 1);
+                for until in [&mut beside.left_until, &mut beside.right_until] {
+                    *until = (*until - by).max(px(0.));
+                }
+            }
+        }
+        self.flows.get(&index).copied().unwrap_or_default()
+    }
+
+    /// Adds the pictures of a row that the text goes beside.
+    fn add_flows(&self, index: usize, width: Pixels, beside: &mut Beside) {
+        let row = self.editing.document().row(index);
+        if !flows(row) {
+            return;
+        }
+        let unit = self.look.size;
+        let inset = unit * row.levels.iter().map(super::layout::inset).sum::<f32>();
+        let sizes = self.sizes(row);
+        for (count, (_, image)) in images(row).enumerate() {
+            let place = stand(image, sizes.get(count), width - inset, &self.look);
+            let wide = place.size.width + unit * AROUND.1;
+            let until = place.size.height + unit * (AROUND.0 + AROUND.2);
+            match image.wrap {
+                Wrap::Left => {
+                    beside.left = wide.max(beside.left);
+                    beside.left_until = until.max(beside.left_until);
+                }
+                Wrap::Right => {
+                    beside.right = wide.max(beside.right);
+                    beside.right_until = until.max(beside.right_until);
+                }
+                _ => {}
+            }
         }
     }
 
-    fn full_height(&mut self, index: usize, width: Pixels, window: &mut Window) -> Pixels {
-        self.margin_above(index) + self.layout(index, width, window).height
+    fn row_height(
+        &mut self,
+        index: usize,
+        width: Pixels,
+        beside: Beside,
+        window: &mut Window,
+    ) -> Pixels {
+        let document = self.editing.document();
+        if let (Kind::Cell { line, column }, Some(table)) =
+            (document.row(index).kind, document.table(index))
+        {
+            if column > 0 {
+                return px(0.);
+            }
+            return self.table(table.start, width, window).lines[line].1;
+        }
+        self.layout_beside(index, width, beside, window).height
+    }
+
+    /// Whether a row is in a box, or a cell.
+    fn boxed(&self, index: usize) -> bool {
+        let row = self.editing.document().row(index);
+        let own = matches!(
+            row.kind,
+            Kind::Code | Kind::Math | Kind::Block | Kind::Divider | Kind::Cell { .. }
+        );
+        own || row
+            .levels
+            .iter()
+            .any(|level| matches!(level, Level::Callout(_) | Level::Fold(_)))
+    }
+
+    fn margin_above(&mut self, index: usize, width: Pixels, window: &mut Window) -> Pixels {
+        self.plain_margin(index) + self.flow(index, width, window).clear
+    }
+
+    /// Room over a row: the note's own at its top, and around blocks in a
+    /// box, whose edge would touch the words otherwise.
+    fn plain_margin(&self, index: usize) -> Pixels {
+        let unit = self.look.size;
+        let document = self.editing.document();
+        let row = document.row(index);
+        let opened = |shared: usize| -> f32 {
+            row.levels
+                .iter()
+                .skip(shared)
+                .map(|level| inside(level).0)
+                .sum()
+        };
+        let Some(above) = index.checked_sub(1) else {
+            return unit * (MARGIN / 2. + opened(0));
+        };
+        let shared = document.shared(above, index);
+        let over = document.row(above);
+        let closed: f32 = over
+            .levels
+            .iter()
+            .skip(shared)
+            .map(|level| inside(level).1)
+            .sum();
+        let own = |row: &Row| {
+            matches!(
+                row.kind,
+                Kind::Code | Kind::Math | Kind::Block | Kind::Divider
+            )
+        };
+        // from one cell to the next there is none
+        let table = match (row.kind, over.kind) {
+            (Kind::Cell { line, column }, _) => (line, column) == (0, 0),
+            (_, Kind::Cell { .. }) => true,
+            _ => false,
+        };
+        let opened = opened(shared);
+        let mut room = opened + closed;
+        if own(row) || own(over) || table || opened > 0. || closed > 0. {
+            room += self.look.leading - 1.;
+        } else if over.kind == Kind::Title {
+            room += 0.25;
+        }
+        unit * room
+    }
+
+    pub(super) fn full_height(
+        &mut self,
+        index: usize,
+        width: Pixels,
+        window: &mut Window,
+    ) -> Pixels {
+        let flow = self.flow(index, width, window);
+        self.plain_margin(index) + flow.clear + self.row_height(index, width, flow.beside, window)
     }
 
     /// Moves the note under the window, no further than its ends.
@@ -260,6 +597,10 @@ impl Editor {
         let count = self.editing.document().len();
         let (mut row, mut offset) = self.top;
         offset += by;
+        // the top is never in the middle of a line of cells
+        while let Kind::Cell { column: 1.., .. } = self.editing.document().row(row).kind {
+            row -= 1;
+        }
         while offset < px(0.) {
             if row == 0 {
                 offset = px(0.);
@@ -301,23 +642,48 @@ impl Editor {
                 offset = self.full_height(row, width, window);
             }
         }
+        while let Kind::Cell { column: 1.., .. } = self.editing.document().row(row).kind {
+            row -= 1;
+        }
         self.top = (row, offset);
+    }
+
+    /// How far under the top of `row`, its margin counted, the caret at `at`
+    /// is, with the height of its line.
+    fn caret_in(
+        &mut self,
+        place: Place,
+        width: Pixels,
+        window: &mut Window,
+    ) -> (usize, Pixels, Pixels) {
+        let document = self.editing.document();
+        let mut row = place.row;
+        let mut own = width;
+        if let (Kind::Cell { column, .. }, Some(table)) =
+            (document.row(row).kind, document.table(row))
+        {
+            own = self.table(table.start, width, window).columns[column].1;
+            row -= column;
+        }
+        let layout = self.layout(place.row, own, window);
+        let (at, line) = layout.caret(place.at);
+        let inside = self.margin_above(row, width, window) + layout.room.top + at.y;
+        (row, inside, line)
     }
 
     /// Scrolls so that the caret is in sight, as little as needed.
     fn bring_caret(&mut self, view: Pixels, width: Pixels, window: &mut Window) {
-        let head = self.editing.selection().head;
-        let layout = self.layout(head.row, width, window);
-        let line = layout.line_height;
-        let inside = self.margin_above(head.row) + layout.room + layout.caret(head.at).y;
+        let place = self.editing.selection().head;
+        self.bring_across(place, width, window);
+        let (caret, inside, line) = self.caret_in(place, width, window);
         let (row, offset) = self.top;
-        if head.row < row || head.row == row && inside < offset {
-            self.top = (head.row, (inside - line / 2.).max(px(0.)));
+        if caret < row || caret == row && inside < offset {
+            self.top = (caret, (inside - line / 2.).max(px(0.)));
             return;
         }
         // how far down it is, as long as that is not past the edge
         let mut y = inside - offset;
-        for above in row..head.row {
+        for above in row..caret {
             y += self.full_height(above, width, window);
             if y > view * 2. {
                 break;
@@ -329,13 +695,85 @@ impl Editor {
         }
         // up from the caret until the window is full
         let mut room = limit - inside;
-        let mut top = head.row;
+        let mut top = caret;
         while room > px(0.) && top > 0 {
             top -= 1;
             room -= self.full_height(top, width, window);
         }
         self.top = (top, (-room).max(px(0.)));
     }
+
+    /// Scrolls `place` to the middle, when it is out of sight or close to an
+    /// edge.
+    fn bring_middle(&mut self, place: Place, view: Pixels, width: Pixels, window: &mut Window) {
+        self.bring_across(place, width, window);
+        let (caret, inside, line) = self.caret_in(place, width, window);
+        let (row, offset) = self.top;
+        let near = (self.look.size * 6.).min(view / 4.);
+        let mut y = inside - offset;
+        for above in row..caret {
+            y += self.full_height(above, width, window);
+            if y > view * 2. {
+                break;
+            }
+        }
+        if caret >= row && y >= near && y <= view - near - line {
+            return;
+        }
+        let mut room = view / 2. - inside;
+        let mut top = caret;
+        while room > px(0.) && top > 0 {
+            top -= 1;
+            room -= self.full_height(top, width, window);
+        }
+        self.top = (top, (-room).max(px(0.)));
+    }
+
+    /// Moves a block that is wider than the note so that the caret in it is
+    /// in sight.
+    fn bring_across(&mut self, place: Place, width: Pixels, window: &mut Window) {
+        let document = self.editing.document();
+        let row = document.row(place.row).clone();
+        let (first, x, seen, over) = match (row.kind, document.table(place.row)) {
+            (Kind::Code, _) => {
+                let layout = self.layout(place.row, width, window);
+                let seen = width - layout.inset - layout.room.side;
+                let x = layout.caret(place.at).0.x;
+                (place.row, x, seen, layout.wide - seen)
+            }
+            (Kind::Cell { column, .. }, Some(cells)) => {
+                let table = self.table(cells.start, width, window);
+                let (left, wide) = table.columns[column];
+                let layout = self.layout(place.row, wide, window);
+                let x = left + layout.inset + layout.caret(place.at).0.x;
+                let seen = width - table.inset;
+                (cells.start, x, seen, table.width - seen)
+            }
+            _ => return,
+        };
+        let near = self.look.size;
+        let shift = self.shift(first, over);
+        if x < shift + near {
+            self.set_shift(first, (x - near).max(px(0.)));
+        } else if x > shift + seen - near {
+            self.set_shift(first, x - seen + near);
+        }
+    }
+}
+
+/// The room a callout or a section leaves above and below what is in it, in
+/// sizes of the words.
+pub(super) fn inside(level: &Level) -> (f32, f32) {
+    match level {
+        Level::Callout(_) => (0.75, 0.75),
+        Level::Fold(_) => (0.5, 0.75),
+        Level::Quote | Level::Item(_) => (0., 0.),
+    }
+}
+
+/// Whether text goes beside a picture of the row.
+fn flows(row: &Row) -> bool {
+    images(row).any(|(_, image)| matches!(image.wrap, Wrap::Left | Wrap::Right))
 }
 
 impl Element for NoteElement {
@@ -372,8 +810,11 @@ impl Element for NoteElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.editor
-            .update(cx, |editor, _| editor.lay_out(bounds, window));
+        self.editor.update(cx, |editor, cx| {
+            let focused = editor.focus.is_focused(window);
+            editor.wake(focused, window.is_window_active(), cx);
+            editor.lay_out(bounds, window, cx);
+        });
     }
 
     fn paint(
@@ -403,251 +844,5 @@ impl Element for NoteElement {
             self.editor
                 .update(cx, |editor, cx| editor.draw(focused, window, cx));
         });
-    }
-}
-
-impl Editor {
-    fn draw(&self, focused: bool, window: &mut Window, cx: &mut App) {
-        let Some(frame) = &self.frame else {
-            return;
-        };
-        let look = &self.look;
-        let selection = self.editing.selection();
-        let selected = selection.range();
-        for drawn in &frame.rows {
-            let layout = &drawn.layout;
-            let origin = frame.words(drawn);
-            let row = &layout.row;
-            if row.kind == Kind::Block {
-                let left = origin.x - layout.room;
-                let right = frame.left + frame.width;
-                window.paint_quad(quad(
-                    Bounds::from_corners(
-                        point(left, drawn.top),
-                        point(right, drawn.top + layout.height),
-                    ),
-                    Corners::all(look.size / 2.),
-                    look.block,
-                    Edges::all(px(1.)),
-                    look.border,
-                    BorderStyle::Solid,
-                ));
-            }
-            for range in row.rich.ranges(|style| style.code && !style.raw) {
-                code(layout, origin, &range, look, window);
-            }
-            if !selection.is_caret()
-                && (selected.start.row..=selected.end.row).contains(&drawn.index)
-            {
-                let from = if drawn.index == selected.start.row {
-                    selected.start.at
-                } else {
-                    0
-                };
-                let last = drawn.index == selected.end.row;
-                let to = if last {
-                    selected.end.at
-                } else {
-                    row.rich.len()
-                };
-                for (at, width) in layout.boxes(&(from..to), !last) {
-                    let area = Bounds::new(origin + at, size(width, layout.line_height));
-                    window.paint_quad(fill(area, look.selection));
-                }
-            }
-            self.beside(drawn, frame, window, cx);
-            layout.paint(origin, window, cx);
-        }
-        if self.editing.document().len() == 1
-            && let Some(drawn) = frame.rows.first()
-            && drawn.layout.row.rich.is_empty()
-            && drawn.layout.row.levels.is_empty()
-            && drawn.layout.row.kind == Kind::Paragraph
-        {
-            let color = look.muted;
-            words(
-                look.placeholder.clone(),
-                color,
-                frame.words(drawn),
-                look,
-                window,
-                cx,
-            );
-        }
-        if let Some(bar) = &frame.bar {
-            let round = Corners::all(bar.thumb.size.width / 2.);
-            window.paint_quad(fill(bar.thumb, look.line.opacity(0.7)).corner_radii(round));
-        }
-        if focused
-            && self.caret_shown
-            && let Some(caret) = frame.caret(selection.head)
-        {
-            window.paint_quad(fill(caret, look.text));
-        }
-    }
-
-    /// The bars, bullets, numbers and checkboxes before a row's words.
-    fn beside(&self, drawn: &Drawn, frame: &Frame, window: &mut Window, cx: &mut App) {
-        let look = &self.look;
-        let unit = look.size;
-        let layout = &drawn.layout;
-        let mut x = frame.left;
-        let mut depth = 0;
-        for level in &layout.row.levels {
-            let room = unit * inset(level);
-            match level {
-                Level::Quote => {
-                    let bar = Bounds::new(
-                        point(x, drawn.top),
-                        size((unit * 3. / 16.).round(), layout.height),
-                    );
-                    window.paint_quad(fill(bar, look.line));
-                }
-                Level::Item(item) => {
-                    if item.first {
-                        let middle = drawn.top + layout.room + layout.line_height / 2.;
-                        self.marker(item, depth, point(x, middle), room, layout, window, cx);
-                    }
-                    depth += 1;
-                }
-            }
-            x += room;
-        }
-        if layout.row.kind == Kind::Divider {
-            let y = (drawn.top + layout.height / 2.).round();
-            let line =
-                Bounds::from_corners(point(x, y), point(frame.left + frame.width, y + px(1.)));
-            window.paint_quad(fill(line, look.line));
-        }
-    }
-
-    #[expect(clippy::too_many_arguments, reason = "all of it places one sign")]
-    fn marker(
-        &self,
-        item: &Item,
-        depth: usize,
-        at: Point<Pixels>,
-        room: Pixels,
-        layout: &RowLayout,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let look = &self.look;
-        let unit = look.size;
-        if let Some(ticked) = item.task {
-            return checkbox(point(at.x + unit * 0.4, at.y), ticked, look, window);
-        }
-        match item.marker {
-            Marker::Bullet(_) => {
-                let wide = (unit * 0.33).round();
-                let left = at.x + room - unit * 0.55 - wide;
-                let area = Bounds::new(point(left, at.y - wide / 2.), size(wide, wide));
-                let round = if depth > 1 { px(0.) } else { wide / 2. };
-                let filled = if depth == 1 {
-                    Hsla::transparent_black()
-                } else {
-                    look.text
-                };
-                window.paint_quad(quad(
-                    area,
-                    Corners::all(round),
-                    filled,
-                    Edges::all(px(1.)),
-                    look.text,
-                    BorderStyle::Solid,
-                ));
-            }
-            Marker::Number(..) => {
-                let text: SharedString = item.marker.write().into();
-                let run = plain(text.len(), look.text, look);
-                let line = window.text_system().shape_line(text, unit, &[run], None);
-                let left = at.x + room - unit * 0.4 - line.width();
-                let top = at.y - layout.line_height / 2.;
-                let align = gpui::TextAlign::Left;
-                let _ = line.paint(
-                    point(left, top),
-                    layout.line_height,
-                    align,
-                    None,
-                    window,
-                    cx,
-                );
-            }
-        }
-    }
-}
-
-fn plain(len: usize, color: Hsla, look: &Look) -> TextRun {
-    TextRun {
-        len,
-        font: font(look.font.clone()),
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    }
-}
-
-fn words(
-    text: SharedString,
-    color: Hsla,
-    at: Point<Pixels>,
-    look: &Look,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let run = plain(text.len(), color, look);
-    let line = window
-        .text_system()
-        .shape_line(text, look.size, &[run], None);
-    let height = (look.size * look.leading).round();
-    let _ = line.paint(at, height, gpui::TextAlign::Left, None, window, cx);
-}
-
-/// The box behind inline code, a word high.
-fn code(
-    layout: &RowLayout,
-    origin: Point<Pixels>,
-    range: &Range<usize>,
-    look: &Look,
-    window: &mut Window,
-) {
-    let unit = look.size;
-    let tall = unit * scale(layout.row.kind) * 1.2;
-    for (at, width) in layout.boxes(range, false) {
-        let left = point(unit * 0.15, (tall - layout.line_height) / 2.);
-        let area = Bounds::new(origin + at - left, size(width + unit * 0.3, tall));
-        window.paint_quad(fill(area, look.code).corner_radii(Corners::all(unit / 4.)));
-    }
-}
-
-fn checkbox(at: Point<Pixels>, ticked: bool, look: &Look, window: &mut Window) {
-    let wide = (look.size * 14. / 16.).round();
-    let area = Bounds::new(
-        point(at.x.round(), (at.y - wide / 2.).round()),
-        size(wide, wide),
-    );
-    let (inside, edge) = if ticked {
-        (look.accent, look.accent)
-    } else {
-        (look.code, look.line)
-    };
-    window.paint_quad(quad(
-        area,
-        Corners::all(px(3.)),
-        inside,
-        Edges::all(px(1.)),
-        edge,
-        BorderStyle::Solid,
-    ));
-    if ticked {
-        let spot = |x: f32, y: f32| area.origin + point(wide * (x / 16.), wide * (y / 16.));
-        let mut tick = PathBuilder::stroke(wide * (2.2 / 16.));
-        tick.move_to(spot(3.5, 8.5));
-        tick.line_to(spot(6.5, 11.5));
-        tick.line_to(spot(12.5, 4.5));
-        if let Ok(tick) = tick.build() {
-            window.paint_path(tick, look.on_accent);
-        }
     }
 }

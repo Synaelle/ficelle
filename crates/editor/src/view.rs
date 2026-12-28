@@ -2,27 +2,44 @@
 
 //! The note on screen: keys, mouse, input methods, scrolling.
 
+mod caret;
+mod draw;
 mod element;
+mod frame;
+mod handles;
 mod layout;
+mod overlay;
+mod pictures;
 mod speech;
+mod table;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ScrollEvent, SharedString, Task, UTF16Selection, Window, actions,
-    div, point, px,
+    App, Bounds, ClipboardItem, Context, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
+    Hsla, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollEvent, SharedString, Task, TextRun, UTF16Selection, Window, actions, div, point, px,
 };
 
+use crate::clipboard;
 use crate::document::Place;
 use crate::edit::{Editing, List, Step};
-use crate::rich::Mark;
-use element::{Frame, NoteElement};
-use layout::Layouts;
+use crate::find::Finder;
+use crate::highlight::Token;
+use crate::rich::{ATOM, Mark, Object};
+use crate::row::Kind;
+use element::{Flow, NoteElement};
+use frame::Frame;
+pub use layout::ROOM;
+use layout::{Layouts, Marked};
+use overlay::{ListKey, Menu, Suggest};
+pub use overlay::{Notes, Suggestion, Texts};
+pub use pictures::{Picture, Pictures};
 
 actions!(
     editor,
@@ -32,16 +49,22 @@ actions!(
         Bold,
         Bullets,
         Code,
+        CodeBlock,
         Copy,
         Cut,
         Delete,
+        DeleteLine,
         DeleteWord,
         Down,
         End,
         Enter,
+        Escape,
         Heading1,
         Heading2,
         Heading3,
+        Heading4,
+        Heading5,
+        Heading6,
         Home,
         Indent,
         Italic,
@@ -55,6 +78,7 @@ actions!(
         PageDown,
         PageUp,
         Paste,
+        PastePlain,
         Quote,
         Redo,
         Right,
@@ -73,6 +97,8 @@ actions!(
         SelectWordRight,
         Strike,
         Tasks,
+        Text,
+        Underline,
         Undo,
         Up,
         WordLeft,
@@ -94,6 +120,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-delete", DeleteWord, at),
         KeyBinding::new("enter", Enter, at),
         KeyBinding::new("shift-enter", LineBreak, at),
+        KeyBinding::new("ctrl-enter", LineBreak, at),
+        KeyBinding::new("escape", Escape, at),
+        KeyBinding::new("ctrl-shift-k", DeleteLine, at),
         KeyBinding::new("tab", Indent, at),
         KeyBinding::new("shift-tab", Outdent, at),
         KeyBinding::new("left", Left, at),
@@ -127,13 +156,16 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-delete", Cut, at),
         KeyBinding::new("ctrl-v", Paste, at),
         KeyBinding::new("shift-insert", Paste, at),
+        KeyBinding::new("ctrl-shift-v", PastePlain, at),
         KeyBinding::new("ctrl-z", Undo, at),
         KeyBinding::new("ctrl-y", Redo, at),
         KeyBinding::new("ctrl-shift-z", Redo, at),
         KeyBinding::new("ctrl-b", Bold, at),
         KeyBinding::new("ctrl-i", Italic, at),
         KeyBinding::new("ctrl-shift-x", Strike, at),
+        KeyBinding::new("ctrl-u", Underline, at),
         KeyBinding::new("ctrl-e", Code, at),
+        KeyBinding::new("ctrl-alt-c", CodeBlock, at),
         KeyBinding::new("ctrl-k", Link, at),
         KeyBinding::new("ctrl-shift-7", Numbers, at),
         KeyBinding::new("ctrl-shift-8", Bullets, at),
@@ -142,6 +174,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-1", Heading1, at),
         KeyBinding::new("ctrl-alt-2", Heading2, at),
         KeyBinding::new("ctrl-alt-3", Heading3, at),
+        KeyBinding::new("ctrl-alt-4", Heading4, at),
+        KeyBinding::new("ctrl-alt-5", Heading5, at),
+        KeyBinding::new("ctrl-alt-6", Heading6, at),
+        KeyBinding::new("ctrl-alt-0", Text, at),
     ]);
 }
 
@@ -152,6 +188,8 @@ pub struct Look {
     pub font: SharedString,
     /// The font of code and of what is shown as written.
     pub code_font: SharedString,
+    /// The font of what is said around the words, as the name of a language.
+    pub ui_font: SharedString,
     /// The size of the words. Everything else goes by it.
     pub size: Pixels,
     /// The height of a line, in sizes of the words.
@@ -180,6 +218,78 @@ pub struct Look {
     pub border: Hsla,
     /// Checkboxes, quote bars and lines across.
     pub line: Hsla,
+    /// Behind the note.
+    pub page: Hsla,
+    /// Behind the matches of a search.
+    pub found: Hsla,
+    /// The colours of the kinds of callouts.
+    pub callouts: Callouts,
+    /// The colours in blocks of code.
+    pub code_colors: CodeColors,
+}
+
+/// The colour of each kind of callout. Any other is muted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Callouts {
+    /// `note`
+    pub note: Hsla,
+    /// `tip`
+    pub tip: Hsla,
+    /// `important`
+    pub important: Hsla,
+    /// `warning`
+    pub warning: Hsla,
+    /// `caution` and `danger`
+    pub danger: Hsla,
+}
+
+/// The colours in blocks of code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodeColors {
+    /// Words of the language.
+    pub keyword: Hsla,
+    /// Texts between quotes.
+    pub text: Hsla,
+    /// Numbers and names of attributes.
+    pub number: Hsla,
+    /// Comments.
+    pub comment: Hsla,
+    /// Names of functions and types.
+    pub title: Hsla,
+    /// Lines taken out, in a list of changes.
+    pub deletion: Hsla,
+}
+
+impl Look {
+    fn callout(&self, kind: &str) -> Hsla {
+        match kind {
+            "note" => self.callouts.note,
+            "tip" => self.callouts.tip,
+            "important" => self.callouts.important,
+            "warning" => self.callouts.warning,
+            "caution" | "danger" => self.callouts.danger,
+            _ => self.muted,
+        }
+    }
+}
+
+impl CodeColors {
+    fn dress(&self, token: Token, run: &mut TextRun) {
+        run.color = match token {
+            Token::Keyword => self.keyword,
+            Token::Text => self.text,
+            Token::Number => self.number,
+            Token::Comment => self.comment,
+            Token::Title => self.title,
+            Token::Deletion => self.deletion,
+            Token::Emphasis | Token::Strong => run.color,
+        };
+        match token {
+            Token::Comment | Token::Emphasis => run.font = run.font.clone().italic(),
+            Token::Strong => run.font = run.font.clone().bold(),
+            _ => {}
+        }
+    }
 }
 
 /// What the app around the editor may want to know.
@@ -192,11 +302,15 @@ pub enum EditorEvent {
     /// The keys for a link were pressed: ask for its address and give it to
     /// [`Editor::set_link`]. The address it has, empty for none.
     AskLink(String),
+    /// A link to a note was followed: its title, empty for this one, and the
+    /// heading in it.
+    OpenNote(String, String),
 }
 
 const BLINK: Duration = Duration::from_millis(530);
 
 /// A note to read and write.
+#[expect(clippy::struct_excessive_bools, reason = "each is on or off by itself")]
 pub struct Editor {
     editing: Editing,
     look: Look,
@@ -210,6 +324,8 @@ pub struct Editor {
     scrolled: Pixels,
     /// The caret must be in sight in the next frame.
     reveal: bool,
+    /// This place must be in sight in the next frame, in the middle.
+    show: Option<Place>,
     /// How far right Up and Down aim, kept while they go on.
     aim: Option<Pixels>,
     /// The button is down and selecting.
@@ -220,6 +336,37 @@ pub struct Editor {
     marked: Option<Range<usize>>,
     caret_shown: bool,
     blink: Task<()>,
+    /// The caret can blink: the note has the keyboard, in the window in use.
+    awake: bool,
+    /// The caret glides along its line.
+    smooth: bool,
+    /// The last change was something typed.
+    typed: bool,
+    gliding: caret::Gliding,
+    tables: table::Tables,
+    /// How high each row is about to be, for the note at a version and a width.
+    guessed: RefCell<Option<element::Guesses>>,
+    /// How far the blocks wider than the note are moved sideways, by row.
+    shifts: Vec<(usize, Pixels)>,
+    flows: HashMap<usize, Flow>,
+    source_of_pictures: Option<Rc<dyn Pictures>>,
+    pictures: HashMap<String, Picture>,
+    /// The picture held, or its handle.
+    held: Option<handles::Held>,
+    /// What of a picture is under the pointer.
+    under: handles::Under,
+    /// What is searched, and its matches: the row and where in it.
+    finder: Option<Finder>,
+    found: Vec<(usize, Range<usize>)>,
+    current: Option<usize>,
+    texts: Texts,
+    notes: Option<Rc<dyn Notes>>,
+    menu: Option<Menu>,
+    suggest: Option<Suggest>,
+    /// The `[[` whose list was closed.
+    dismissed: Option<Place>,
+    /// A link was just put in with a space after it, the caret here.
+    spaced: Option<Place>,
 }
 
 impl EventEmitter<EditorEvent> for Editor {}
@@ -242,12 +389,34 @@ impl Editor {
             top: (0, px(0.)),
             scrolled: px(0.),
             reveal: false,
+            show: None,
             aim: None,
             selecting: false,
             dragging: None,
             marked: None,
             caret_shown: true,
             blink: Task::ready(()),
+            awake: false,
+            smooth: true,
+            typed: false,
+            gliding: caret::Gliding::default(),
+            tables: table::Tables::default(),
+            guessed: RefCell::default(),
+            shifts: Vec::new(),
+            flows: HashMap::new(),
+            source_of_pictures: None,
+            pictures: HashMap::new(),
+            held: None,
+            under: handles::Under::default(),
+            finder: None,
+            found: Vec::new(),
+            current: None,
+            texts: Texts::default(),
+            notes: None,
+            menu: None,
+            suggest: None,
+            dismissed: None,
+            spaced: None,
         };
         editor.hold_caret(cx);
         editor
@@ -269,7 +438,15 @@ impl Editor {
     pub fn open(&mut self, source: impl Into<String>, cx: &mut Context<Self>) {
         self.editing = Editing::new(source);
         self.top = (0, px(0.));
+        self.frame = None;
+        self.selecting = false;
         self.marked = None;
+        self.shifts.clear();
+        self.pictures.clear();
+        self.tables.clear();
+        self.guessed.take();
+        self.let_all_go();
+        self.find_again();
         cx.notify();
     }
 
@@ -277,6 +454,8 @@ impl Editor {
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
         self.look = look;
         self.layouts.clear();
+        self.tables.clear();
+        self.guessed.take();
         cx.notify();
     }
 
@@ -285,9 +464,208 @@ impl Editor {
         self.change(cx, |editing| editing.set_link(url));
     }
 
+    /// Says where the pictures of the note come from.
+    pub fn set_pictures(&mut self, source: Rc<dyn Pictures>, cx: &mut Context<Self>) {
+        self.source_of_pictures = Some(source);
+        self.pictures.clear();
+        cx.notify();
+    }
+
+    /// Whether the caret glides along its line.
+    pub fn set_smooth(&mut self, smooth: bool, cx: &mut Context<Self>) {
+        self.smooth = smooth;
+        cx.notify();
+    }
+
+    /// Changes the language of the block of code in `row`.
+    pub fn set_language(&mut self, row: usize, language: &str, cx: &mut Context<Self>) {
+        self.change(cx, |editing| editing.set_language(row, language));
+    }
+
+    /// Does something to the note, for the buttons around it.
+    pub fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Editing)) {
+        self.change(cx, change);
+    }
+
+    /// Takes in the note as another device left it: the caret stays in its
+    /// words, and undo leaves what came from there.
+    pub fn take_in(&mut self, source: &str, cx: &mut Context<Self>) {
+        let rows = self.editing.document().len();
+        let composing = self.composing();
+        self.editing.take_in(source);
+        self.keep_shifts(rows);
+        // what is being composed goes on where it is now
+        self.marked = composing.and_then(|(text, back)| {
+            let end = self.editing.selection().head.at + back;
+            let start = end.checked_sub(text.len())?;
+            (self.row_text().get(start..end) == Some(&*text)).then_some(start..end)
+        });
+        self.let_all_go();
+        self.find_again();
+        cx.notify();
+    }
+
+    /// What an input method is composing, and how far past the caret it goes.
+    fn composing(&self) -> Option<(String, usize)> {
+        let marked = self.marked.clone()?;
+        let back = marked.end.checked_sub(self.editing.selection().head.at)?;
+        Some((self.row_text().get(marked)?.to_owned(), back))
+    }
+
+    /// Closes the lists and drops what is held: the rows they are for may be
+    /// others now.
+    fn let_all_go(&mut self) {
+        self.held = None;
+        self.menu = None;
+        self.suggest = None;
+        self.dismissed = None;
+        self.spaced = None;
+        self.aim = None;
+    }
+
+    /// Whether the note's Markdown is shown, not what it reads as.
+    #[must_use]
+    pub fn raw(&self) -> bool {
+        self.editing.document().raw()
+    }
+
+    /// Shows the note's Markdown, or what it reads as. The caret stays at its
+    /// words and in sight.
+    pub fn set_raw(&mut self, raw: bool, cx: &mut Context<Self>) {
+        self.editing.set_raw(raw);
+        self.shifts.clear();
+        self.marked = None;
+        self.let_all_go();
+        self.find_again();
+        self.show = Some(self.editing.selection().head);
+        cx.notify();
+    }
+
+    // --- find
+
+    /// Marks what matches `wanted`, and goes to the first match after the
+    /// caret. Nothing is looked for when it is empty.
+    pub fn find(&mut self, wanted: &str, cx: &mut Context<Self>) {
+        let head = self.current.and_then(|index| self.found.get(index)).map_or(
+            self.editing.selection().head,
+            |(row, range)| Place {
+                row: *row,
+                at: range.start,
+            },
+        );
+        self.finder = (!wanted.is_empty()).then(|| Finder::new(wanted));
+        self.current = None;
+        self.find_again();
+        let next = self
+            .found
+            .iter()
+            .position(|(row, range)| (*row, range.end) > (head.row, head.at));
+        self.current = next.or_else(|| (!self.found.is_empty()).then_some(0));
+        self.go_to_found(cx);
+    }
+
+    /// The match one is at, from 1, and how many there are.
+    #[must_use]
+    pub fn matches(&self) -> (usize, usize) {
+        (self.current.map_or(0, |index| index + 1), self.found.len())
+    }
+
+    /// Goes to the next match, or the one before, round the ends.
+    pub fn find_next(&mut self, back: bool, cx: &mut Context<Self>) {
+        let count = self.found.len();
+        if count == 0 {
+            return;
+        }
+        let at = self.current.unwrap_or(0);
+        self.current = Some(if back {
+            (at + count - 1) % count
+        } else {
+            (at + 1) % count
+        });
+        self.go_to_found(cx);
+    }
+
+    /// Stops looking, the match one is at selected.
+    pub fn end_find(&mut self, cx: &mut Context<Self>) {
+        if let Some((row, range)) = self
+            .current
+            .and_then(|index| self.found.get(index))
+            .cloned()
+        {
+            let place = |at| Place { row, at };
+            self.editing.select(place(range.start), place(range.end));
+            self.moved(cx);
+        }
+        self.finder = None;
+        self.find_again();
+        cx.notify();
+    }
+
+    /// Looks for it in the note as it is now. The match one is at stays the
+    /// closest one.
+    fn find_again(&mut self) {
+        let was = self
+            .current
+            .and_then(|index| self.found.get(index))
+            .cloned();
+        self.found.clear();
+        self.current = None;
+        let Some(finder) = &self.finder else {
+            return;
+        };
+        for (index, row) in self.editing.document().rows().enumerate() {
+            let matches = finder.in_row(row.rich.text());
+            self.found
+                .extend(matches.into_iter().map(|range| (index, range)));
+        }
+        if let Some((row, range)) = was {
+            let after = self
+                .found
+                .partition_point(|(own, place)| (*own, place.start) < (row, range.start));
+            self.current = (!self.found.is_empty()).then(|| after.min(self.found.len() - 1));
+        }
+    }
+
+    fn go_to_found(&mut self, cx: &mut Context<Self>) {
+        if let Some((row, range)) = self.current.and_then(|index| self.found.get(index)) {
+            self.show = Some(Place {
+                row: *row,
+                at: range.start,
+            });
+        }
+        cx.notify();
+    }
+
+    /// Scrolls to the heading `named`, case aside. False when there is none.
+    pub fn show_heading(&mut self, named: &str, cx: &mut Context<Self>) -> bool {
+        let wanted = named.trim().to_lowercase();
+        let row = self.editing.document().rows().position(|row| {
+            matches!(row.kind, Kind::Heading(_)) && row.rich.said().trim().to_lowercase() == wanted
+        });
+        if let Some(row) = row {
+            self.top = (row, px(0.));
+            cx.notify();
+        }
+        row.is_some()
+    }
+
+    /// The part of a row that is drawn otherwise for now.
+    fn marked_in(&self, row: usize) -> Option<Marked> {
+        let here = self.editing.selection().head.row == row;
+        if let Some(range) = self.marked.clone().filter(|_| here) {
+            return Some(Marked::Composing(range));
+        }
+        let (own, range) = self.current.and_then(|index| self.found.get(index))?;
+        (*own == row).then(|| Marked::Found(range.clone()))
+    }
+
     /// Shows the caret, and starts its blinking over.
     fn hold_caret(&mut self, cx: &mut Context<Self>) {
         self.caret_shown = true;
+        if !self.awake {
+            self.blink = Task::ready(());
+            return;
+        }
         self.blink = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(BLINK).await;
@@ -302,19 +680,54 @@ impl Editor {
         });
     }
 
+    /// The note got the keyboard or lost it. The caret stays shown, and only
+    /// blinks while it is of use: each blink draws the window again.
+    fn wake(&mut self, focused: bool, active: bool, cx: &mut Context<Self>) {
+        if !focused {
+            // the input method went with the keyboard
+            self.marked = None;
+        }
+        let awake = focused && active;
+        if self.awake != awake {
+            self.awake = awake;
+            self.hold_caret(cx);
+        }
+    }
+
     /// Does something to the note.
     fn change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Editing)) {
         let changes = self.editing.version();
+        let rows = self.editing.document().len();
         change(&mut self.editing);
         self.aim = None;
+        self.typed = false;
+        self.spaced = None;
         self.moved(cx);
         if self.editing.version() != changes {
+            self.menu = None;
+            self.held = None;
+            self.keep_shifts(rows);
+            self.find_again();
             cx.emit(EditorEvent::Changed);
+        }
+    }
+
+    /// The blocks moved sideways are further down or up when rows were added
+    /// or taken away above them.
+    fn keep_shifts(&mut self, rows: usize) {
+        let now = self.editing.document().len();
+        let head = self.editing.selection().head.row;
+        for (row, _) in &mut self.shifts {
+            if *row + rows > head + now {
+                *row = (*row + now).saturating_sub(rows);
+            }
         }
     }
 
     /// The caret is somewhere else.
     fn moved(&mut self, cx: &mut Context<Self>) {
+        self.marked = None;
+        self.look_for_notes(cx);
         self.reveal = true;
         self.hold_caret(cx);
         cx.notify();
@@ -368,56 +781,99 @@ impl Editor {
         aim: Option<Pixels>,
         window: &mut Window,
     ) -> Option<(Place, Pixels)> {
+        let (here, left) = self.laid(place.row, window)?;
+        let line = here.line_at(place.at);
+        let x = aim.unwrap_or(here.caret(place.at).0.x + left);
+        let next = if down {
+            Some(line + 1).filter(|line| *line < here.lines())
+        } else {
+            line.checked_sub(1)
+        };
+        if let Some(line) = next {
+            let at = here.on_line(line, x - left);
+            return Some((Place { row: place.row, at }, x));
+        }
+        let row = self.row_beside(place.row, down, x)?;
+        let (layout, left) = self.laid(row, window)?;
+        let line = if down { 0 } else { layout.lines() - 1 };
+        let at = layout.on_line(line, x - left);
+        Some((Place { row, at }, x))
+    }
+
+    /// The row under or above `row`: in a table the cell in the same column,
+    /// and into one the cell at `x`.
+    fn row_beside(&self, row: usize, down: bool, x: Pixels) -> Option<usize> {
+        let document = self.editing.document();
+        let columns = |row: usize| {
+            let grid = document.row(row).grid.as_ref();
+            grid.map_or(1, |grid| grid.columns.len())
+        };
+        if let (Kind::Cell { line, column }, Some(table)) =
+            (document.row(row).kind, document.table(row))
+        {
+            let wide = columns(row);
+            let inside = if down {
+                (row + wide < table.end).then_some(row + wide)
+            } else {
+                (line > 0).then(|| row - wide)
+            };
+            if inside.is_some() {
+                return inside;
+            }
+            return if down {
+                Some(table.end).filter(|row| *row < document.len())
+            } else {
+                (row - column).checked_sub(1)
+            };
+        }
+        let next = if down {
+            Some(row + 1).filter(|row| *row < document.len())?
+        } else {
+            row.checked_sub(1)?
+        };
+        if !document.row(next).kind.cell() {
+            return Some(next);
+        }
+        let first = if down { next } else { next + 1 - columns(next) };
+        let table = document.table(next)?.start;
+        let laid = self.tables.laid(table);
+        let column = laid.map_or(0, |laid| {
+            let past = laid
+                .columns
+                .partition_point(|(left, _)| *left + laid.inset <= x);
+            past.saturating_sub(1)
+        });
+        Some(first + column)
+    }
+
+    /// A row laid out where it is, and how far its words are from the left of
+    /// the note.
+    fn laid(&mut self, row: usize, window: &mut Window) -> Option<(Rc<layout::RowLayout>, Pixels)> {
         let width = self.frame.as_ref()?.width;
-        let here = self.layout(place.row, width, window);
-        let at = here.caret(place.at);
-        let x = aim.unwrap_or(at.x + here.inset);
-        let line = here.line_height;
-        let y = at.y + line / 2. + if down { line } else { -line };
-        if y > px(0.) && y < line * here.lines() {
-            return Some((
-                Place {
-                    row: place.row,
-                    at: here.closest(point(x - here.inset, y)),
-                },
-                x,
-            ));
+        let document = self.editing.document();
+        let table = document.table(row);
+        if let (Kind::Cell { column, .. }, Some(cells)) = (document.row(row).kind, table) {
+            let table = self.table(cells.start, width, window);
+            let (left, wide) = table.columns[column];
+            let layout = self.layout(row, wide, window);
+            let left = table.inset + left + layout.inset;
+            return Some((layout, left));
         }
-        let row = if down {
-            place.row + 1
-        } else {
-            place.row.checked_sub(1)?
-        };
-        if row >= self.editing.document().len() {
-            return None;
-        }
-        let next = self.layout(row, width, window);
-        let y = if down {
-            next.line_height / 2.
-        } else {
-            next.line_height * (next.lines() - 0.5)
-        };
-        Some((
-            Place {
-                row,
-                at: next.closest(point(x - next.inset, y)),
-            },
-            x,
-        ))
+        let layout = self.layout(row, width, window);
+        let left = layout.inset;
+        Some((layout, left))
     }
 
     /// Home and End, by what is seen.
     fn go_edge(&mut self, end: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
         let head = self.editing.selection().head;
-        let Some(width) = self.frame.as_ref().map(|frame| frame.width) else {
+        let Some((layout, _)) = self.laid(head.row, window) else {
             return;
         };
-        let layout = self.layout(head.row, width, window);
-        let y = layout.caret(head.at).y + layout.line_height / 2.;
-        let x = if end { width * 2. } else { px(-1.) };
+        let x = if end { px(1_000_000.) } else { px(-1.) };
         let place = Place {
             row: head.row,
-            at: layout.closest(point(x, y)),
+            at: layout.on_line(layout.line_at(head.at), x),
         };
         self.change(cx, |editing| {
             editing.select(
@@ -442,16 +898,6 @@ impl Editor {
         (lines - 1).max(1)
     }
 
-    fn layout(&mut self, row: usize, width: Pixels, window: &mut Window) -> Rc<layout::RowLayout> {
-        let document = self.editing.document();
-        let marked = self
-            .marked
-            .clone()
-            .filter(|_| self.editing.selection().head.row == row);
-        self.layouts
-            .get(document, row, width, &self.look, marked.as_ref(), window)
-    }
-
     // --- the pointer
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -472,11 +918,33 @@ impl Editor {
             self.dragging = Some(held);
             return self.drag_bar(event.position.y, cx);
         }
+        // an input method goes on composing where it is, whatever is clicked
+        if self.marked.is_some() {
+            return;
+        }
+        // it is over all the rest
+        if self.press_picture(event, cx) {
+            return;
+        }
+        let Some(frame) = self.seen() else {
+            return;
+        };
         if let Some(row) = frame.checkbox(event.position) {
             return self.change(cx, |editing| editing.tick(row));
         }
+        if let Some(code) = frame.language_at(event.position) {
+            let row = code.index;
+            return self.ask_language(row, cx);
+        }
         let under = frame.under(event.position);
         let place = frame.place(event.position);
+        if !event.modifiers.shift
+            && event.click_count == 1
+            && let Some((title, heading)) = self.note_at(event.position)
+        {
+            cx.emit(EditorEvent::OpenNote(title, heading));
+            return;
+        }
         if event.modifiers.control
             && let Some(url) = self.link_at(event.position)
         {
@@ -518,45 +986,149 @@ impl Editor {
         if self.dragging.is_some() {
             return self.drag_bar(event.position.y, cx);
         }
+        if self.held.is_some() {
+            return self.drag_picture(event, cx);
+        }
         if !self.selecting {
-            return;
+            return self.point_at(event.position, event.modifiers.alt, cx);
         }
         if event.pressed_button != Some(MouseButton::Left) {
             self.selecting = false;
             return;
         }
-        let Some(frame) = &self.frame else {
+        let Some(frame) = self.seen() else {
             return;
         };
         let place = frame.place(event.position);
-        // past an edge, the note follows
-        let over = event.position.y - frame.bounds.bottom();
-        let above = event.position.y - frame.bounds.top();
+        self.follow(event.position.y);
+        let anchor = self.editing.selection().anchor;
+        self.editing.select(anchor, place);
+        self.look_for_notes(cx);
+        self.hold_caret(cx);
+        cx.notify();
+    }
+
+    /// What was drawn last, when the note is still what it shows: after a
+    /// change its rows are others until the next frame.
+    fn seen(&self) -> Option<&Frame> {
+        let version = self.editing.version();
+        self.frame.as_ref().filter(|frame| frame.version == version)
+    }
+
+    /// Past an edge, the note follows the pointer.
+    fn follow(&mut self, y: Pixels) {
+        let Some(frame) = &self.frame else {
+            return;
+        };
+        let over = y - frame.bounds.bottom();
+        let above = y - frame.bounds.top();
         if over > px(0.) {
             self.scrolled += over.min(px(40.));
         } else if above < px(0.) {
             self.scrolled += above.max(px(-40.));
         }
-        let anchor = self.editing.selection().anchor;
-        self.editing.select(anchor, place);
-        self.hold_caret(cx);
-        cx.notify();
     }
 
-    fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.selecting = false;
         self.dragging = None;
+        self.drop_picture(event, cx);
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let line = self.look.size * self.look.leading;
-        self.scrolled -= event.delta.pixel_delta(line).y;
+        let mut delta = event.delta.pixel_delta(line);
+        if event.modifiers.shift && delta.x == px(0.) {
+            delta = point(delta.y, px(0.));
+        }
+        // sideways it moves the block under the pointer
+        if delta.x.abs() > delta.y.abs() {
+            self.scroll_block(event.position, delta.x);
+        } else {
+            self.scrolled -= delta.y;
+        }
         cx.notify();
+    }
+
+    fn scroll_block(&mut self, position: Point<Pixels>, by: Pixels) {
+        let Some(frame) = self.seen() else {
+            return;
+        };
+        let Some(drawn) = frame.at(position) else {
+            return;
+        };
+        let (row, now, over) = match drawn.layout.row.kind {
+            Kind::Code => {
+                let left = frame.left + drawn.layout.inset;
+                let seen = frame.width - drawn.layout.inset - drawn.layout.room.side;
+                (drawn.index, left - drawn.words.x, drawn.layout.wide - seen)
+            }
+            Kind::Cell { .. } => {
+                let table = frame.tables.iter().rev().find(|t| t.first <= drawn.index);
+                let Some(table) = table else {
+                    return;
+                };
+                let left = frame.left + table.layout.inset;
+                let seen = frame.width - table.layout.inset;
+                (
+                    table.first,
+                    left - table.origin.x,
+                    table.layout.width - seen,
+                )
+            }
+            _ => return,
+        };
+        self.set_shift(row, (now - by).clamp(px(0.), over.max(px(0.))));
+    }
+
+    /// The note that the link under the pointer leads to, and the heading.
+    fn note_at(&self, position: Point<Pixels>) -> Option<(String, String)> {
+        let (place, on_text) = self.seen()?.exact(position)?;
+        let row = self.editing.document().row(place.row);
+        // the caret may be past the sign when the pointer is on its half
+        let sign = |at: usize| {
+            row.rich
+                .stretches()
+                .find(|(range, _)| range.contains(&at))
+                .and_then(|(_, style)| style.atom.clone())
+        };
+        let before = place.at.checked_sub(ATOM.len_utf8());
+        let atoms = [sign(place.at), before.and_then(sign)];
+        let over = atoms
+            .into_iter()
+            .flatten()
+            .find_map(|atom| match &atom.object {
+                Object::Note { title, heading, .. } => Some((title.clone(), heading.clone())),
+                _ => None,
+            });
+        let boxes = over.is_some() && on_text && self.over_note(position, place);
+        over.filter(|_| boxes)
+    }
+
+    fn over_note(&self, position: Point<Pixels>, place: Place) -> bool {
+        let Some(drawn) = self.frame.as_ref().and_then(|frame| frame.row(place.row)) else {
+            return false;
+        };
+        let inside = position - drawn.words;
+        let size = ATOM.len_utf8();
+        [Some(place.at), place.at.checked_sub(size)]
+            .into_iter()
+            .flatten()
+            .filter(|at| {
+                let rest = drawn.layout.row.rich.text().get(*at..);
+                rest.is_some_and(|rest| rest.starts_with(ATOM))
+            })
+            .any(|at| {
+                let boxes = drawn.layout.boxes(&(at..at + size), false);
+                boxes
+                    .into_iter()
+                    .any(|(at, size)| Bounds::new(at, size).contains(&inside))
+            })
     }
 
     /// The address of the link under the pointer.
     fn link_at(&self, position: Point<Pixels>) -> Option<String> {
-        let (place, on_text) = self.frame.as_ref()?.exact(position)?;
+        let (place, on_text) = self.seen()?.exact(position)?;
         let row = self.editing.document().row(place.row);
         on_text
             .then(|| row.rich.style_after(place.at).link)
@@ -568,7 +1140,11 @@ impl Editor {
 
     fn copy(&mut self, cx: &mut Context<Self>) {
         if !self.editing.selection().is_caret() {
-            cx.write_to_clipboard(ClipboardItem::new_string(self.editing.selected_text()));
+            // what it is in Markdown goes with it, for a paste in a note
+            let text = self.editing.selected_text();
+            let markdown = self.editing.selected_markdown();
+            let item = ClipboardItem::new_string_with_metadata(text, markdown);
+            cx.write_to_clipboard(item);
         }
     }
 
@@ -579,10 +1155,32 @@ impl Editor {
         }
     }
 
-    fn paste_text(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.change(cx, |editing| editing.paste(&text));
-        }
+    fn paste_text(&mut self, plain: bool, cx: &mut Context<Self>) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        let own = item.metadata().cloned();
+        let Some(text) = item.text() else {
+            return;
+        };
+        let text = text.replace("\r\n", "\n").replace(['\u{c}', '\u{b}'], "\n");
+        self.change(cx, |editing| match own {
+            // code takes it as it is
+            _ if !editing.takes_markdown() => editing.paste(&text),
+            Some(markdown) if !plain => editing.paste_markdown(&markdown),
+            _ if !plain && clipboard::looks_like_markdown(&text) => editing.paste_markdown(&text),
+            _ if text.contains('\n') => editing.paste_markdown(&clipboard::from_plain(&text)),
+            _ => editing.paste(&text),
+        });
+    }
+
+    /// Puts in what was copied from a page or a document. `plain` is the text
+    /// that came with it.
+    pub fn paste_html(&mut self, html: &str, plain: Option<&str>, cx: &mut Context<Self>) {
+        self.change(cx, |editing| match plain {
+            Some(plain) if !editing.takes_markdown() => editing.paste(plain),
+            _ => editing.paste_markdown(&clipboard::from_html(html, plain)),
+        });
     }
 
     fn ask_link(&mut self, cx: &mut Context<Self>) {
@@ -677,6 +1275,9 @@ impl EntityInputHandler for Editor {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if text == " " && self.spaced.take() == Some(self.editing.selection().head) {
+            return;
+        }
         let composing = self.marked.take();
         let over = range
             .map(|range| self.range_at_utf16(&range))
@@ -684,10 +1285,14 @@ impl EntityInputHandler for Editor {
         self.change(cx, |editing| {
             if over.is_some() || text.is_empty() {
                 editing.compose(over, text, composing.is_some());
+                if composing.is_some() && !text.is_empty() {
+                    editing.composed();
+                }
             } else {
                 editing.insert(text);
             }
         });
+        self.typed = true;
     }
 
     fn replace_and_mark_text_in_range(
@@ -736,7 +1341,7 @@ impl EntityInputHandler for Editor {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let place = self.frame.as_ref()?.place(point);
+        let place = self.seen()?.place(point);
         (place.row == self.editing.selection().head.row).then(|| self.to_utf16(place.at))
     }
 }
@@ -759,22 +1364,28 @@ impl Render for Editor {
             .id("note")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            .relative()
             .size_full()
-            .cursor(CursorStyle::IBeam)
+            .cursor(self.cursor())
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
-            .on_scroll(cx.listener(Self::scroll));
-        let element = speech::role(element, speech);
+            .on_scroll(cx.listener(Self::scroll))
+            .on_modifiers_changed(cx.listener(Self::keys_held));
+        let element = speech::role(element, self.texts.note.clone(), speech);
         let element = keys!(element, cx,
             Backspace => (|this, _, cx| this.change(cx, |e| e.backspace(false))) as Run,
             BackspaceWord => (|this, _, cx| this.change(cx, |e| e.backspace(true))) as Run,
             Delete => (|this, _, cx| this.change(cx, |e| e.delete(false))) as Run,
             DeleteWord => (|this, _, cx| this.change(cx, |e| e.delete(true))) as Run,
-            Enter => (|this, _, cx| this.change(cx, Editing::enter)) as Run,
+            Enter => (|this, _, cx| if !this.list_key(ListKey::Pick, cx) { this.change(cx, Editing::enter); }) as Run,
+            Escape => (|this, _, cx| { this.list_key(ListKey::Close, cx); }) as Run,
+            DeleteLine => (|this, _, cx| this.change(cx, Editing::delete_line)) as Run,
             LineBreak => (|this, _, cx| this.change(cx, Editing::line_break)) as Run,
-            Indent => (|this, _, cx| this.change(cx, |e| if !e.indent() { e.insert("\t"); })) as Run,
-            Outdent => (|this, _, cx| this.change(cx, |e| { e.outdent(); })) as Run,
+            Indent => (|this, _, cx| if !this.list_key(ListKey::Pick, cx) {
+                this.change(cx, |e| if !e.next_cell(false) && !e.indent() { e.insert("\t"); });
+            }) as Run,
+            Outdent => (|this, _, cx| this.change(cx, |e| if !e.next_cell(true) { e.outdent(); })) as Run,
             Left => (|this, _, cx| this.go(Step::Left, false, cx)) as Run,
             Right => (|this, _, cx| this.go(Step::Right, false, cx)) as Run,
             WordLeft => (|this, _, cx| this.go(Step::WordLeft, false, cx)) as Run,
@@ -787,8 +1398,12 @@ impl Render for Editor {
             SelectWordRight => (|this, _, cx| this.go(Step::WordRight, true, cx)) as Run,
             SelectNoteStart => (|this, _, cx| this.go(Step::Start, true, cx)) as Run,
             SelectNoteEnd => (|this, _, cx| this.go(Step::End, true, cx)) as Run,
-            Up => (|this, window, cx| this.go_lines(-1, false, window, cx)) as Run,
-            Down => (|this, window, cx| this.go_lines(1, false, window, cx)) as Run,
+            Up => (|this, window, cx| if !this.list_key(ListKey::Up, cx) {
+                this.go_lines(-1, false, window, cx);
+            }) as Run,
+            Down => (|this, window, cx| if !this.list_key(ListKey::Down, cx) {
+                this.go_lines(1, false, window, cx);
+            }) as Run,
             SelectUp => (|this, window, cx| this.go_lines(-1, true, window, cx)) as Run,
             SelectDown => (|this, window, cx| this.go_lines(1, true, window, cx)) as Run,
             PageUp => (|this, window, cx| this.go_lines(-this.page(), false, window, cx)) as Run,
@@ -802,13 +1417,16 @@ impl Render for Editor {
             SelectAll => (|this, _, cx| this.change(cx, Editing::select_all)) as Run,
             Copy => (|this, _, cx| this.copy(cx)) as Run,
             Cut => (|this, _, cx| this.cut(cx)) as Run,
-            Paste => (|this, _, cx| this.paste_text(cx)) as Run,
+            Paste => (|this, _, cx| this.paste_text(false, cx)) as Run,
+            PastePlain => (|this, _, cx| this.paste_text(true, cx)) as Run,
             Undo => (|this, _, cx| this.change(cx, |e| { e.undo(); })) as Run,
             Redo => (|this, _, cx| this.change(cx, |e| { e.redo(); })) as Run,
             Bold => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Bold))) as Run,
             Italic => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Italic))) as Run,
             Strike => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Strike))) as Run,
             Code => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Code))) as Run,
+            Underline => (|this, _, cx| this.change(cx, |e| e.toggle(Mark::Underline))) as Run,
+            CodeBlock => (|this, _, cx| this.change(cx, Editing::toggle_code_block)) as Run,
             Link => (|this, _, cx| this.ask_link(cx)) as Run,
             Bullets => (|this, _, cx| this.change(cx, |e| e.toggle_list(List::Bullets))) as Run,
             Numbers => (|this, _, cx| this.change(cx, |e| e.toggle_list(List::Numbers))) as Run,
@@ -817,9 +1435,17 @@ impl Render for Editor {
             Heading1 => (|this, _, cx| this.change(cx, |e| e.toggle_heading(1))) as Run,
             Heading2 => (|this, _, cx| this.change(cx, |e| e.toggle_heading(2))) as Run,
             Heading3 => (|this, _, cx| this.change(cx, |e| e.toggle_heading(3))) as Run,
+            Heading4 => (|this, _, cx| this.change(cx, |e| e.toggle_heading(4))) as Run,
+            Heading5 => (|this, _, cx| this.change(cx, |e| e.toggle_heading(5))) as Run,
+            Heading6 => (|this, _, cx| this.change(cx, |e| e.toggle_heading(6))) as Run,
+            Text => (|this, _, cx| this.change(cx, Editing::make_text)) as Run,
         );
-        element.child(NoteElement {
-            editor: cx.entity(),
-        })
+        let buttons = self.named_buttons(cx);
+        element
+            .child(NoteElement {
+                editor: cx.entity(),
+            })
+            .children(buttons)
+            .children(self.overlays(window, cx))
     }
 }

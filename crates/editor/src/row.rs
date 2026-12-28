@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! One row of a note: a paragraph, a heading, a list item's text, a line
-//! across, or a block still shown as written.
+//! across, a cell of a table, a block of code.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::rich::Rich;
 
@@ -16,8 +17,76 @@ pub enum Kind {
     Heading(u8),
     /// A line across the note.
     Divider,
-    /// A block of code, a table, maths or HTML, its Markdown shown as written.
+    /// A block of code, its lines without the fences around them.
+    Code,
+    /// A block of maths, its Markdown shown as written.
+    Math,
+    /// HTML or the address of a link, its Markdown shown as written.
     Block,
+    /// A cell of a table.
+    Cell {
+        /// Its line, 0 for the header.
+        line: usize,
+        /// Its place in the line.
+        column: usize,
+    },
+    /// The first line of a callout.
+    Title,
+    /// The first line of a folded section.
+    Summary,
+    /// A line of the note's Markdown, in the raw view.
+    Source,
+}
+
+impl Kind {
+    /// Whether it is a paragraph or a heading, that can become the other, or
+    /// go in a list.
+    #[must_use]
+    pub fn text(self) -> bool {
+        matches!(self, Self::Paragraph | Self::Heading(_))
+    }
+
+    /// Whether it is a cell of a table.
+    #[must_use]
+    pub fn cell(self) -> bool {
+        matches!(self, Self::Cell { .. })
+    }
+}
+
+/// Where the words of a column stand.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Align {
+    /// Not said, so on the left.
+    #[default]
+    None,
+    /// `:---`
+    Left,
+    /// `:---:`
+    Center,
+    /// `---:`
+    Right,
+}
+
+/// The table a cell is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grid {
+    /// How its columns stand, one each.
+    pub columns: Vec<Align>,
+    /// How many lines it has, the header counted.
+    pub lines: usize,
+    /// Some of its cells are not in the note, a line of it being too short.
+    pub(crate) ragged: bool,
+}
+
+/// The callout a row is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Callout {
+    /// Rows of one callout share it, no other in the block has it.
+    pub id: usize,
+    /// `note`, `tip`, `warning` or any other word.
+    pub kind: Arc<str>,
+    /// `[!note]` as the note has it, with the sign some apps fold it by.
+    pub(crate) mark: Arc<str>,
 }
 
 /// What stands before a list item.
@@ -27,6 +96,8 @@ pub enum Marker {
     Bullet(char),
     /// A number and the sign after it, `.` or `)`.
     Number(u32, char),
+    /// The label of a footnote's text, which the item has.
+    Note,
 }
 
 impl Marker {
@@ -39,10 +110,12 @@ impl Marker {
         }
     }
 
+    /// The bullet or the number as written.
     pub(crate) fn write(self) -> String {
         match self {
             Self::Bullet(sign) => sign.to_string(),
             Self::Number(number, sign) => format!("{number}{sign}"),
+            Self::Note => String::new(),
         }
     }
 }
@@ -56,6 +129,8 @@ pub struct Item {
     pub marker: Marker,
     /// A checkbox, ticked or not.
     pub task: Option<bool>,
+    /// The label of a footnote, for [`Marker::Note`].
+    pub label: Option<Arc<str>>,
     /// The row that carries the marker, false for what follows it.
     pub first: bool,
     /// Its list keeps a blank line between items.
@@ -72,10 +147,19 @@ impl Item {
             id,
             marker,
             task,
+            label: None,
             first: true,
             loose: false,
             lead: 0,
             width: marker.write().len() + 1,
+        }
+    }
+
+    /// What stands before its words, as written.
+    pub(crate) fn sign(&self) -> String {
+        match &self.label {
+            Some(label) => format!("[^{label}]:"),
+            None => self.marker.write(),
         }
     }
 
@@ -91,8 +175,35 @@ impl Item {
 pub enum Level {
     /// A quote.
     Quote,
-    /// A list item.
+    /// A callout.
+    Callout(Callout),
+    /// A folded section, with a number no other in the block has.
+    Fold(usize),
+    /// A list item, or the text of a footnote.
     Item(Item),
+}
+
+impl Level {
+    /// Gives it another number.
+    pub(crate) fn renumber(&mut self, to: impl Fn(usize) -> usize) {
+        match self {
+            Self::Item(item) => item.id = to(item.id),
+            Self::Callout(callout) => callout.id = to(callout.id),
+            Self::Fold(id) => *id = to(*id),
+            Self::Quote => {}
+        }
+    }
+
+    /// Whether both are the same quote, callout, section or item.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Quote, Self::Quote) => true,
+            (Self::Item(a), Self::Item(b)) => a.id == b.id,
+            (Self::Callout(a), Self::Callout(b)) => a.id == b.id,
+            (Self::Fold(a), Self::Fold(b)) => a == b,
+            _ => false,
+        }
+    }
 }
 
 /// Text shown and the source it is the same as, byte for byte. Between two
@@ -112,8 +223,14 @@ pub struct Row {
     pub levels: Vec<Level>,
     /// Its words.
     pub rich: Rich,
+    /// The word after the fence of a block of code, empty for none.
+    pub language: Arc<str>,
+    /// The table it is a cell of.
+    pub grid: Option<Arc<Grid>>,
     /// Its whole lines, their last line break left out.
     pub(crate) lines: Range<usize>,
+    /// What closes a folded section after its last row, in bytes.
+    pub(crate) after: usize,
     /// Its own text, after the marks of `levels` and of a heading.
     pub(crate) inline: Range<usize>,
     /// What is plain in it: outside of any styled words.
@@ -127,25 +244,43 @@ impl Row {
             kind: Kind::Paragraph,
             levels: Vec::new(),
             rich: Rich::default(),
+            language: Arc::default(),
+            grid: None,
             lines: at..at,
+            after: 0,
             inline: at..at,
             pieces: Vec::new(),
         }
+    }
+
+    /// The same, its block starting `by` further up.
+    pub(crate) fn lower(mut self, by: usize) -> Self {
+        for range in [&mut self.lines, &mut self.inline] {
+            *range = range.start + by..range.end + by;
+        }
+        for piece in &mut self.pieces {
+            piece.source += by;
+        }
+        self
     }
 
     /// The innermost list item.
     #[must_use]
     pub fn item(&self) -> Option<&Item> {
         self.levels.iter().rev().find_map(|level| match level {
-            Level::Item(item) => Some(item),
-            Level::Quote => None,
+            Level::Item(item) if item.marker != Marker::Note => Some(item),
+            _ => None,
         })
     }
 
-    /// Whether its words are text to style, not Markdown shown as written.
+    /// Whether its words are text to style, not code or Markdown shown as
+    /// written.
     #[must_use]
     pub fn styled(&self) -> bool {
-        matches!(self.kind, Kind::Paragraph | Kind::Heading(_))
+        matches!(
+            self.kind,
+            Kind::Paragraph | Kind::Heading(_) | Kind::Cell { .. } | Kind::Title | Kind::Summary
+        )
     }
 
     /// Where `shown` is in the source, in a row shown as written.
