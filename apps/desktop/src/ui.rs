@@ -5,14 +5,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::base::ObservedElement;
+use gpui_kit::base::{A11yDisabledExt as _, ObservedElement};
 use gpui_kit::component::ElementExt;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    App, Bounds, ClickEvent, Div, ElementId, Entity, Focusable, FontWeight, IntoElement,
-    MouseButton, Pixels, RenderOnce, Role, SharedString, Stateful, TestSupportExt as _, Toggled,
-    Window, div, prelude::*, px,
+    App, Bounds, ClickEvent, Div, ElementId, Entity, FocusHandle, Focusable, FontWeight,
+    IntoElement, MouseButton, Pixels, RenderOnce, Role, SharedString, Stateful,
+    TestSupportExt as _, Toggled, Window, div, prelude::*, px,
 };
 
 use crate::icons::{Icon, icon};
@@ -184,7 +184,7 @@ impl RenderOnce for IconButton {
             .child(icon(self.icon, s(self.size)))
             .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx));
         if self.disabled {
-            return button.opacity(0.5);
+            return button.opacity(0.5).a11y_disabled(true);
         }
         let lit = self.lit == Some(true) || self.accent;
         let (place, button) = placed(button);
@@ -205,6 +205,7 @@ impl RenderOnce for IconButton {
                 }
                 cx.stop_propagation();
             });
+        // a list scrolls to one that Tab reaches
         match (self.press, self.unfold) {
             (Some(press), _) => button.on_click(move |event, window, cx| press(event, window, cx)),
             (_, Some(unfold)) => {
@@ -212,6 +213,7 @@ impl RenderOnce for IconButton {
             }
             _ => button,
         }
+        .a11y_disabled(false)
     }
 }
 
@@ -228,6 +230,7 @@ pub struct TextButton {
     /// Its icon alone shows, its name is said.
     square: bool,
     disabled: bool,
+    focus: Option<FocusHandle>,
     tab: isize,
     press: Option<Press>,
 }
@@ -243,6 +246,7 @@ pub fn button(id: impl Into<ElementId>, name: impl Into<SharedString>) -> TextBu
         large: false,
         square: false,
         disabled: false,
+        focus: None,
         tab: 0,
         press: None,
     }
@@ -286,6 +290,12 @@ impl TextButton {
     pub fn square(mut self) -> Self {
         self.large = true;
         self.square = true;
+        self
+    }
+
+    /// Has the keys when `focus` does.
+    pub fn focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
         self
     }
 
@@ -359,10 +369,13 @@ impl RenderOnce for TextButton {
                     .child(after)
             }));
         if self.disabled {
-            return button.opacity(0.5);
+            return button.opacity(0.5).a11y_disabled(true);
         }
         let button = button
-            .tab_index(self.tab)
+            .map(|this| match &self.focus {
+                Some(focus) => this.track_focus(&focus.clone().tab_index(self.tab).tab_stop(true)),
+                None => this.tab_index(self.tab),
+            })
             .cursor_pointer()
             .hover(|this| {
                 if primary {
@@ -378,6 +391,7 @@ impl RenderOnce for TextButton {
             Some(press) => button.on_click(move |event, window, cx| press(event, window, cx)),
             None => button,
         }
+        .a11y_disabled(false)
     }
 }
 

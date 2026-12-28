@@ -11,6 +11,7 @@ license = "AGPL-3.0-or-later"
 app-brand.workspace = true
 app-core.workspace = true
 app-editor = { path = "../../crates/editor" }
+app-protocol.workspace = true
 # reads what a browser or Word copied, which GPUI does not give
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 # the folder for documents

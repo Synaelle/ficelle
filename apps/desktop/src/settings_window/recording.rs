@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::{
     AnyElement, App, Context, Entity, FontWeight, Role, SharedString, Subscription,
     TestSupportExt as _, Window, div, prelude::*,
@@ -67,7 +68,7 @@ pub fn key_button(
     recorder: &Entity<Recorder>,
     name: &'static str,
     said: &SharedString,
-    key: SharedString,
+    key: &SharedString,
     everywhere: bool,
     cx: &App,
     taken: impl Fn(String, &mut Window, &mut App) + 'static,
@@ -113,5 +114,6 @@ pub fn key_button(
             this.on_mouse_down_out(move |_, _, cx| left.update(cx, Recorder::stop))
         })
         .child(shown)
+        .a11y_disabled(false)
         .into_any_element()
 }

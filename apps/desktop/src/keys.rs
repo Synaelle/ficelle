@@ -160,6 +160,7 @@ impl Global for Everywhere {}
 
 /// Has `hold` asked for the keys of the quick note, now for those chosen and
 /// after each change of them.
+#[allow(dead_code, reason = "for the window of the quick note")]
 pub fn hold_quick_note(hold: Hold, cx: &mut App) {
     let key = prefs(cx).quick_note_shortcut.clone();
     let taken = key.is_some() && !hold(key.as_deref(), cx);
@@ -169,15 +170,12 @@ pub fn hold_quick_note(hold: Hold, cx: &mut App) {
 /// Chooses the keys of the quick note, `None` for none. Those another app
 /// has are not taken, and the former stay.
 pub fn choose_quick_note(key: Option<String>, cx: &mut App) {
-    if let Some(Everywhere { hold, .. }) = cx.try_global::<Everywhere>() {
-        let hold = *hold;
-        let held = hold(key.as_deref(), cx);
-        if !held {
+    if let Some(ask) = cx.try_global::<Everywhere>().map(|own| own.hold) {
+        let taken = !ask(key.as_deref(), cx);
+        cx.global_mut::<Everywhere>().taken = taken;
+        if taken {
             let former = prefs(cx).quick_note_shortcut.clone();
-            hold(former.as_deref(), cx);
-        }
-        cx.global_mut::<Everywhere>().taken = !held;
-        if !held {
+            ask(former.as_deref(), cx);
             return cx.refresh_windows();
         }
     }
@@ -276,7 +274,7 @@ mod tests {
 
     #[test]
     fn what_is_typed_is_kept_as_the_settings_write_it() {
-        let typed = |key: &str| recorded(&Keystroke::parse(key).unwrap(), false);
+        let typed = |key: &'static str| recorded(&Keystroke::parse(key).unwrap(), false);
         assert_eq!(typed("ctrl-shift-p").as_deref(), Some("Mod+Shift+P"));
         assert_eq!(typed("alt-left").as_deref(), Some("Alt+ArrowLeft"));
         assert_eq!(typed("f9").as_deref(), Some("F9"));
@@ -289,7 +287,7 @@ mod tests {
 
     #[test]
     fn what_fires_while_typing_is_no_shortcut() {
-        let typed = |key: &str, all| recorded(&Keystroke::parse(key).unwrap(), all);
+        let typed = |key: &'static str, all| recorded(&Keystroke::parse(key).unwrap(), all);
         for key in ["p", "shift-p", "enter", "backspace", "space"] {
             assert_eq!(typed(key, false), None, "{key}");
         }

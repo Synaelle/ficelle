@@ -6,7 +6,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::base::{Radio, RadioGroup};
+use gpui_kit::base::{A11yDisabledExt as _, Radio, RadioGroup};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
@@ -20,14 +20,22 @@ use crate::look::{s, skin};
 use crate::menus;
 use crate::session::Failure;
 use crate::text::{fill, t};
-use crate::ui::{boxed_field, icon_button, placed};
+use crate::ui::{Seen, boxed_field, icon_button, placed};
 
 type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type Flip = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+type Changed = Rc<dyn Fn(u32, &mut App)>;
 type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// The groups of a page, one under the other.
-pub fn page(id: &'static str) -> gpui_kit::Stateful<Div> {
-    div().id(id).flex().flex_col().gap(s(24.)).w_full()
+pub fn page(id: &'static str) -> Seen {
+    div()
+        .id(id)
+        .test_support()
+        .flex()
+        .flex_col()
+        .gap(s(24.))
+        .w_full()
 }
 
 // --- groups and rows
@@ -285,7 +293,7 @@ impl RenderOnce for PressRow {
                     .child(icon(arrow, s(16.))),
             );
         if self.disabled {
-            return button.opacity(0.5);
+            return button.opacity(0.5).a11y_disabled(true);
         }
         let button = button
             .tab_index(0)
@@ -296,10 +304,12 @@ impl RenderOnce for PressRow {
             Some(press) => button.on_click(move |event, window, cx| press(event, window, cx)),
             None => button,
         }
+        .a11y_disabled(false)
     }
 }
 
-// --- controls
+// --- controls. Each ends in `a11y_disabled`, which also has its page scroll
+// to it when Tab reaches it
 
 /// On or off, named for a screen reader by what its row says.
 #[derive(IntoElement)]
@@ -308,7 +318,7 @@ pub struct Switch {
     name: SharedString,
     on: bool,
     disabled: bool,
-    flip: Rc<dyn Fn(bool, &mut Window, &mut App)>,
+    flip: Flip,
 }
 
 pub fn switch(
@@ -399,13 +409,14 @@ impl RenderOnce for Switch {
                     .child(div().relative().size_full().child(knob)),
             );
         if self.disabled {
-            return base.opacity(0.5);
+            return base.opacity(0.5).a11y_disabled(true);
         }
         let flip = self.flip;
         base.tab_index(0)
             .cursor_pointer()
             .focus_visible(|this| this.border_color(look.accent))
             .on_click(move |_, window, cx| flip(!on, window, cx))
+            .a11y_disabled(false)
     }
 }
 
@@ -604,6 +615,7 @@ pub fn choice_menu(
                 .text_color(look.muted)
                 .child(icon(Icon::Down, s(16.))),
         )
+        .a11y_disabled(false)
         .into_any_element()
 }
 
@@ -651,6 +663,7 @@ pub fn tick(
                 }),
         )
         .child(name)
+        .a11y_disabled(false)
         .into_any_element()
 }
 
@@ -710,7 +723,7 @@ pub struct Number {
     value: u32,
     least: u32,
     most: u32,
-    changed: Rc<dyn Fn(u32, &mut App)>,
+    changed: Changed,
     _events: Subscription,
 }
 

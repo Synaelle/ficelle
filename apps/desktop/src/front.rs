@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What the main window opens on: the notes, or why they cannot be opened.
+//! What the main window opens on: the notes, the lock screen, or why the
+//! notes cannot be opened.
 
+use gpui_kit::component::WindowExt;
 use gpui_kit::{
     Context, Entity, FontWeight, Render, Role, TestSupportExt as _, Window, div, prelude::*,
 };
 
 use crate::desk::Desk;
+use crate::encrypting::{Done, Encrypting};
 use crate::errors::shown;
 use crate::hub::{Hub, HubEvent, Stage, hub};
 use crate::icons::{Icon, icon};
-use crate::look::{s, skin, worded};
+use crate::lock_screen::LockScreen;
+use crate::look::{s, skin};
+use crate::menus;
 use crate::session::Failure;
+use crate::settings_window::controls::error_code;
 use crate::text::{fill, t};
 use crate::ui::button;
 use crate::when;
@@ -20,7 +26,19 @@ use crate::workspace::Place;
 enum Shown {
     Desk(Entity<Desk>),
     Problem(Failure),
+    Locked(Entity<LockScreen>),
+    /// Notes from an old version get a password first.
+    Setup(Entity<Encrypting>),
 }
+
+/// What stops the app before any key is asked for. Each says what to do.
+const PROBLEMS: [&str; 5] = [
+    "openElsewhere",
+    "readOnly",
+    "vaultDamaged",
+    "vaultMissing",
+    "notesMissing",
+];
 
 pub struct Front {
     shown: Shown,
@@ -63,14 +81,32 @@ impl Front {
                 return;
             }
             self.place = Some(desk.read(cx).place(cx));
+            // nothing of the notes stays over the lock screen
+            menus::close(window, cx);
+            window.close_all_dialogs(cx);
         }
         self.shown = match (stage, notes) {
             (Stage::Open, Some(notes)) => {
                 let place = self.place.take();
                 Shown::Desk(cx.new(|cx| Desk::new(notes, place, window, cx)))
             }
-            (Stage::Problem(failure), _) => Shown::Problem(failure),
-            _ => Shown::Problem(Failure::new("locked", "the notes are locked")),
+            (Stage::Problem(failure), _) if PROBLEMS.contains(&failure.kind) => {
+                Shown::Problem(failure)
+            }
+            (Stage::Problem(failure), None) => Shown::Problem(failure),
+            (Stage::Problem(failure), _) => {
+                Shown::Locked(cx.new(|cx| LockScreen::new(Some(failure), window, cx)))
+            }
+            (Stage::NeedsPassword, _) => {
+                let setup = cx.new(|cx| Encrypting::first_password(window, cx));
+                let own = hub.clone();
+                cx.subscribe(&setup, move |_, _, _: &Done, cx| {
+                    own.update(cx, Hub::opened);
+                })
+                .detach();
+                Shown::Setup(setup)
+            }
+            _ => Shown::Locked(cx.new(|cx| LockScreen::new(None, window, cx))),
         };
         cx.notify();
     }
@@ -78,6 +114,7 @@ impl Front {
     fn problem(failure: &Failure, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let look = skin(cx).clone();
         let app = [("app", app_brand::DISPLAY_NAME)];
+        let error = shown(failure, "START");
         // the damages that have a way out say it, and name the folder
         let said = match failure.kind {
             "openElsewhere" => fill("unlock.elsewhereHelp", &app),
@@ -85,8 +122,15 @@ impl Front {
             "vaultDamaged" => t("unlock.damagedHelp"),
             "vaultMissing" => t("unlock.vaultMissingHelp"),
             "notesMissing" => t("unlock.notesMissingHelp"),
-            _ => shown(failure, "OPEN").said(),
+            _ => error.reason.clone(),
         };
+        let elsewhere = failure.kind == "openElsewhere";
+        let title = if elsewhere {
+            fill("unlock.elsewhereTitle", &app)
+        } else {
+            t("unlock.failedTitle")
+        };
+        let name = format!("{title}. {said}");
         let named = ["readOnly", "vaultDamaged", "vaultMissing", "notesMissing"];
         let folder = named
             .contains(&failure.kind)
@@ -106,7 +150,7 @@ impl Front {
                     .id("problem")
                     .test_support()
                     .role(Role::Alert)
-                    .aria_label(said.clone())
+                    .aria_label(name)
                     .flex()
                     .flex_col()
                     .items_start()
@@ -118,7 +162,13 @@ impl Front {
                             .text_color(look.warning)
                             .child(icon(Icon::Warning, s(24.))),
                     )
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(said))
+                    .child(
+                        div()
+                            .text_size(s(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(said)
                     .children(folder.map(|folder| {
                         div()
                             .font_family(look.code_font.clone())
@@ -126,6 +176,11 @@ impl Front {
                             .text_color(look.muted)
                             .child(folder)
                     }))
+                    .children(
+                        (!elsewhere)
+                            .then(|| error_code("problem-code", &error, cx))
+                            .flatten(),
+                    )
                     .child(
                         button("again", t("unlock.retry"))
                             .primary()
@@ -140,8 +195,10 @@ impl Render for Front {
         let shown = match &self.shown {
             Shown::Desk(desk) => desk.clone().into_any_element(),
             Shown::Problem(failure) => Self::problem(&failure.clone(), cx).into_any_element(),
+            Shown::Locked(screen) => screen.clone().into_any_element(),
+            Shown::Setup(setup) => setup.clone().into_any_element(),
         };
-        worded(div(), cx)
+        div()
             .id("front")
             .size_full()
             // whoever is here keeps the notes open

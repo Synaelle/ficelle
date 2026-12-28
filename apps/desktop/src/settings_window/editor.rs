@@ -188,7 +188,7 @@ impl Page {
                 &self.recorder,
                 keys::QUICK_NOTE,
                 &name,
-                keys::shown(key),
+                &keys::shown(key),
                 true,
                 cx,
                 |key, _, cx| keys::choose_quick_note(Some(key), cx),

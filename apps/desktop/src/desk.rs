@@ -126,6 +126,9 @@ impl Desk {
         cx.on_focus_lost(window, Self::find_focus).detach();
         let view = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
+            if hub(cx).read(cx).held() {
+                return false;
+            }
             view.update(cx, |this, cx| {
                 this.leave(cx);
                 // What could not be saved is only here. The window stays once

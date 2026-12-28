@@ -12,6 +12,7 @@ use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, Task, Wea
 use crate::errors::{Shown, shown};
 use crate::session::{Failure, Notes, Start};
 use crate::settings::prefs;
+use crate::text::t;
 use crate::workspace::{self, Toast, Workspace, WorkspaceEvent};
 
 /// The longest wait before the time to lock is looked at again: a computer
@@ -33,8 +34,6 @@ pub enum Stage {
 pub enum HubEvent {
     /// The notes opened, locked or cannot be opened.
     Stage,
-    /// A crash cut the encryption of the notes short.
-    EncryptionUndone,
     /// The notes were just made: this is the first start.
     FirstStart,
 }
@@ -45,7 +44,7 @@ pub struct Hub {
     stage: Stage,
     /// The notes have a way to be locked.
     lockable: bool,
-    /// Something shows that is lost once they lock.
+    /// See [`Hub::hold`].
     held: bool,
     /// What each window shows.
     shown: Vec<WeakEntity<Workspace>>,
@@ -110,7 +109,13 @@ impl Hub {
                     cx.emit(HubEvent::FirstStart);
                 }
                 if undone {
-                    cx.emit(HubEvent::EncryptionUndone);
+                    let toast = Toast {
+                        from: t("settings.security"),
+                        text: t("settings.encryptionUndone"),
+                        code: None,
+                        undo: None,
+                    };
+                    self.say(toast, cx);
                 }
             }
             Ok(Start::Locked) => self.set(Stage::Locked, cx),
@@ -160,9 +165,14 @@ impl Hub {
         cx.notify();
     }
 
-    /// Keeps the notes from locking while something shows that would be lost.
+    /// Keeps the notes from locking and the window from closing, while they
+    /// are written again or a key shows that would be lost.
     pub fn hold(&mut self, held: bool) {
         self.held = held;
+    }
+
+    pub fn held(&self) -> bool {
+        self.held
     }
 
     /// Saves what is typed in every window, or says why it could not.
@@ -292,5 +302,79 @@ impl Hub {
         for shown in self.live() {
             shown.update(cx, Workspace::changed_elsewhere);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::store::NewNote;
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::protecting;
+    use crate::session::Key;
+    use crate::settings;
+
+    /// Encrypted notes in a folder of their own, and a window that has the
+    /// one of them open.
+    fn encrypted(
+        cx: &mut TestAppContext,
+        dir: &std::path::Path,
+    ) -> (Entity<Hub>, Entity<Workspace>) {
+        cx.update(|cx| {
+            settings::init(None, cx);
+            init(Some(dir.to_owned()), cx);
+            let hub = hub(cx);
+            hub.update(cx, Hub::start);
+            let notes = hub.read(cx).notes().unwrap();
+            protecting::encrypt(&notes, "cedar").unwrap();
+            hub.update(cx, Hub::encrypted);
+            let new = NewNote::default();
+            let id = notes.with(|s| s.store.create_note(&new)).unwrap().id;
+            let workspace = cx.new(|cx| Workspace::new(notes, None, cx));
+            hub.update(cx, |hub, cx| hub.join(&workspace, cx));
+            workspace.update(cx, |workspace, cx| {
+                workspace.open(Some(id), cx);
+                workspace.edit_body("typed", cx);
+            });
+            (hub, workspace)
+        })
+    }
+
+    #[gpui_kit::test]
+    fn locking_saves_what_is_typed_first(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, workspace) = encrypted(cx, dir.path());
+        cx.update(|cx| {
+            assert!(hub.read(cx).lockable());
+            // a recovery key nobody saved shows somewhere
+            hub.update(cx, |hub, _| hub.hold(true));
+            assert!(!hub.update(cx, Hub::lock));
+            hub.update(cx, |hub, _| hub.hold(false));
+            assert!(hub.update(cx, Hub::lock));
+            assert_eq!(*hub.read(cx).stage(), Stage::Locked);
+            let notes = hub.read(cx).notes().unwrap();
+            assert!(!notes.is_open());
+            notes.unlock(&Key::Password("cedar".into())).unwrap();
+            let id = workspace.read(cx).current.as_ref().unwrap().id;
+            let note = notes.with(|s| s.store.note(id)).unwrap();
+            assert_eq!(note.body, "typed");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn what_cannot_be_saved_keeps_the_notes_open_and_says_why(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, workspace) = encrypted(cx, dir.path());
+        cx.update(|cx| {
+            let notes = hub.read(cx).notes().unwrap();
+            // a store that takes no more writes
+            let session = notes.close().unwrap();
+            assert!(!hub.update(cx, Hub::lock));
+            assert_eq!(*hub.read(cx).stage(), Stage::Open);
+            assert!(workspace.read(cx).error.is_some());
+            *notes.session() = Some(session);
+            assert!(hub.update(cx, Hub::lock));
+        });
     }
 }

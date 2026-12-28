@@ -604,7 +604,6 @@ pub fn init(cx: &mut App) {
                 cx.notify();
             }
             HubEvent::FirstStart => this.first_start(cx),
-            HubEvent::EncryptionUndone => {}
         })
         .detach();
         Backups {

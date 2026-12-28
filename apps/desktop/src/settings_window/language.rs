@@ -51,8 +51,8 @@ impl Render for Page {
             cx,
             |at, _, cx| {
                 change(cx, |prefs| {
-                    prefs.language = LANGUAGES[at].map(str::to_owned)
-                })
+                    prefs.language = LANGUAGES[at].map(str::to_owned);
+                });
             },
         );
         let clock = choice_menu(

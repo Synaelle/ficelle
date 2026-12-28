@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::controls::{self, group, inside, muted, press_row, row};
+use crate::knot::knot;
 use crate::look::{s, skin};
 use crate::text::t;
 use crate::ui::button;
@@ -98,19 +99,24 @@ impl Page {
 
     fn identity(cx: &App) -> impl IntoElement + use<> {
         let version = format!("{} {}", t("settings.version"), app_brand::VERSION);
-        inside().child(
-            div()
-                .id("version")
-                .test_support()
-                .aria_label(version.clone())
-                .child(
-                    div()
-                        .text_size(s(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(app_brand::DISPLAY_NAME),
-                )
-                .child(muted(version, cx)),
-        )
+        inside()
+            .flex_row()
+            .items_center()
+            .child(knot("about-knot", 40.))
+            .child(
+                div()
+                    .id("version")
+                    .test_support()
+                    .aria_label(version.clone())
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(s(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(app_brand::DISPLAY_NAME),
+                    )
+                    .child(muted(version, cx)),
+            )
     }
 
     fn credits(cx: &App) -> impl IntoElement + use<> {
@@ -198,7 +204,9 @@ impl Render for Page {
                     .when(self.credits, |this| this.child(Self::credits(cx)))
                     .child(details)
                     .when(self.details, |this| {
+                        let protocol = app_protocol::PROTOCOL_VERSION.to_string();
                         this.child(detail("settings.buildDate", app_brand::BUILD_DATE.into()))
+                            .child(detail("settings.protocol", protocol.into()))
                     }),
             )
     }

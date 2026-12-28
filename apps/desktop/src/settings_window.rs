@@ -6,6 +6,7 @@
 
 mod about;
 mod appearance;
+#[allow(dead_code, reason = "some are for pages that come next")]
 pub mod controls;
 mod data;
 mod editor;
@@ -194,7 +195,7 @@ pub fn open(section: Option<Section>, window: &mut Window, cx: &mut App) {
             .centered()
             // Enter in the search opens what it found
             .on_ok(|_, _, _| false)
-            .on_cancel(move |_, _, cx| !held.read(cx).held)
+            .on_cancel(move |_, _, cx| held.read(cx).held.is_none())
             .on_close(move |_, _, cx| closed.update(cx, |this, _| this.closed = true))
             .child(view.clone())
     });
@@ -208,14 +209,30 @@ pub fn close(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Keeps the settings of `window` open on their page, for what is lost with
-/// it, or lets go of them.
-pub fn hold(held: bool, window: &Window, cx: &mut App) {
+/// Why the settings stay open on their page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// Something is being done, and what comes of it shows there.
+    Works,
+    /// Something shows that is lost with the page. The ways out say so.
+    Shows,
+}
+
+/// Keeps the settings of `window` open on their page, or with `None` lets go
+/// of them.
+pub fn hold(held: Option<Held>, window: &Window, cx: &mut App) {
     if let Some(open) = shown(window, cx) {
         open.update(cx, |this, cx| {
             this.held = held;
             cx.notify();
         });
+    }
+}
+
+/// Shows the end of the page of `window`, where something just opened.
+pub fn to_end(window: &Window, cx: &mut App) {
+    if let Some(open) = shown(window, cx) {
+        open.read(cx).scroll.scroll_to_bottom();
     }
 }
 
@@ -231,8 +248,7 @@ struct SettingsWindow {
     inside: bool,
     search: Entity<InputState>,
     scroll: ScrollHandle,
-    /// Something on the page would be lost with it.
-    held: bool,
+    held: Option<Held>,
     closed: bool,
 }
 
@@ -260,7 +276,7 @@ impl SettingsWindow {
             inside: asked.is_some(),
             search,
             scroll: ScrollHandle::new(),
-            held: false,
+            held: None,
             closed: false,
         }
     }
@@ -289,17 +305,17 @@ impl SettingsWindow {
     }
 
     fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        if self.held || section == self.section {
+        if self.held.is_some() || section == self.section {
             return;
         }
         self.turn(section, window, cx);
         settings::change(cx, |prefs| {
-            section.id().clone_into(&mut prefs.settings_page)
+            section.id().clone_into(&mut prefs.settings_page);
         });
     }
 
     fn turn(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        if self.held || section == self.section {
+        if self.held.is_some() || section == self.section {
             return;
         }
         self.section = section;
@@ -376,7 +392,7 @@ impl SettingsWindow {
             .flex_col()
             .gap(px(2.))
             .p(s(12.))
-            .when(self.held, |this| this.opacity(0.5))
+            .when(self.held == Some(Held::Shows), |this| this.opacity(0.5))
             .child(
                 search_field(
                     "clear-settings-search",
@@ -399,6 +415,7 @@ impl SettingsWindow {
         &self,
         name: SharedString,
         back: bool,
+        inset: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         div()
@@ -407,13 +424,13 @@ impl SettingsWindow {
             .items_center()
             .gap(s(8.))
             .py(s(12.))
-            .pl(s(if back { 12. } else { 24. }))
+            .pl(s(if back { 12. } else { inset }))
             .pr(s(16.))
-            .when(back && !self.held, |this| {
+            .when(back && self.held != Some(Held::Shows), |this| {
                 this.child(
                     icon_button("settings-back", Icon::Back, t("common.back")).on_press(
                         cx.listener(|this, _, _, cx| {
-                            this.inside = false;
+                            this.inside = this.held.is_some();
                             cx.notify();
                         }),
                     ),
@@ -433,10 +450,16 @@ impl SettingsWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(name),
             )
-            .when(!self.held, |this| {
+            .when(self.held != Some(Held::Shows), |this| {
                 this.child(
-                    icon_button("close-settings", Icon::Close, t("common.close"))
-                        .on_press(|_, window, cx| close(window, cx)),
+                    icon_button("close-settings", Icon::Close, t("common.close")).on_press(
+                        cx.listener(|this, _, window, cx| {
+                            if this.held.is_none() {
+                                this.closed = true;
+                                window.close_dialog(cx);
+                            }
+                        }),
+                    ),
                 )
             })
     }
@@ -483,11 +506,11 @@ impl Render for SettingsWindow {
             let column = div().size_full().flex().flex_col();
             return base.child(if self.inside {
                 column
-                    .child(self.header(self.section.name(), true, cx))
+                    .child(self.header(self.section.name(), true, 16., cx))
                     .child(self.body(16.))
             } else {
                 column
-                    .child(self.header(t("settings.title"), false, cx))
+                    .child(self.header(t("settings.title"), false, 16., cx))
                     .child(
                         div()
                             .id("settings-list")
@@ -516,7 +539,7 @@ impl Render for SettingsWindow {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(self.header(self.section.name(), false, cx))
+                .child(self.header(self.section.name(), false, 24., cx))
                 .child(self.body(24.)),
         )
     }

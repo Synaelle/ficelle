@@ -41,7 +41,7 @@ impl Render for Page {
                 &self.recorder,
                 action,
                 &name,
-                keys::said(action, cx),
+                &keys::said(action, cx),
                 false,
                 cx,
                 move |key, _, cx| {

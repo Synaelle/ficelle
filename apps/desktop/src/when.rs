@@ -159,7 +159,7 @@ pub fn ask_system(cx: &App) {
     cx.spawn(async move |cx| {
         let twelve = u8::from(asked.await);
         if SYSTEM.swap(twelve, Ordering::Relaxed) != twelve {
-            cx.update(|cx| cx.refresh_windows());
+            cx.update(App::refresh_windows);
         }
     })
     .detach();
