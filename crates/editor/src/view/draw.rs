@@ -206,6 +206,7 @@ impl Editor {
             }
             self.draw_found(drawn, window);
             self.draw_selection(drawn, window);
+            self.draw_misspelled(drawn, window);
             layout.paint(drawn.words, window, cx);
             self.draw_signs(drawn, window, cx);
         });

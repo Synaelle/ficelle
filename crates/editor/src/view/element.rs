@@ -902,7 +902,9 @@ impl Element for NoteElement {
             let focused = editor.focus.is_focused(window);
             editor.wake(focused, window.is_window_active(), cx);
             editor.set_ends(ends.heights());
-            editor.lay_out(bounds, window, cx)
+            let places = editor.lay_out(bounds, window, cx);
+            editor.look_at_words(cx);
+            places
         });
         ends.place(places, bounds, window, cx);
         ends

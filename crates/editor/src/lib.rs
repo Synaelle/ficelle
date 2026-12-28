@@ -28,5 +28,5 @@ pub use rich::{ATOM, Atom, Image, Link, Mark, Object, Rich, Style, Wrap};
 pub use row::{Align, Callout, Grid, Item, Kind, Level, Marker, Row};
 pub use view::{
     Callouts, Clipboard, CodeColors, Copy, Cut, Editor, EditorEvent, Look, Measure, MenuOn, Notes,
-    Paste, Picture, Pictures, ROOM, Suggestion, Texts, bind_keys, bound, unbound,
+    Paste, Picture, Pictures, ROOM, Spelling, Suggestion, Texts, bind_keys, bound, unbound,
 };

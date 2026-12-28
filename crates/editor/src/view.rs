@@ -15,6 +15,7 @@ mod pictures;
 mod pointer;
 mod room;
 mod speech;
+mod spelling;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,7 @@ pub use menu::MenuOn;
 use overlay::{ListKey, Menu, Suggest};
 pub use overlay::{Notes, Suggestion, Texts};
 pub use pictures::{Picture, Pictures};
+pub use spelling::Spelling;
 
 actions!(
     editor,
@@ -478,6 +480,7 @@ pub struct Editor {
     clipboard: Option<Rc<dyn Clipboard>>,
     /// What the buttons show for what is selected in the note at a version.
     lit: RefCell<Option<menu::Lit>>,
+    spelled: spelling::Spelled,
 }
 
 impl EventEmitter<EditorEvent> for Editor {}
@@ -535,6 +538,7 @@ impl Editor {
             placed: false,
             clipboard: None,
             lit: RefCell::default(),
+            spelled: spelling::Spelled::default(),
         };
         editor.hold_caret(cx);
         editor

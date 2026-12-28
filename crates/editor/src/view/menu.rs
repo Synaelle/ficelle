@@ -31,6 +31,8 @@ pub struct MenuOn {
     pub code: bool,
     /// The caret is in a table.
     pub table: bool,
+    /// The misspelled word there, for [`Editor::correct`].
+    pub misspelled: Option<String>,
 }
 
 /// What the menu was asked for: with the mouse it can be another row than the
@@ -181,6 +183,8 @@ impl Editor {
             Some(Target::Note(title, heading)) => (None, Some((title.clone(), heading.clone()))),
             None => (None, None),
         };
+        let start = self.editing.selection().range().start;
+        let misspelled = self.misspelled_at(start).filter(|_| image.is_none());
         let image = image.and_then(|at| self.editing.image(at));
         let on = MenuOn {
             image: image.map(|image| image.url.clone()),
@@ -189,6 +193,7 @@ impl Editor {
             task: self.editing.task(row),
             code: self.editing.document().row(row).kind == Kind::Code,
             table: self.editing.cells(true).is_some(),
+            misspelled: misspelled.map(|(_, word)| word),
         };
         self.asked = Some(Asked {
             of: self.of(),

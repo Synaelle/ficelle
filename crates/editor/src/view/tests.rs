@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
@@ -753,4 +754,89 @@ fn what_typing_turns_into_stays_with_the_next_note(cx: &mut TestAppContext) {
         note.run(|editor, _| editor.editing().document().row(0).rich.text().to_owned()),
         "- a -> :tada:"
     );
+}
+
+// --- misspelled words
+
+/// Knows one word that is wrong, and counts the texts it is asked about.
+struct Speller(Rc<RefCell<Vec<String>>>);
+
+impl Spelling for Speller {
+    fn check(&self, texts: Vec<String>, _: &mut App) -> Task<Vec<Vec<Range<usize>>>> {
+        let found = texts
+            .iter()
+            .map(|text| {
+                text.match_indices("wrng")
+                    .map(|(at, own)| at..at + own.len())
+                    .collect()
+            })
+            .collect();
+        self.0.borrow_mut().extend(texts);
+        Task::ready(found)
+    }
+}
+
+fn spelled<'a>(source: &str, cx: &'a mut TestAppContext) -> (Note<'a>, Rc<RefCell<Vec<String>>>) {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let mut note = open(source, cx);
+    let by = Rc::new(Speller(asked.clone()));
+    note.run(|editor, cx| editor.set_spelling(Some(by), cx));
+    settle(&mut note);
+    (note, asked)
+}
+
+fn settle(note: &mut Note) {
+    note.cx.update(|window, _| window.refresh());
+    note.cx.run_until_parked();
+    note.cx.executor().advance_clock(Duration::from_millis(300));
+    note.cx.run_until_parked();
+}
+
+fn wrong_at(note: &mut Note, row: usize, at: usize) -> Option<String> {
+    note.run(|editor, _| Some(editor.misspelled_at(Place { row, at })?.1))
+}
+
+#[gpui::test]
+fn a_misspelled_word_is_known_and_corrected(cx: &mut TestAppContext) {
+    let (mut note, asked) = spelled("a **wrng** word\n\n`wrng` [[wrng]]\n\n```\nwrng\n```", cx);
+    assert_eq!(wrong_at(&mut note, 0, 3), Some("wrng".into()));
+    assert_eq!(wrong_at(&mut note, 0, 8), None);
+    // code and links to notes are no words of a language
+    assert_eq!(wrong_at(&mut note, 1, 2), None);
+    assert_eq!(wrong_at(&mut note, 2, 2), None);
+    assert!(!asked.borrow().iter().any(|text| text == "wrng"));
+    note.right(letter(0, 3));
+    assert_eq!(note.menu().misspelled.as_deref(), Some("wrng"));
+    note.run(|editor, cx| editor.correct("wrong", cx));
+    assert!(note.source().starts_with("a **wrong** word"));
+    note.run(|editor, cx| editor.edit(cx, |e| assert!(e.undo())));
+    assert!(note.source().starts_with("a **wrng** word"));
+}
+
+#[gpui::test]
+fn the_other_marks_of_a_row_stay_while_it_is_edited(cx: &mut TestAppContext) {
+    let (mut note, _) = spelled("wrng é one wrng", cx);
+    note.select((0, 11), (0, 11));
+    note.cx.simulate_input("s");
+    note.cx.run_until_parked();
+    assert_eq!(wrong_at(&mut note, 0, 2), Some("wrng".into()));
+    assert_eq!(wrong_at(&mut note, 0, 15), Some("wrng".into()));
+}
+
+#[gpui::test]
+fn a_word_being_typed_is_left_alone_until_it_is_done(cx: &mut TestAppContext) {
+    let (mut note, asked) = spelled("one", cx);
+    note.select((0, 3), (0, 3));
+    note.cx.simulate_input(" wrng");
+    settle(&mut note);
+    assert_eq!(wrong_at(&mut note, 0, 5), None);
+    note.cx.simulate_input(" ");
+    settle(&mut note);
+    assert_eq!(wrong_at(&mut note, 0, 5), Some("wrng".into()));
+    // the same words are asked about once
+    let before = asked.borrow().len();
+    settle(&mut note);
+    note.cx.simulate_keystrokes("left left home");
+    settle(&mut note);
+    assert_eq!(asked.borrow().len(), before);
 }
