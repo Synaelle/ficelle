@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::icons::Icon;
-use crate::look::{s, scaled, skin, worded};
+use crate::look::{s, scaled, skin};
 use crate::settings_window::controls::password;
 use crate::text::t;
 use crate::ui::{boxed_field, button, icon_button};
@@ -21,7 +21,7 @@ use crate::ui::{boxed_field, button, icon_button};
 /// A window over the window, as wide as `width` at most.
 pub fn dressed(dialog: Dialog, width: f32, cx: &App) -> Dialog {
     let look = skin(cx);
-    worded(dialog, cx)
+    dialog
         .w(scaled(width, cx))
         .p(scaled(24., cx))
         .bg(look.surface)
@@ -261,7 +261,11 @@ fn asked(
     window.open_dialog(cx, {
         let asked = asked.clone();
         move |dialog, window, cx| {
-            let dialog = dressed(dialog, 420., cx).close_button(false);
+            // Enter in a field answers by itself. Left to the dialog too, it
+            // would close what is under this one
+            let dialog = dressed(dialog, 420., cx)
+                .close_button(false)
+                .on_ok(|_, _, _| false);
             let dialog = match around {
                 Some(about) => dialog.margin_top(beside(about, high, window)),
                 None => dialog.centered(),

@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::base::TOP_PRIORITY;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
     Anchor, AnyView, App, Bounds, Context, DismissEvent, Entity, FocusHandle, Focusable, Global,
@@ -268,5 +269,6 @@ pub fn layer(window: &Window, cx: &App) -> Option<impl IntoElement> {
         .anchor(open.anchor)
         .snap_to_window_with_margin(px(4.))
         .child(menu);
-    Some(deferred(placed).with_priority(200))
+    // over the settings and the other windows over the window too
+    Some(deferred(placed).with_priority(TOP_PRIORITY - 1))
 }
