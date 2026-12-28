@@ -29,7 +29,6 @@ fn look() -> Look {
         font: "words".into(),
         code_font: "code".into(),
         ui_font: "buttons".into(),
-        fallbacks: None,
         size: px(10.),
         leading: 1.5,
         even: true,

@@ -9,9 +9,7 @@ use std::rc::Rc;
 use app_editor::{Callouts, CodeColors, Look, Measure, ROOM};
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::component::{Theme, ThemeConfig};
-use gpui_kit::{
-    App, FontFallbacks, Global, Hsla, Pixels, Rems, Rgba, SharedString, Styled, px, rems, rgb,
-};
+use gpui_kit::{App, Global, Hsla, Pixels, Rems, Rgba, SharedString, px, rems, rgb};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -95,8 +93,6 @@ pub struct Skin {
     pub font: SharedString,
     /// The font of code.
     pub code_font: SharedString,
-    /// Where the letters are that these two lack.
-    pub fallbacks: Option<FontFallbacks>,
     /// Behind the folders and the list.
     pub bg: Hsla,
     /// Behind the note, and what is over the window.
@@ -153,15 +149,6 @@ pub fn s(length: f32) -> Rems {
 /// The same for what is measured in the window's pixels.
 pub fn scaled(length: f32, cx: &App) -> Pixels {
     px(length * skin(cx).scale)
-}
-
-/// Draws the words in an element and all it holds with the interface's font.
-pub fn worded<E: Styled>(mut element: E, cx: &App) -> E {
-    let look = skin(cx);
-    let text = element.text_style();
-    text.font_family = Some(look.font.clone());
-    text.font_fallbacks.clone_from(&look.fallbacks);
-    element
 }
 
 /// Loads the fonts. Before anything else: the ready-made controls look for
@@ -342,7 +329,19 @@ fn color(hex: &str) -> Hsla {
 
 /// The same the other way round.
 fn hex(color: Hsla) -> String {
-    format!("#{:06X}", u32::from(Rgba::from(color)) >> 8)
+    let color = Rgba::from(color);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a part of 255"
+    )]
+    let part = |of: f32| (of * 255.).round() as u8;
+    format!(
+        "#{:02X}{:02X}{:02X}",
+        part(color.r),
+        part(color.g),
+        part(color.b)
+    )
 }
 
 /// `part` of `a` and the rest of `b`.
@@ -390,12 +389,10 @@ fn dressed(palette: &Palette, fonts: &Families, prefs: &Prefs, still: bool) -> S
             part: 0.75,
         }
     };
-    let fallbacks = fonts::fallbacks(fonts);
     let note = Look {
         font: fonts.words.clone(),
         code_font: fonts.code.clone(),
         ui_font: fonts.ui.clone(),
-        fallbacks: fallbacks.clone(),
         size: px(WORDS * scale),
         leading: prefs.line_spacing.leading(),
         even: prefs.even_lines,
@@ -439,7 +436,6 @@ fn dressed(palette: &Palette, fonts: &Families, prefs: &Prefs, still: bool) -> S
         note,
         font: fonts.ui.clone(),
         code_font: fonts.code.clone(),
-        fallbacks,
         bg,
         surface: page,
         raised,

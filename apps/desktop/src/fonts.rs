@@ -12,7 +12,7 @@ mod sfnt;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use gpui_kit::{App, BorrowAppContext, FontFallbacks, Global, SharedString};
+use gpui_kit::{App, BorrowAppContext, Global, SharedString};
 
 use crate::look;
 use crate::session::{Failure, data_dir};
@@ -154,29 +154,30 @@ fn set(pack: Pack, standing: Standing, cx: &mut App) {
 fn read(pack: Pack) -> Result<Vec<Vec<u8>>, Failure> {
     let data = data_dir().ok_or_else(|| Failure::new("file", "no folder for the app"))?;
     let dir = data.join("vault").join("fonts").join(pack.id);
+    let files: HashMap<_, _> = download::files(pack, &dir)?.into_iter().collect();
     let mut fonts = Vec::new();
-    for (name, bytes) in download::files(pack, &dir)? {
-        // the letters of the extension are a font of their own: two of one
-        // name would be taken one for the other
-        let family = if name.contains("-ext-") {
-            further(pack.family)
-        } else {
-            pack.family.to_owned()
+    for (style, bold, italic) in STYLES {
+        let Some(own) = files.get(&*format!("latin-{style}")) else {
+            continue;
         };
-        let bold = name.contains("-700-");
-        let italic = name.ends_with("-italic");
-        fonts.push(sfnt::read(&bytes, &family, bold, italic)?);
+        let further = files.get(&*format!("latin-ext-{style}"));
+        let further = further.map(Vec::as_slice);
+        fonts.push(sfnt::read(own, further, pack.family, bold, italic)?);
     }
     if pack == DYSLEXIC {
-        fonts.push(sfnt::read(DYSLEXIC_MONO, &mono(), false, false)?);
+        fonts.push(sfnt::read(DYSLEXIC_MONO, None, &mono(), false, false)?);
     }
     Ok(fonts)
 }
 
-/// The name of the letters past the usual ones.
-fn further(family: &str) -> String {
-    format!("{family} Ext")
-}
+/// The styles of a font, as its files name them, and whether each is bold
+/// and italic.
+const STYLES: [(&str, bool, bool); 4] = [
+    ("400-normal", false, false),
+    ("700-normal", true, false),
+    ("400-italic", false, true),
+    ("700-italic", true, true),
+];
 
 fn mono() -> String {
     format!("{} Mono", DYSLEXIC.family)
@@ -212,14 +213,4 @@ pub fn dressed(own: Families, prefs: &Prefs, cx: &App) -> Families {
         families.code = code.family.into();
     }
     families
-}
-
-/// Where the letters are that a downloaded font has in other files.
-pub fn fallbacks(families: &Families) -> Option<FontFallbacks> {
-    let ext = [&families.words, &families.code]
-        .into_iter()
-        .filter(|family| [UBUNTU.family, JETBRAINS.family].contains(&&***family))
-        .map(|family| further(family))
-        .collect::<Vec<_>>();
-    (!ext.is_empty()).then(|| FontFallbacks::from_fonts(ext))
 }
