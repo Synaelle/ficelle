@@ -34,6 +34,7 @@ use crate::move_to;
 use crate::settings::{self, prefs};
 use crate::shelf::Shelf;
 use crate::sidebar::DraggedNote;
+use crate::spelling;
 use crate::text::{fill, t};
 use crate::ui::{button, icon_button};
 use crate::workspace::{PREFIX, Source, Toast, Workspace, WorkspaceEvent, is_markdown};
@@ -181,7 +182,9 @@ impl NoteView {
     fn obey(&mut self, cx: &mut Context<Self>) {
         let look = skin(cx).note.clone();
         let prefs = prefs(cx).clone();
+        let spelling = spelling::spelling(cx);
         self.editor.update(cx, |editor, cx| {
+            editor.set_spelling(spelling, cx);
             editor.set_look(look, cx);
             editor.set_texts(texts(), cx);
             editor.set_smooth(prefs.smooth_typing && prefs.animations, cx);
@@ -331,7 +334,20 @@ impl NoteView {
                 text_too,
                 around,
             } => self.ask_link(url, *text_too, *around, window, cx),
-            EditorEvent::Menu { position, on } => self.text_menu(*position, on, window, cx),
+            EditorEvent::Menu { position, on } => match &on.misspelled {
+                Some(word) => {
+                    let (at, on) = (*position, on.clone());
+                    let found = spelling::suggest(word, cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        let found = found.await.unwrap_or_default();
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.text_menu(at, &on, &found, window, cx);
+                        });
+                    })
+                    .detach();
+                }
+                None => self.text_menu(*position, on, &[], window, cx),
+            },
         }
     }
 
@@ -529,6 +545,7 @@ impl NoteView {
         &mut self,
         at: Point<Pixels>,
         on: &MenuOn,
+        meant: &[String],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -539,6 +556,25 @@ impl NoteView {
         };
         let raw = editor.read(cx).raw();
         let mut items: Vec<Item> = Vec::new();
+        if let Some(word) = &on.misspelled {
+            for with in meant {
+                let (editor, own) = (editor.clone(), with.clone());
+                items.push(
+                    row(with.clone(), move |_, cx| {
+                        editor.update(cx, |editor, cx| editor.correct(&own, cx));
+                    })
+                    .into(),
+                );
+            }
+            let (editor, word) = (editor.clone(), word.clone());
+            items.push(
+                row(t("editor.learnWord"), move |_, cx| {
+                    spelling::learn(&word, &editor, cx);
+                })
+                .into(),
+            );
+            items.push(Item::Line);
+        }
         let picture = on.image.as_ref().and_then(|url| self.shelf.file(url));
         if let Some(file) = &picture {
             items.extend(self.file_rows(file, cx).into_iter().map(Item::from));

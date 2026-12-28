@@ -50,6 +50,7 @@ mod settings;
 mod settings_window;
 mod shelf;
 mod sidebar;
+mod spelling;
 mod start_again;
 mod text;
 mod toasts;

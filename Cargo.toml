@@ -109,6 +109,12 @@ opt-level = 3
 [profile.release.package.gpui]
 opt-level = 3
 
+[profile.release.package.app-spell]
+opt-level = 3
+
+[profile.release.package.spellbook]
+opt-level = 3
+
 # the merge of edits from other devices: large, so built for size but not
 # at any cost in speed
 [profile.release.package.loro-internal]

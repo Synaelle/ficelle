@@ -684,6 +684,7 @@ next = "Next"
 [editor]
 codeLanguage = "Code language"
 done = "Done"
+learnWord = "Add to dictionary"
 plainText = "Plain text"
 label = "Note text"
 toolbar = "Formatting"
