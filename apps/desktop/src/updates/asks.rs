@@ -19,10 +19,11 @@ use crate::backup_dialog::make_then;
 use crate::backups::backups;
 use crate::dialogs::{ask, buttons, dressed};
 use crate::errors::{Shown, shown};
-use crate::hub::hub;
 use crate::look::{s, skin};
 use crate::session::Failure;
 use crate::settings::{self, prefs};
+use crate::sync::Standing;
+use crate::sync::state::syncing;
 use crate::text::{fill, t};
 use crate::ui::{TextButton, button};
 
@@ -140,18 +141,12 @@ fn dialog_of(what: What, view: &Entity<Question>, dialog: Dialog, cx: &App) -> D
         .child(view.clone())
 }
 
-/// Without word of the sync, changes made here may still wait to be sent.
 fn safety(cx: &App) -> Safety {
-    let notes = hub(cx).read(cx).notes();
-    let linked = notes.is_some_and(|notes| {
-        notes
-            .quietly(|s| s.store.server_linked())
-            .unwrap_or_default()
-    });
-    if linked {
-        Safety::Uploading
-    } else {
-        Safety::None
+    let server = &syncing(cx).read(cx).server;
+    match server.state {
+        Standing::Off => Safety::None,
+        Standing::Synced if server.pending == 0 => Safety::Synced,
+        _ => Safety::Uploading,
     }
 }
 
@@ -163,7 +158,6 @@ pub enum Safety {
     /// Signed in, with changes that are not there yet, or not reached.
     Uploading,
     /// Signed in, and nothing waits to upload.
-    #[allow(dead_code, reason = "the sync says it")]
     Synced,
 }
 

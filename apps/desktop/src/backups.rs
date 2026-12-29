@@ -5,10 +5,8 @@
 //! happen while the notes are open. A run holds the notes only to read what
 //! to back up, they stay usable while the file is written.
 
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use app_core::auto_backup::{self, AutoBackups, DEFAULT_KEEP, MAX_KEEP};
@@ -240,20 +238,6 @@ fn documents() -> Option<PathBuf> {
         .or_else(dirs::document_dir)
         // a desktop that names none
         .or_else(|| Some(std::env::home_dir()?.join("Documents")))
-}
-
-// --- files that no note has yet
-
-/// Files stored for an import or a restore while the app runs, by their
-/// hash. Their notes come after them, and a cleanup of the files no note
-/// uses took them in between.
-static PUT: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
-/// Those files. Held while one is stored and while a cleanup runs, so that
-/// neither sees the other half done.
-pub fn put_for_imports() -> MutexGuard<'static, BTreeSet<String>> {
-    // a set of names, sound whatever stopped while it was held
-    PUT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 // --- what is done to them, away from the window
@@ -508,7 +492,6 @@ pub fn restore(
 pub fn bring_back(notes: &Notes, backup: &mut Backup) -> Result<RestoreReport, Failure> {
     let _copying = notes.copying();
     let data = backup.data()?;
-    put_for_imports().extend(data.file_hashes());
     let ids: Vec<_> = data.notes.iter().map(|note| note.id).collect();
     let (present, blobs) =
         notes.quietly(|s| Ok((s.store.notes_present(&ids)?, s.blobs.clone())))?;

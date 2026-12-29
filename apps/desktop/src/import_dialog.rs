@@ -25,7 +25,6 @@ use gpui_kit::{
 };
 
 use crate::backup_dialog::{pairs, status};
-use crate::backups::put_for_imports;
 use crate::dialogs::{self, buttons};
 use crate::errors::{Shown, shown};
 use crate::hub::{Hub, hub};
@@ -34,6 +33,7 @@ use crate::look::{s, scaled, skin};
 use crate::picking;
 use crate::session::{Failure, Notes};
 use crate::settings_window::controls::{Outcome, choice_rows, muted, outcome};
+use crate::sync::state::engines;
 use crate::text::{count, fill, t};
 use crate::ui::{boxed_field, button, search_field};
 use crate::when::day;
@@ -66,19 +66,11 @@ impl app_import::Notes for Notes {
             &app_core::blobs::BlobStore,
         ) -> app_core::Result<T>,
     ) -> Result<T, Failure> {
+        // the whole import is copying: no clean up takes a file before its note
+        // is there
         let done = Self::with(self, |s| step(&mut s.store, &s.blobs));
         std::thread::sleep(TURN);
         done
-    }
-
-    fn keep(
-        &self,
-        store: impl FnOnce() -> app_core::Result<(String, u64)>,
-    ) -> app_core::Result<(String, u64)> {
-        let mut put = put_for_imports();
-        let stored = store()?;
-        put.insert(stored.0.clone());
-        Ok(stored)
     }
 }
 
@@ -297,11 +289,12 @@ impl ImportDialog {
             typed
         };
         let notes = self.notes.clone();
+        let policy = engines(cx).and_then(|engines| engines.server.files_policy());
         let written = in_thread(self.work.clone(), move |work| {
             let _copying = notes.copying();
             let done = preview.write(
                 &name,
-                None,
+                policy.as_ref(),
                 &notes,
                 &mut |done, total| work.at(done, total),
                 &work.stop,
