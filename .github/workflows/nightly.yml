@@ -179,7 +179,10 @@ jobs:
           else
             range=(-20 "$SHA")
           fi
-          changelog=$(git log --no-merges --format='%s' "${range[@]}" -- apps/client crates packages \
+          # the desktop app that is packed, and the phone's
+          apps=(apps/client)
+          [ "$(cat tools/packed-app)" != desktop ] || apps+=(apps/desktop)
+          changelog=$(git log --no-merges --format='%s' "${range[@]}" -- "${apps[@]}" crates packages \
             ':(exclude)apps/client/src/admin' ':(exclude)apps/client/admin.html' \
             ':(exclude)crates/devtool' ':(exclude)packages/locales/README.md' |
             { grep -viE '^(format|drop an unused)' || true; } | awk '!seen[$0]++' | sed 's/^/- /')

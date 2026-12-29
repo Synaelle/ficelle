@@ -13,6 +13,9 @@ name: linux
 # program, desktop entry and icons (tools/arch). It is signed like the
 # AppImage, the app updates it with pacman. A nightly's package numbers
 # between its release and the next one: 0.8.7.800802 after 0.8.7.
+#
+# tools/packed-app says which of the two desktop apps is built, see
+# tools/build-release.mjs. The packages below are those of both.
 
 on:
   workflow_call:
@@ -45,14 +48,15 @@ jobs:
       # no FUSE in a container: the bundler's own AppImage tools unpack themselves
       APPIMAGE_EXTRACT_AND_RUN: '1'
     steps:
-      - name: tauri linux deps
+      - name: linux build deps
         # a stuck package mirror fails the step instead of holding the run for an hour
         timeout-minutes: 10
         run: |
           apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
           apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
             ca-certificates curl git jq zstd file build-essential pkg-config perl \
-            libwebkit2gtk-4.1-dev librsvg2-dev
+            libwebkit2gtk-4.1-dev librsvg2-dev \
+            libxkbcommon-x11-dev libwayland-dev libfontconfig-dev squashfs-tools
       # git first, so checkout makes a real clone the version script can read
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"

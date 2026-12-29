@@ -25,11 +25,28 @@ pkgver=${version/-rc./rc}
 for path in usr/bin/ficelle usr/share/applications/Ficelle.desktop usr/share/icons; do
   [ -e "$files/$path" ] || { echo "missing in $files: $path" >&2; exit 1; }
 done
+# What the program needs. An update installs with no fresh package lists, so
+# one that adds a package to download can fail: the second list has only what
+# any desktop has
+packed=${PACKED_APP:-$(cat "$root/tools/packed-app")}
+case $packed in
+  client)
+    depends="'webkit2gtk-4.1' 'gtk3' 'libsoup3' 'glib2' 'cairo' 'gdk-pixbuf2' 'dbus' 'libgcc' 'glibc' 'hicolor-icon-theme'"
+    optdepends=
+    ;;
+  desktop)
+    depends="'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'wayland' 'fontconfig' 'dbus' 'libgcc' 'glibc' 'hicolor-icon-theme'"
+    optdepends="'vulkan-icd-loader: faster drawing' 'xdg-desktop-portal: choosing files and folders'"
+    ;;
+  *) echo "tools/packed-app names no app: $packed" >&2; exit 1 ;;
+esac
+
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp -r "$files/usr" "$work/usr"
-sed "s/@VERSION@/$pkgver/" "$here/PKGBUILD" > "$work/PKGBUILD"
+sed -e "s/@VERSION@/$pkgver/" -e "s/@DEPENDS@/$depends/" -e "s/@OPTDEPENDS@/$optdepends/" \
+  "$here/PKGBUILD" > "$work/PKGBUILD"
 
 echo "== makepkg $pkgver $(date +%T)"
 # makepkg refuses to run as root: a user of the host's id builds. The

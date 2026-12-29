@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The Arch Linux package of a release, made by tools/arch/build.sh from the
 # files of the release's AppImage: the same program, its desktop entry and
-# icons, beside this file in usr/. It uses the system's WebKitGTK. The mark in
-# /usr/lib/ficelle tells the app it was installed by this package, so it
-# updates itself through pacman.
+# icons, beside this file in usr/. What it needs of the system comes from that
+# script too. The mark in /usr/lib/ficelle tells the app it was installed by
+# this package, so it updates itself through pacman.
 pkgname=ficelle
 pkgver=@VERSION@
 pkgrel=1
@@ -11,8 +11,8 @@ pkgdesc='A lightweight, private notes app for your computer and your phone'
 arch=('x86_64')
 url='https://ficelle.synaelle.com'
 license=('AGPL-3.0-or-later')
-depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'glib2' 'cairo' 'gdk-pixbuf2' 'dbus'
-  'libgcc' 'glibc' 'hicolor-icon-theme')
+depends=(@DEPENDS@)
+optdepends=(@OPTDEPENDS@)
 conflicts=('ficelle-bin')
 options=('!strip' '!debug')
 

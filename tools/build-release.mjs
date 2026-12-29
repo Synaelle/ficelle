@@ -10,6 +10,12 @@
 // --unsigned builds the release without the updater's signed copy, for a
 // test build without the key (the Linux workflow's manual runs).
 // Anything after -- goes to tauri build, like --bundles appimage.
+//
+// tools/packed-app says which desktop app is packed, for every script and
+// workflow: `client`, the one Tauri shows in the system's web view, or
+// `desktop`, the one drawn with GPUI (apps/desktop). Both make the same files,
+// under the same names and signed the same way, so each updates to the other.
+// PACKED_APP takes its place for one run.
 
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -33,6 +39,13 @@ if (portable && process.platform !== 'win32') {
   console.error('the portable exe is built on Windows')
   process.exit(1)
 }
+const packed = process.env.PACKED_APP || readFileSync(join(root, 'tools/packed-app'), 'utf8').trim()
+if (packed !== 'client' && packed !== 'desktop') {
+  console.error(`tools/packed-app names no app: ${packed}`)
+  process.exit(1)
+}
+const brand = JSON.parse(readFileSync(join(root, 'packages/brand/brand.json'), 'utf8'))
+const windows = process.platform === 'win32'
 const channel = {
   ...(preview ? { APP_PREVIEW: '1' } : { APP_RELEASE: '1' }),
   ...(portable ? { APP_PORTABLE: '1' } : {}),
@@ -83,27 +96,62 @@ if (unsigned) {
   overlays.push(file)
 }
 
-const result = spawnSync(
-  'pnpm',
-  [
-    '--filter',
-    '@app/client',
-    'tauri',
-    'build',
-    ...overlays.flatMap((file) => ['--config', file]),
-    ...bundle,
-    ...passed,
-  ],
-  {
+/**
+ * Runs a step, and ends with it when it fails.
+ * @param {string} program
+ * @param {string[]} args
+ */
+function run(program, args) {
+  const result = spawnSync(program, args, {
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    // pnpm is pnpm.cmd on Windows, which only a shell finds by that name
+    shell: windows && program === 'pnpm',
     env: { ...process.env, ...channel },
-  },
-)
-if (result.status !== 0) process.exit(result.status ?? 1)
+  })
+  if (result.error) console.error(`${program}: ${result.error.message}`)
+  if (result.status !== 0) process.exit(result.status ?? 1)
+}
+
+/** @param {string[]} args */
+const tauri = (...args) => run('pnpm', ['--filter', '@app/client', 'tauri', ...args])
+const configs = () => overlays.flatMap((file) => ['--config', file])
+
+/** The program of apps/desktop, under the name the packages have it, then
+ * the package that is asked for. */
+function buildDesktop() {
+  const slug = preview ? brand.preview.slug : brand.slug
+  const release = join(root, 'target/release')
+  const end = windows ? '.exe' : ''
+  run('cargo', ['build', '--release', '--locked', '-p', 'desktop'])
+  copyFileSync(join(release, `desktop${end}`), join(release, `${slug}${end}`))
+  if (bundle.length) return
+  const asked = passed[passed.indexOf('--bundles') + 1]
+  if (asked === 'nsis') {
+    // it needs no web view on the computer
+    const file = join(root, 'target', 'desktop.conf.json')
+    const skip = { bundle: { windows: { webviewInstallMode: { type: 'skip' } } } }
+    writeFileSync(file, JSON.stringify(skip))
+    overlays.push(file)
+    // packs the program that is there, and signs the installer
+    tauri('bundle', '--bundles', 'nsis', ...configs())
+  } else if (asked === 'appimage') {
+    // Tauri's own AppImage always has GTK in it
+    const version = releaseVersion()
+    run(join(root, 'tools/appimage/build.sh'), [join(release, slug), version])
+    const arch = process.arch === 'arm64' ? 'aarch64' : 'amd64'
+    const file = `${brand.displayName.replace(/ /g, '-')}_${version}_${arch}.AppImage`
+    if (!unsigned)
+      tauri('signer', 'sign', '--app-version', version, join(release, 'bundle/appimage', file))
+  } else {
+    console.error('say what to pack: -- --bundles nsis, or appimage')
+    process.exit(1)
+  }
+}
+
+if (packed === 'desktop') buildDesktop()
+else tauri('build', ...configs(), ...bundle, ...passed)
 
 if (portable) {
-  const brand = JSON.parse(readFileSync(join(root, 'packages/brand/brand.json'), 'utf8'))
   const version = releaseVersion()
   const folder = join(root, 'target/release/bundle/portable')
   mkdirSync(folder, { recursive: true })
