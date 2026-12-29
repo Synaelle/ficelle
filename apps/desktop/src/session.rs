@@ -56,6 +56,7 @@ pub struct Session {
     pub blobs: BlobStore,
     /// The trash past its time waits for a sync to find this device's clock
     /// right, see [`Notes::clock_checked`].
+    #[allow(dead_code, reason = "the sync comes next")]
     trash_waits: bool,
 }
 
@@ -120,6 +121,7 @@ impl Notes {
     }
 
     /// Has `told` called after each use of the notes. The first one stays.
+    #[allow(dead_code, reason = "the sync comes next")]
     pub fn on_use(&self, told: impl Fn() + Send + Sync + 'static) {
         let _ = self.0.used.set(Box::new(told));
     }
@@ -291,6 +293,7 @@ impl Notes {
 
     /// A sync found this device's clock right: the trash past its time that
     /// waited for it goes. How many notes went.
+    #[allow(dead_code, reason = "the sync comes next")]
     pub fn clock_checked(&self) -> Result<usize, Failure> {
         self.quietly(|s| {
             if std::mem::take(&mut s.trash_waits) {
