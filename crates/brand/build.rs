@@ -105,7 +105,7 @@ fn watch(root: &Path) {
     println!("cargo:rerun-if-env-changed=CI");
     println!("cargo:rerun-if-env-changed=APP_COMMIT");
     println!("cargo:rerun-if-env-changed=APP_COMMIT_DATE");
-    let watched: [PathBuf; 9] = [
+    let watched: [PathBuf; 10] = [
         root.join(".git/HEAD"),
         root.join(".git/index"),
         root.join(".git/refs/heads"),
@@ -114,6 +114,7 @@ fn watch(root: &Path) {
         root.join("apps/server/src"),
         root.join("apps/client/src"),
         root.join("apps/client/src-tauri/src"),
+        root.join("apps/desktop/src"),
         root.join("Cargo.toml"),
     ];
     for path in watched.iter().filter(|path| path.exists()) {

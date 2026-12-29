@@ -58,6 +58,11 @@ winsafe = { version = "0.0.29", features = ["user"] }
 # the choices made in the app before, in the storage of its web view
 rusqlite = "0.43.0"
 
+# the icon and the names of the program
+[target.'cfg(windows)'.build-dependencies]
+app-brand.workspace = true
+tauri-winres = "0.3.7"
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile = "3.27.0"
