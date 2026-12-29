@@ -47,7 +47,7 @@ pub use own::appimage;
 
 use crate::errors::{Shown, shown};
 use crate::hub::{Hub, HubEvent, Stage, hub};
-use crate::session::Failure;
+use crate::session::{Failure, Notes};
 use crate::settings::{self, prefs};
 use crate::text::{fill, t};
 
@@ -580,7 +580,10 @@ impl Updates {
             });
         }
         let from = self.from.clone();
+        let notes = hub(cx).read(cx).notes();
         let done = cx.background_executor().spawn(async move {
+            // an import or a backup under way ends first
+            let _alone = notes.as_ref().map(Notes::alone);
             from.install(&file, &version, &|line| held(&lines).push(line.to_owned()))
         });
         cx.spawn(async move |this, cx| {
@@ -603,6 +606,10 @@ impl Updates {
     /// Windows installer starts the next one, else it starts from here once
     /// this process is gone.
     fn leave(&mut self, cx: &mut Context<Self>) {
+        // a new recovery key shows, or the notes are being encrypted
+        if hub(cx).read(cx).held() {
+            return self.stays(cx);
+        }
         if let Err(error) = save_all(cx) {
             self.stays(cx);
             self.error = Some(error);
