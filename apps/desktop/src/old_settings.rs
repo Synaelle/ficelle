@@ -12,6 +12,7 @@ mod leveldb;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -88,7 +89,10 @@ struct Copy(PathBuf);
 
 impl Copy {
     fn of(files: &[PathBuf]) -> io::Result<Self> {
-        let name = format!("{}-settings-{}", app_brand::SLUG, std::process::id());
+        // the tests make several at once
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let name = format!("{}-settings-{}-{made}", app_brand::SLUG, std::process::id());
         let copy = Self(std::env::temp_dir().join(name));
         std::fs::create_dir_all(&copy.0)?;
         for file in files {

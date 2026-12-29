@@ -21,6 +21,7 @@ fn app(cx: &mut TestAppContext) -> TempDir {
         gpui_kit::init(cx);
         look::apply(cx);
         crate::hub::init(Some(data), cx);
+        crate::updates::init(cx);
         watch(cx);
         quick_note::watch(cx);
     });
