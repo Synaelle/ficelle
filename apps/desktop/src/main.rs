@@ -33,6 +33,8 @@ mod import_dialog;
 mod keys;
 mod knot;
 mod links;
+#[cfg(target_os = "linux")]
+mod linux_desktop;
 mod lock_screen;
 mod look;
 mod menus;
@@ -100,6 +102,8 @@ fn options(width: f32, height: f32, cx: &App) -> WindowOptions {
 
 fn main() {
     let file = std::env::args_os().nth(1).map(PathBuf::from);
+    #[cfg(target_os = "linux")]
+    linux_desktop::integrate();
     let app = gpui_kit::application().with_assets(icons::Icons);
     app.run(|cx| {
         let data = session::data_dir();
