@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use super::{Channel, Step, Updates, is_nightly, own, updates};
+use crate::backup_dialog::make_then;
 use crate::backups::backups;
 use crate::dialogs::{ask, buttons, dressed};
 use crate::errors::{Shown, shown};
@@ -411,7 +412,7 @@ impl Question {
             button("back-up", says)
                 .primary()
                 .disabled(self.busy)
-                .on_press(cx.listener(|this, _, _, cx| this.back_up(cx)))
+                .on_press(cx.listener(|this, _, window, cx| this.back_up(window, cx)))
                 .into_any_element(),
         ];
         if safety == Safety::Synced {
@@ -439,11 +440,17 @@ impl Question {
         parts
     }
 
-    /// Runs the backups that are set up, then goes on.
-    fn back_up(&mut self, cx: &mut Context<Self>) {
+    /// Backs up, then goes on. Backups on a schedule run on the spot, without
+    /// them a backup file is made by hand.
+    fn back_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.problem = None;
-        self.busy = true;
         let own = backups(cx);
+        let view = own.read(cx).view.as_ref();
+        if view.is_none_or(|view| view.config.is_none()) {
+            let updates = self.updates.clone();
+            return make_then(window, cx, move |cx| updates.update(cx, Updates::proceed));
+        }
+        self.busy = true;
         cx.notify();
         let this = cx.weak_entity();
         own.update(cx, |own, cx| {

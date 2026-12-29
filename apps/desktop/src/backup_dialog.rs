@@ -96,6 +96,8 @@ enum Seal {
     Notes,
 }
 
+type Then = Box<dyn FnOnce(&mut App)>;
+
 pub struct MakeBackup {
     notes: Notes,
     seal: Seal,
@@ -104,11 +106,23 @@ pub struct MakeBackup {
     busy: bool,
     error: Option<Shown>,
     made: Option<Manifest>,
+    /// What waits for the file.
+    then: Option<Then>,
     _events: Vec<Subscription>,
 }
 
 /// Opens the dialog that saves a backup file.
 pub fn make(window: &mut Window, cx: &mut App) {
+    open(None, window, cx);
+}
+
+/// The same for something that waits for a backup: it goes on with `then`
+/// once the file is there.
+pub fn make_then(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+    open(Some(Box::new(then)), window, cx);
+}
+
+fn open(then: Option<Then>, window: &mut Window, cx: &mut App) {
     let Some(notes) = hub(cx).read(cx).notes() else {
         return;
     };
@@ -140,6 +154,7 @@ pub fn make(window: &mut Window, cx: &mut App) {
             busy: false,
             error: None,
             made: None,
+            then,
             _events: events.into(),
         }
     });
@@ -211,7 +226,12 @@ impl MakeBackup {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match done {
-                    Ok(made) => this.made = made,
+                    Ok(made) => {
+                        this.made = made;
+                        if let Some(then) = this.then.take_if(|_| this.made.is_some()) {
+                            cx.defer(then);
+                        }
+                    }
                     Err(failure) => this.error = Some(shown(&failure, "BACKUP")),
                 }
                 cx.notify();
