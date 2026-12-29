@@ -436,20 +436,34 @@ impl RestoreBackup {
         self.path = path;
         self.error = None;
         self.step = Step::Opening;
+        self.busy = true;
         self.password
             .update(cx, |field, cx| field.set_value("", window, cx));
-        match is_encrypted(&self.path) {
-            Ok(true) => {
-                self.step = Step::Sealed;
-                let field = self.password.clone();
-                window.defer(cx, move |window, cx| {
-                    field.update(cx, |field, cx| field.focus(window, cx));
-                });
-            }
-            Ok(false) => self.open(cx),
-            Err(err) => self.fail(&err.into()),
-        }
         cx.notify();
+        // a drive may have to wake up, or the file to come from a cloud
+        let path = self.path.clone();
+        let sealed = cx
+            .background_executor()
+            .spawn(async move { is_encrypted(&path) });
+        cx.spawn_in(window, async move |this, cx| {
+            let sealed = sealed.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match sealed {
+                    Ok(true) => {
+                        this.step = Step::Sealed;
+                        let field = this.password.clone();
+                        window.defer(cx, move |window, cx| {
+                            field.update(cx, |field, cx| field.focus(window, cx));
+                        });
+                    }
+                    Ok(false) => this.open(cx),
+                    Err(err) => this.fail(&err.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn fail(&mut self, failure: &Failure) {

@@ -20,6 +20,7 @@ use super::controls::{
     self, Number, Outcome, choice_menu, field, group, hidden, inside, muted, number, outcome,
     password, press_row, row, switch,
 };
+use super::{Held, hold};
 use crate::backup_dialog::{self, working};
 use crate::backups::{self, Config, Made, View, backups};
 use crate::dialogs::{ask, ask_hidden};
@@ -71,6 +72,7 @@ struct Page {
     on: bool,
     encrypted: bool,
     busy: bool,
+    window: AnyWindowHandle,
     /// What was done last, whose outcome goes under its rows.
     part: Part,
     outcome: Option<Outcome>,
@@ -173,6 +175,7 @@ impl Page {
             on: false,
             encrypted: encrypted == Some(true),
             busy: false,
+            window: window.window_handle(),
             part: Part::Backups,
             outcome: None,
             _events: events,
@@ -191,15 +194,18 @@ impl Page {
         let Some(notes) = hub(cx).read(cx).notes() else {
             return;
         };
-        self.busy = true;
         self.part = part;
         self.outcome = None;
-        cx.notify();
+        self.work(true, cx);
         let worked = cx.background_executor().spawn(async move { work(&notes) });
         cx.spawn(async move |this, cx| {
             let worked = worked.await;
+            if part == Part::Restore {
+                // some of it may be here after a failure too
+                cx.update(|cx| hub(cx).update(cx, Hub::changed));
+            }
             let _ = this.update(cx, |this, cx| {
-                this.busy = false;
+                this.work(false, cx);
                 match worked {
                     Ok(done) => then(this, done, cx),
                     Err(failure) => this.fail(&failure),
@@ -209,6 +215,21 @@ impl Page {
             });
         })
         .detach();
+    }
+
+    /// Something is being done, or no more. The page stays for what comes of
+    /// a restore and of an export.
+    fn work(&mut self, busy: bool, cx: &mut Context<Self>) {
+        self.busy = busy;
+        cx.notify();
+        if matches!(self.part, Part::Restore | Part::Export) {
+            let window = self.window;
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    hold(busy.then_some(Held::Works), window, cx);
+                });
+            });
+        }
     }
 
     fn fail(&mut self, failure: &Failure) {
@@ -372,7 +393,7 @@ impl Page {
                 done => done.map(Some),
             },
             move |this, report, cx| match report {
-                Some(report) => this.restored(&report, cx),
+                Some(report) => this.restored(&report),
                 None => Self::ask_password(name, window, cx),
             },
         );
@@ -391,7 +412,7 @@ impl Page {
                             Part::Restore,
                             cx,
                             move |notes| backups::restore(notes, &name, Some(&password)),
-                            |this, report, cx| this.restored(&report, cx),
+                            |this, report, _| this.restored(&report),
                         );
                     });
                 });
@@ -399,8 +420,7 @@ impl Page {
         });
     }
 
-    fn restored(&mut self, report: &RestoreReport, cx: &mut Context<Self>) {
-        hub(cx).update(cx, Hub::changed);
+    fn restored(&mut self, report: &RestoreReport) {
         let mut said = count("backup.restored", report.notes, &[]).to_string();
         for (key, own) in [
             ("backup.skipped", report.skipped),
@@ -432,7 +452,10 @@ impl Page {
         .detach();
     }
 
-    fn export(cx: &mut Context<Self>) {
+    fn export(&mut self, cx: &mut Context<Self>) {
+        self.part = Part::Export;
+        self.outcome = None;
+        self.work(true, cx);
         let picked = picking::new_file("notes.zip", cx);
         cx.spawn(async move |this, cx| {
             let picked = picked.await;
@@ -449,11 +472,10 @@ impl Page {
                         };
                     },
                 ),
-                Ok(None) => {}
+                Ok(None) => this.work(false, cx),
                 Err(failure) => {
-                    this.part = Part::Export;
                     this.outcome = Outcome::failed(&failure, "EXPORT");
-                    cx.notify();
+                    this.work(false, cx);
                 }
             });
         })
@@ -687,7 +709,7 @@ impl Render for Page {
         let take_out = group().title(t("settings.exportTitle")).child(
             press_row("export-zip", t("settings.exportZip"))
                 .disabled(self.busy)
-                .on_press(cx.listener(|_, _, _, cx| Self::export(cx))),
+                .on_press(cx.listener(|this, _, _, cx| this.export(cx))),
         );
         let take_out = if self.encrypted {
             take_out.note(t("settings.exportPlain"))
