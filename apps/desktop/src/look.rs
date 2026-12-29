@@ -7,7 +7,9 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use app_editor::{Callouts, CodeColors, Look, Measure, ROOM};
-use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+use gpui_kit::base::{
+    ReduceMotionPreference, apply_system_reduce_motion, set_reduce_motion_preference,
+};
 use gpui_kit::component::{Theme, ThemeConfig};
 use gpui_kit::{App, Global, Hsla, Pixels, Rems, Rgba, SharedString, px, rems, rgb};
 use serde::Deserialize;
@@ -191,6 +193,19 @@ pub fn apply(cx: &mut App) {
     });
     cx.set_global(dressed(&palette, &families, &prefs, still));
     cx.refresh_windows();
+}
+
+/// The system may ask for less motion now, or no more. Asked as a window
+/// comes to the front, and soon after the start: a Linux desktop answers
+/// later than the first look.
+pub fn ask_motion(cx: &mut App) {
+    if !prefs(cx).animations {
+        return;
+    }
+    apply_system_reduce_motion(cx);
+    if skin(cx).lively == cx.reduce_motion() {
+        apply(cx);
+    }
 }
 
 /// The settings changed from `before`: everything that shows them follows.

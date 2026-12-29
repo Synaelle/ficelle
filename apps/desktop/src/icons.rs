@@ -68,6 +68,8 @@ icons! {
     Link = "link",
     Lock = "lock",
     Markdown = "file-text",
+    Maximize = "square",
+    Minimize = "minus",
     More = "ellipsis",
     Move = "folder-input",
     NewNote = "square-pen",
@@ -105,10 +107,13 @@ impl AssetSource for Icons {
         let name = path
             .strip_prefix("icons/")
             .and_then(|path| path.strip_suffix(".svg"));
-        // two that have another name there
+        // those that have another name there
         let name = match name {
-            Some("close") => Some("x"),
+            Some("close" | "window-close") => Some("x"),
             Some("delete") => Some("trash-2"),
+            Some("window-maximize") => Some("square"),
+            Some("window-minimize") => Some("minus"),
+            Some("window-restore") => Some("copy"),
             name => name,
         };
         let icon = FILES.iter().find(|(file, _)| Some(*file) == name);
@@ -165,5 +170,18 @@ impl RenderOnce for Drawn {
         self.svg(color).when(up, |this| {
             this.with_transformation(Transformation::rotate(radians(PI)))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_title_bar_has_its_icons() {
+        for name in ["close", "maximize", "minimize", "restore"] {
+            let path = format!("icons/window-{name}.svg");
+            assert!(Icons.load(&path).unwrap().is_some(), "{name}");
+        }
     }
 }

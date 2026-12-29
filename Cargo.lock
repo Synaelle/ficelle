@@ -509,6 +509,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-one-process"
+version = "0.8.8"
+dependencies = [
+ "windows-sys 0.61.2",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "app-peer"
 version = "0.8.8"
 dependencies = [
@@ -2717,17 +2725,25 @@ dependencies = [
  "app-e2ee",
  "app-editor",
  "app-import",
+ "app-one-process",
  "app-peer",
  "app-protocol",
  "app-spell",
  "arboard",
+ "ashpd 0.14.3",
  "async-channel",
+ "async-io",
+ "async-signal",
  "base64 0.23.1",
  "dirs 6.0.0",
+ "futures-util",
+ "global-hotkey",
  "gpui-kit",
  "image",
  "jiff 1.1.1",
+ "log",
  "minisign-verify",
+ "raw-window-handle",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2739,6 +2755,7 @@ dependencies = [
  "windows 0.62.2",
  "winsafe",
  "woff2-patched",
+ "x11rb",
  "zeroize",
 ]
 

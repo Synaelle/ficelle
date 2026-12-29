@@ -924,3 +924,39 @@ fn the_list_follows_and_is_not_an_older_one(cx: &mut TestAppContext) {
 fn prefs_sort() -> app_core::model::NoteSort {
     app_core::model::NoteSort::UpdatedDesc
 }
+
+// --- the end by an error
+
+#[gpui_kit::test]
+fn what_is_typed_is_saved_when_the_app_breaks(cx: &mut TestAppContext) {
+    let desk = desk(cx);
+    let id = desk.note("Seeds", "beans", None);
+    act!(desk, cx, |w, cx| {
+        w.open(Some(id), cx);
+        w.edit_body("beans and peas", cx);
+    });
+    assert_eq!(desk.stored(id).1, "beans");
+    crate::trouble::save_of(desk.workspace.entity_id().as_u64());
+    assert_eq!(desk.stored(id).1, "beans and peas");
+    // saved in the usual way after it, nothing is there twice
+    wait(cx, SAVE_AFTER);
+    assert_eq!(desk.stored(id).1, "beans and peas");
+    desk.elsewhere(id, "carrots");
+    crate::trouble::save_of(desk.workspace.entity_id().as_u64());
+    assert_eq!(desk.stored(id).1, "carrots");
+}
+
+#[gpui_kit::test]
+fn a_note_in_a_window_of_its_own_leaves_the_last_note_alone(cx: &mut TestAppContext) {
+    let desk = desk(cx);
+    let (one, two) = (desk.note("One", "", None), desk.note("Two", "", None));
+    act!(desk, cx, |w, cx| w.open(Some(one), cx));
+    let place = super::Place {
+        scope: None,
+        note: Some(two),
+    };
+    let notes = desk.notes.clone();
+    let alone = cx.new(|cx| Workspace::of_one(notes, place, cx));
+    assert_eq!(alone.read_with(cx, |w, _| w.place().note), Some(two));
+    assert_eq!(cx.update(|cx| settings::prefs(cx).last_note), Some(one));
+}

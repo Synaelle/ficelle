@@ -28,6 +28,7 @@ use app_core::store::{NewNote, NoteConflict, Resolution};
 use app_editor::Suggestion;
 use gpui_kit::{Context, EventEmitter, SharedString, Task};
 
+use crate::app_windows;
 use crate::errors::{Shown, shown};
 use crate::session::{Failure, Notes, Session};
 use crate::settings::{self, Scope, prefs};
@@ -37,7 +38,7 @@ pub use attachments::{
     NoteFileHere, PICTURE_MAX, PREFIX, Source, address, clean_opened, mention, mentioned, refusal,
 };
 pub use folders::{depth, key, leaf, parent, path_said, within};
-pub use import::is_markdown;
+pub use import::{is_markdown, note_of_file};
 
 use saving::{Change, Job, Text};
 
@@ -87,6 +88,11 @@ pub struct Workspace {
     /// More was found than `hits` has.
     pub more_hits: bool,
     pub current: Option<Note>,
+    /// The note that went to a window of its own, still marked in the list.
+    pub in_window: Option<NoteId>,
+    /// This is the window of one note: it has no list, and does not say where
+    /// the app opens the next time.
+    alone: bool,
     /// A note just made: its title takes the caret.
     pub fresh: Option<NoteId>,
     /// What the open note waits for after a sync.
@@ -147,7 +153,25 @@ impl Workspace {
     /// Opens on `place`, else on the note open when the app closed if the
     /// setting asks for it.
     pub fn new(notes: Notes, place: Option<Place>, cx: &mut Context<Self>) -> Self {
+        let mut workspace = Self::empty(notes);
+        workspace.refresh(cx);
+        workspace.open_last(place, cx);
+        workspace
+    }
+
+    /// For the window of the note of `place` alone.
+    pub fn of_one(notes: Notes, place: Place, cx: &mut Context<Self>) -> Self {
         let mut workspace = Self {
+            alone: true,
+            ..Self::empty(notes)
+        };
+        workspace.refresh(cx);
+        workspace.open(place.note, cx);
+        workspace
+    }
+
+    fn empty(notes: Notes) -> Self {
+        Self {
             notes_here: notes,
             tags: Rc::default(),
             notes: Rc::default(),
@@ -157,6 +181,8 @@ impl Workspace {
             hits: None,
             more_hits: false,
             current: None,
+            in_window: None,
+            alone: false,
             fresh: None,
             conflict: None,
             conflicted: Vec::new(),
@@ -177,10 +203,7 @@ impl Workspace {
             follows: false,
             saving: None,
             searching: Task::ready(()),
-        };
-        workspace.refresh(cx);
-        workspace.open_last(place, cx);
-        workspace
+        }
     }
 
     /// The note open when the app closed, when the setting asks for it and it
@@ -203,7 +226,9 @@ impl Workspace {
             self.refresh_notes(cx);
         }
         let note = note.and_then(|id| self.notes_here.quietly(|s| s.store.note(id)).ok());
-        if let Some(note) = note.filter(|note| note.trashed_at.is_none()) {
+        if let Some(note) = note.filter(|note| note.trashed_at.is_none())
+            && !app_windows::elsewhere(note.id, Some(cx.entity_id()), cx)
+        {
             self.show(Some(note), cx);
         }
     }
@@ -239,6 +264,9 @@ impl Workspace {
 
     pub fn refresh_notes(&mut self, cx: &mut Context<Self>) {
         self.reads += 1;
+        if self.alone {
+            return cx.notify();
+        }
         let (scope, sort) = (self.scope.into(), prefs(cx).sort);
         match self.notes_here.quietly(|s| s.store.list_notes(scope, sort)) {
             Ok(notes) => self.notes = notes.into(),
@@ -299,6 +327,9 @@ impl Workspace {
             }
             return true;
         }
+        if id.is_some_and(|id| self.has_window(id, cx)) {
+            return false;
+        }
         if !self.leave(cx) {
             self.heading = None;
             return false;
@@ -317,9 +348,46 @@ impl Workspace {
         true
     }
 
+    /// A note is open in one place: the window that has it comes forward. That
+    /// of a single note then has nothing left to show, and goes.
+    fn has_window(&mut self, id: NoteId, cx: &mut Context<Self>) -> bool {
+        if !app_windows::elsewhere(id, Some(cx.entity_id()), cx) {
+            return false;
+        }
+        self.heading = None;
+        if self.alone && self.leave(cx) {
+            self.show(None, cx);
+        }
+        true
+    }
+
+    /// Moves a note to a window of its own. It is saved and closed here
+    /// first, so that it is never typed in two places.
+    pub fn open_in_window(&mut self, id: NoteId, cx: &mut Context<Self>) {
+        if self.current.as_ref().is_some_and(|note| note.id == id) {
+            self.flush(cx);
+            if self.unsaved {
+                return;
+            }
+            self.show(None, cx);
+            self.in_window = Some(id);
+        }
+        match self.notes_here.quietly(|s| s.store.note(id)) {
+            Ok(note) => {
+                let name = name_of(&note.title, &note.first_line);
+                cx.defer(move |cx| app_windows::note_window(id, name, cx));
+            }
+            Err(err) => self.report(&err, "OPEN", cx),
+        }
+    }
+
     fn show(&mut self, note: Option<Note>, cx: &mut Context<Self>) {
         let id = note.as_ref().map(|note| note.id);
-        settings::change(cx, |prefs| prefs.last_note = id);
+        app_windows::shows(cx.entity_id(), id, cx);
+        if !self.alone {
+            settings::change(cx, |prefs| prefs.last_note = id);
+        }
+        self.in_window = None;
         self.base = note.as_ref().map(Text::of);
         self.current = note;
         self.typed_at = None;
@@ -489,6 +557,14 @@ impl Workspace {
             .quietly(|s| Ok(app_core::export::note_file(&s.store.note(id)?)))
     }
 
+    /// Pins the open note, or takes its pin off.
+    pub fn pin_open(&mut self, cx: &mut Context<Self>) {
+        let open = self.current.as_ref();
+        if let Some((id, pinned)) = open.map(|note| (note.id, note.pinned)) {
+            self.set_pinned(id, !pinned, cx);
+        }
+    }
+
     pub fn set_pinned(&mut self, id: NoteId, pinned: bool, cx: &mut Context<Self>) {
         if let Err(err) = self.write(cx, |s| s.store.set_pinned(id, pinned)) {
             self.report(&err, "PIN", cx);
@@ -499,6 +575,17 @@ impl Workspace {
     }
 
     // --- the trash
+
+    /// Moves the open note to the trash, unless it is there already.
+    pub fn trash_open(&mut self, cx: &mut Context<Self>) {
+        let open = self.current.as_ref();
+        let id = open
+            .filter(|note| note.trashed_at.is_none())
+            .map(|note| note.id);
+        if let Some(id) = id {
+            self.trash(id, cx);
+        }
+    }
 
     pub fn trash(&mut self, id: NoteId, cx: &mut Context<Self>) {
         let open = self.current.as_ref().is_some_and(|note| note.id == id);
@@ -555,7 +642,7 @@ impl Workspace {
     /// Deletes a note for good.
     pub fn purge(&mut self, id: NoteId, cx: &mut Context<Self>) {
         if self.current.as_ref().is_some_and(|note| note.id == id) {
-            self.forget_edit();
+            self.forget_edit(cx);
             self.show(None, cx);
         }
         if let Err(err) = self.write(cx, |s| s.store.purge_note(id)) {
@@ -571,7 +658,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|note| note.trashed_at.is_some())
         {
-            self.forget_edit();
+            self.forget_edit(cx);
             self.show(None, cx);
         }
         let now = app_core::clock::Clock::now(&app_core::clock::SystemClock);
@@ -693,7 +780,7 @@ impl Workspace {
 
     /// Shows a failure in `area` until it is closed.
     pub fn report(&mut self, failure: &Failure, area: &str, cx: &mut Context<Self>) {
-        eprintln!("{area}: {} ({})", failure.detail, failure.kind);
+        log::error!("{area}: {} ({})", failure.detail, failure.kind);
         self.save_failed = area == "SAVE";
         self.error = Some(shown(failure, area));
         cx.notify();

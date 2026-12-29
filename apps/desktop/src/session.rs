@@ -184,6 +184,27 @@ impl Notes {
         Ok(run(session)?)
     }
 
+    /// The same as the app ends by an error, which may have come while the
+    /// notes were in use: it is left then, and waits for another thread a
+    /// moment only.
+    pub fn at_the_end(&self, run: impl FnOnce(&mut Session) -> app_core::Result<()>) {
+        for _ in 0..50 {
+            let mut session = match self.0.session.try_lock() {
+                Ok(session) => session,
+                Err(TryLockError::Poisoned(session)) => session.into_inner(),
+                Err(TryLockError::WouldBlock) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    continue;
+                }
+            };
+            if let Some(session) = session.as_mut() {
+                // nobody is left to hear of a failure
+                let _ = run(session);
+            }
+            return;
+        }
+    }
+
     fn place(&self) -> String {
         self.dir().display().to_string()
     }

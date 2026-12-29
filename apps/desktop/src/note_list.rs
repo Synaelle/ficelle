@@ -3,6 +3,7 @@
 //! The list of notes, with its search and its order.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -14,8 +15,8 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, HighlightStyle,
     KeyDownEvent, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, Role,
-    ScrollStrategy, SharedString, StyledText, TestSupportExt as _, Window, div, point, prelude::*,
-    uniform_list,
+    ScrollStrategy, SharedString, StyledText, Task, TestSupportExt as _, Window, div, point,
+    prelude::*, uniform_list,
 };
 use gpui_kit::{UniformListScrollHandle, WeakFocusHandle};
 
@@ -23,6 +24,7 @@ use crate::dialogs::ask;
 use crate::icons::{Icon, icon};
 use crate::look::{s, scaled, skin};
 use crate::menus::{self, Item, row};
+use crate::motion;
 use crate::move_to;
 use crate::settings::{self, Scope, prefs};
 use crate::settings_window::{self, Section};
@@ -61,10 +63,72 @@ pub struct NoteList {
     /// that is gone leaves its place to the next.
     cursor: Option<(NoteId, usize)>,
     /// What the list shows: another one starts at its top.
-    place: (Scope, NoteSort, Option<String>),
+    place: Place,
     /// The window is too narrow for the folders: the title opens them.
     pub narrow: bool,
     listed: RefCell<Option<Listed>>,
+    moves: Moves,
+    settling: Task<()>,
+}
+
+/// What moved in the list the last time it changed.
+#[derive(Default)]
+struct Moves {
+    /// The list before, and what it showed.
+    before: Option<(Place, Rc<[NoteId]>)>,
+    /// Tells each time apart.
+    turn: usize,
+    /// The rows that moved, by how many places, down or up.
+    from: HashMap<NoteId, f32>,
+    new: HashSet<NoteId>,
+}
+
+/// A list: whose notes, in which order, for which search.
+type Place = (Scope, NoteSort, Option<String>);
+
+/// A row that moved further than this comes from this far.
+const FURTHEST: usize = 3;
+
+impl Moves {
+    /// Looks at what the list has now. Only the same list moves: another
+    /// folder, order or search is there at once, and so are search results.
+    /// True when something starts to move.
+    fn follow(&mut self, place: &Place, ids: &Rc<[NoteId]>, lively: bool) -> bool {
+        if let Some((old, before)) = &mut self.before
+            && old == place
+            && (Rc::ptr_eq(before, ids) || **before == **ids)
+        {
+            // read again, and what moves goes on
+            *before = ids.clone();
+            return false;
+        }
+        let before = self.before.replace((place.clone(), ids.clone()));
+        let same = before.filter(|(old, before)| {
+            lively && old == place && place.2.is_none() && !before.is_empty()
+        });
+        self.from.clear();
+        self.new.clear();
+        let Some((_, before)) = same else {
+            return false;
+        };
+        let was: HashMap<_, _> = before.iter().zip(0..).collect();
+        self.turn = motion::turn();
+        for (now, id) in ids.iter().enumerate() {
+            match was.get(id) {
+                Some(&old) if old != now => {
+                    let by = old.abs_diff(now).min(FURTHEST);
+                    #[expect(clippy::cast_precision_loss, reason = "a few rows")]
+                    let by = if old > now { by as f32 } else { -(by as f32) };
+                    self.from.insert(*id, by);
+                }
+                Some(_) => {}
+                None => {
+                    self.new.insert(*id);
+                }
+            }
+        }
+        !self.from.is_empty() || !self.new.is_empty()
+    }
 }
 
 /// The list in its order, and what it was made of.
@@ -164,6 +228,8 @@ impl NoteList {
             cursor: None,
             place: (Scope::All, NoteSort::UpdatedDesc, None),
             narrow: false,
+            moves: Moves::default(),
+            settling: Task::ready(()),
         }
     }
 
@@ -346,6 +412,11 @@ impl NoteList {
         });
     }
 
+    fn pick_in_window(&mut self, id: NoteId, cx: &mut Context<Self>) {
+        self.workspace
+            .update(cx, |workspace, cx| workspace.open_in_window(id, cx));
+    }
+
     fn menu(&mut self, id: NoteId, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let workspace = self.workspace.read(cx);
         // a result has no menu, it is a way to its note
@@ -381,6 +452,9 @@ impl NoteList {
             vec![
                 row(t("menu.open"), act(|w, id, cx| w.open(Some(id), cx)))
                     .icon(Icon::Markdown)
+                    .into(),
+                row(t("menu.openInWindow"), act(Workspace::open_in_window))
+                    .icon(Icon::Window)
                     .into(),
                 row(pin, {
                     let own = own.clone();
@@ -450,7 +524,8 @@ impl NoteList {
         let look = skin(cx).clone();
         let workspace = self.workspace.read(cx);
         let id = said.id;
-        let open = workspace.current.as_ref().is_some_and(|note| note.id == id);
+        let open = workspace.current.as_ref().is_some_and(|note| note.id == id)
+            || workspace.in_window == Some(id);
         let trash = workspace.scope == Scope::Trash && workspace.hits.is_none();
         let menu = menus::open_for(&format!("note-{id}"), cx);
         let marks = said.marks.iter().map(|mark| {
@@ -542,7 +617,21 @@ impl NoteList {
                     })),
             )
             .child(line)
-            .on_click(cx.listener(move |this, _, _, cx| this.pick(id, cx)))
+            .on_click(
+                cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
+                    if event.modifiers().control && !trash {
+                        this.pick_in_window(id, cx);
+                    } else {
+                        this.pick(id, cx);
+                    }
+                }),
+            )
+            .when(!trash, |this| {
+                this.on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _, _, cx| this.pick_in_window(id, cx)),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -568,7 +657,19 @@ impl NoteList {
             .px(s(8.))
             .child(drawn)
             .when(trash, |this| this.child(self.trash_buttons(id, cx)))
-            .into_any_element()
+            .map(|row| self.moved(row, id, cx))
+    }
+
+    /// A row on its way from where it was, or just come.
+    fn moved(&self, row: gpui_kit::Div, id: NoteId, cx: &App) -> AnyElement {
+        let name = SharedString::from(format!("moved-{id}-{}", self.moves.turn));
+        if let Some(by) = self.moves.from.get(&id) {
+            return motion::moved_row(row, name, scaled(ROW, cx) * *by).into_any_element();
+        }
+        if self.moves.new.contains(&id) {
+            return motion::arrives(row, name, motion::NEW_ROW, cx).into_any_element();
+        }
+        row.into_any_element()
     }
 
     /// Two small buttons on the right of a note in the trash.
@@ -948,6 +1049,17 @@ impl Render for NoteList {
             .shown_folder()
             .is_some_and(|folder| workspace.holding().contains(&key(&folder.name)));
         let Listed { notes, ids, .. } = self.listed(cx);
+        if self.moves.follow(&self.place, &ids, look.lively) {
+            // a row that is scrolled to later has moved already
+            self.settling = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(motion::MOVED_ROW).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.moves.from.clear();
+                    this.moves.new.clear();
+                    cx.notify();
+                });
+            });
+        }
         let total = hits.as_ref().map_or(notes.len(), |hits| hits.len());
         let focused = self.rows.is_focused(window) && window.last_input_was_keyboard();
         let cursor = self.at(&ids, cx);
@@ -1035,6 +1147,28 @@ impl Render for NoteList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_same_list_moves() {
+        let ids: Vec<_> = (0..6).map(|_| NoteId::new()).collect();
+        let list = |at: &[usize]| -> Rc<[NoteId]> { at.iter().map(|at| ids[*at]).collect() };
+        let place = (Scope::All, NoteSort::UpdatedDesc, None);
+        let mut moves = Moves::default();
+        moves.follow(&place, &list(&[0, 1, 2, 3, 4]), true);
+        assert!(moves.from.is_empty() && moves.new.is_empty());
+        // the last one was edited, and a new one came after it
+        assert!(moves.follow(&place, &list(&[4, 5, 0, 1, 2, 3]), true));
+        // read again, it goes on
+        assert!(!moves.follow(&place, &list(&[4, 5, 0, 1, 2, 3]), true));
+        assert_eq!(moves.from.get(&ids[4]), Some(&3.));
+        assert_eq!(moves.from.get(&ids[0]), Some(&-2.));
+        assert!(moves.new.contains(&ids[5]) && moves.new.len() == 1);
+        let other = (Scope::Untagged, NoteSort::UpdatedDesc, None);
+        moves.follow(&other, &list(&[0, 1]), true);
+        assert!(moves.from.is_empty() && moves.new.is_empty());
+        moves.follow(&other, &list(&[1, 0]), false);
+        assert!(moves.from.is_empty());
+    }
 
     #[test]
     fn a_line_found_has_its_matches_marked() {

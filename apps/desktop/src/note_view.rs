@@ -30,6 +30,7 @@ use crate::knot::knot;
 use crate::links::{allowed, on_the_web, slug, whole};
 use crate::look::{Skin, s, skin};
 use crate::menus::{self, Item, row};
+use crate::motion;
 use crate::move_to;
 use crate::settings::{self, prefs};
 use crate::shelf::Shelf;
@@ -66,15 +67,19 @@ pub struct NoteView {
     sheet: FocusHandle,
     /// The note was saved a moment ago.
     just_saved: bool,
+    /// The check that said so goes.
+    check_fades: bool,
     fading: Task<()>,
     /// How wide the pane is, in the design's pixels.
     pub width: f32,
     /// The window is too narrow for more than the note.
     pub narrow: bool,
+    /// The window has this note alone: no folders and no list to hide.
+    pub alone: bool,
 }
 
 /// The words of the editor's own buttons and lists.
-fn texts() -> Texts {
+pub fn texts() -> Texts {
     Texts {
         note: t("editor.label"),
         languages: t("editor.codeLanguage"),
@@ -140,12 +145,19 @@ impl NoteView {
         cx.observe(&workspace, |this, workspace, cx| {
             if workspace.read(cx).dirty {
                 this.just_saved = true;
+                this.check_fades = false;
                 this.fading = Task::ready(());
             } else if this.just_saved {
                 this.fading = cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(SAVED_FOR).await;
                     let _ = this.update(cx, |this, cx| {
                         this.just_saved = false;
+                        this.check_fades = true;
+                        cx.notify();
+                    });
+                    cx.background_executor().timer(motion::CHECKED).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.check_fades = false;
                         cx.notify();
                     });
                 });
@@ -168,9 +180,11 @@ impl NoteView {
             versions: None,
             sheet: cx.focus_handle(),
             just_saved: false,
+            check_fades: false,
             fading: Task::ready(()),
             width: 0.,
             narrow: false,
+            alone: false,
         };
         view.obey(cx);
         cx.observe_global::<Skin>(Self::obey).detach();
@@ -565,22 +579,7 @@ impl NoteView {
         let raw = editor.read(cx).raw();
         let mut items: Vec<Item> = Vec::new();
         if let Some(word) = &on.misspelled {
-            for with in meant {
-                let (editor, own) = (editor.clone(), with.clone());
-                items.push(
-                    row(with.clone(), move |_, cx| {
-                        editor.update(cx, |editor, cx| editor.correct(&own, cx));
-                    })
-                    .into(),
-                );
-            }
-            let (editor, word) = (editor.clone(), word.clone());
-            items.push(
-                row(t("editor.learnWord"), move |_, cx| {
-                    spelling::learn(&word, &editor, cx);
-                })
-                .into(),
-            );
+            items.extend(spelling::rows(word, meant, &editor));
             items.push(Item::Line);
         }
         let picture = on.image.as_ref().and_then(|url| self.shelf.file(url));
@@ -846,7 +845,7 @@ impl NoteView {
         let (view, own) = (cx.entity(), self.workspace.clone());
         let moving = own.clone();
         let place = gpui_kit::point(at.right() - crate::look::scaled(264., cx), at.bottom());
-        let items = vec![
+        let mut items: Vec<Item> = vec![
             row(t("find.label"), {
                 let view = view.clone();
                 move |window, cx| view.update(cx, |view, cx| view.open_find(window, cx))
@@ -883,6 +882,13 @@ impl NoteView {
             .icon(Icon::Trash)
             .into(),
         ];
+        if !self.alone {
+            let own = self.workspace.clone();
+            let apart = row(t("menu.openInWindow"), move |_, cx| {
+                own.update(cx, |workspace, cx| workspace.open_in_window(id, cx));
+            });
+            items.splice(0..0, [apart.icon(Icon::Window).into(), Item::Line]);
+        }
         menus::open_under("more", at, items, window, cx);
         cx.notify();
     }
@@ -906,11 +912,7 @@ impl NoteView {
         }
         let dot = div().size(s(6.)).rounded_full().bg(look.muted);
         let mark = if !workspace.dirty {
-            div()
-                .when(self.just_saved, |this| {
-                    this.child(icon(Icon::Check, s(12.)))
-                })
-                .into_any_element()
+            self.check(cx)
         } else if look.lively {
             let breath = Animation::new(Duration::from_millis(2800))
                 .repeat()
@@ -937,6 +939,26 @@ impl NoteView {
             .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
             .child(mark)
             .into_any_element()
+    }
+
+    /// The check comes, stays a moment and fades.
+    fn check(&self, cx: &Context<Self>) -> AnyElement {
+        if !self.just_saved && !self.check_fades {
+            return div().into_any_element();
+        }
+        if !skin(cx).lively {
+            return div()
+                .when(self.just_saved, |this| {
+                    this.child(icon(Icon::Check, s(12.)))
+                })
+                .into_any_element();
+        }
+        let check = icon(Icon::Check, s(12.));
+        if self.just_saved {
+            motion::checked(check.svg(skin(cx).muted), "saved").into_any_element()
+        } else {
+            motion::fades(div().child(check), "saved-goes", motion::CHECKED).into_any_element()
+        }
     }
 
     fn bar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -969,7 +991,7 @@ impl NoteView {
                     }))
             })
         };
-        let sides = (!self.narrow).then(|| {
+        let sides = (!self.narrow && !self.alone).then(|| {
             let name = if sides_hidden {
                 "note.showSides"
             } else {

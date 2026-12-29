@@ -13,6 +13,8 @@ app-core.workspace = true
 app-e2ee = { path = "../../crates/e2ee" }
 app-editor = { path = "../../crates/editor" }
 app-peer = { path = "../../crates/peer" }
+# one process: a second start hands its files over
+app-one-process = { path = "../../crates/one-process" }
 app-protocol.workspace = true
 # reads the exports of other apps
 app-import = { path = "../../crates/import" }
@@ -33,6 +35,8 @@ image = { version = "0.25.10", default-features = false, features = ["bmp", "gif
 jiff = "1.1.1"
 # checks the files an update downloads
 minisign-verify = "0.3.0"
+# what GPUI and the system warn of, kept for the report of an error
+log = "0.4.34"
 serde.workspace = true
 serde_json.workspace = true
 # the language of the system
@@ -56,8 +60,25 @@ windows = { version = "0.62.2", features = [
   "Security_Cryptography",
   "Storage_Streams",
 ] }
-# finds a window of the system and brings it forward
-winsafe = { version = "0.0.29", features = ["user"] }
+# finds a window of the system and brings it forward, and the version of
+# Windows for the report of an error
+winsafe = { version = "0.0.29", features = ["advapi", "user"] }
+
+# the shortcut of the quick note on X11 and Windows
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+global-hotkey = { version = "0.8.0", default-features = false }
+
+# all but the features of ashpd are in the build already, with GPUI Kit
+[target.'cfg(target_os = "linux")'.dependencies]
+# the same shortcut under Wayland, through the desktop's portal
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "global_shortcuts"] }
+# a logout, which ends the app with a signal
+async-signal = "0.2.14"
+async-io = "2.6.0"
+futures-util = { version = "0.3.34", default-features = false }
+# keeps the quick note over the other windows on X11
+raw-window-handle = "0.6.2"
+x11rb = "0.13.2"
 
 [target.'cfg(not(windows))'.dependencies]
 # the choices made in the app before, in the storage of its web view

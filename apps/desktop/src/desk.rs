@@ -3,6 +3,7 @@
 //! The main window: the folders, the list and the note beside each other. A
 //! narrow window shows the list or the note, never both.
 
+use app_core::id::NoteId;
 use gpui_kit::component::WindowExt;
 use gpui_kit::{
     AnyElement, App, Context, CursorStyle, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
@@ -10,12 +11,14 @@ use gpui_kit::{
     prelude::*, px,
 };
 
+use crate::app_windows;
 use crate::file_list::FileList;
 use crate::hub::hub;
 use crate::icons::Icon;
 use crate::keys;
 use crate::look::{s, skin};
 use crate::menus;
+use crate::motion;
 use crate::note_list::{NoteList, OpenFolders};
 use crate::note_view::NoteView;
 use crate::session::Notes;
@@ -94,7 +97,11 @@ impl Desk {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let workspace = cx.new(|cx| Workspace::new(notes, place, cx));
+        let own = window.window_handle();
+        let workspace = cx.new(|cx| {
+            app_windows::joined(own, cx);
+            Workspace::new(notes, place, cx)
+        });
         hub(cx).update(cx, |hub, cx| hub.join(&workspace, cx));
         let list = cx.new(|cx| NoteList::new(workspace.clone(), window, cx));
         cx.subscribe(&list, |this, _, _: &OpenFolders, cx| {
@@ -127,7 +134,7 @@ impl Desk {
         .detach();
         cx.on_focus_lost(window, Self::find_focus).detach();
         let view = cx.entity().downgrade();
-        window.on_window_should_close(cx, move |_, cx| {
+        app_windows::on_close(window, cx, move |_, cx| {
             if hub(cx).read(cx).held() {
                 return false;
             }
@@ -192,13 +199,21 @@ impl Desk {
         self.workspace.update(cx, Workspace::flush);
     }
 
+    /// Shows a note that something else than the list asks for.
+    pub fn open_note(&mut self, id: NoteId, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |workspace, cx| {
+            workspace.files = false;
+            workspace.open_found(id, cx);
+        });
+    }
+
     /// Where it is, to open there again.
     pub fn place(&self, cx: &App) -> Place {
         self.workspace.read(cx).place()
     }
 
     fn room(window: &Window, cx: &App) -> f32 {
-        f32::from(window.viewport_size().width) / skin(cx).scale
+        app_windows::room(window, cx)
     }
 
     fn set_width(divider: Divider, to: f32, window: &Window, cx: &mut App) {
@@ -224,6 +239,7 @@ impl Desk {
         divider: Divider,
         at: f32,
         now: Widths,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let accent = skin(cx).accent;
@@ -236,6 +252,7 @@ impl Desk {
             ),
             Divider::List => ("resize-list", "workspace.resizeList", now.list, 320.),
         };
+        let (touch, watched) = motion::touch(&id.into(), window, cx);
         let line = div()
             .id(id)
             .test_support()
@@ -251,13 +268,7 @@ impl Desk {
             .left(s(at))
             .w(s(8.))
             .cursor(CursorStyle::ResizeLeftRight)
-            .group(id)
-            .child(
-                div()
-                    .h_full()
-                    .w(px(2.))
-                    .group_hover(id, |this| this.bg(accent)),
-            )
+            .child(div().h_full().w(px(2.)).bg(accent.opacity(touch.over)))
             .focus_visible(|this| this.bg(accent.opacity(0.4)))
             .on_drag(Held(divider), |held, _, _, cx| cx.new(|_| Held(held.0)))
             .on_click(move |event, window, cx| {
@@ -278,7 +289,7 @@ impl Desk {
             });
         // over the pane on its right alone: the scroll bar of the other one
         // is at its edge
-        deferred(line)
+        deferred(watched(line))
     }
 
     fn drag(&mut self, event: &DragMoveEvent<Held>, window: &mut Window, cx: &mut Context<Self>) {
@@ -313,24 +324,10 @@ impl Desk {
                 }
             }))
             .on_action(cx.listener(|this, _: &keys::Pin, _, cx| {
-                this.workspace.update(cx, |workspace, cx| {
-                    let open = workspace.current.as_ref();
-                    if let Some((id, pinned)) = open.map(|note| (note.id, note.pinned)) {
-                        workspace.set_pinned(id, !pinned, cx);
-                    }
-                });
+                this.workspace.update(cx, Workspace::pin_open);
             }))
             .on_action(cx.listener(|this, _: &keys::Trash, _, cx| {
-                this.workspace.update(cx, |workspace, cx| {
-                    let open = workspace.current.as_ref();
-                    // one in the trash is there already
-                    let id = open
-                        .filter(|note| note.trashed_at.is_none())
-                        .map(|note| note.id);
-                    if let Some(id) = id {
-                        workspace.trash(id, cx);
-                    }
-                });
+                this.workspace.update(cx, Workspace::trash_open);
             }))
             .on_action(cx.listener(|this, _: &keys::Back, _, cx| {
                 this.workspace.update(cx, Workspace::back);
@@ -364,54 +361,55 @@ impl Desk {
             .update(cx, |list, cx| list.focus_search(window, cx));
         cx.notify();
     }
+}
 
-    /// What went wrong, over the foot of the window until it is closed.
-    fn error(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let look = skin(cx).clone();
-        let error = self.workspace.read(cx).error.clone()?;
-        let said: SharedString = error.said();
-        Some(
-            deferred(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(s(24.))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id("error")
-                            .test_support()
-                            .role(Role::Alert)
-                            .aria_label(said.clone())
-                            .occlude()
-                            .flex()
-                            .items_center()
-                            .gap(s(12.))
-                            .mx(s(16.))
-                            .max_w(s(720.))
-                            .py(s(8.))
-                            .pl(s(16.))
-                            .pr(s(8.))
-                            .rounded(s(8.))
-                            .border_1()
-                            .border_color(look.edge)
-                            .bg(look.raised)
-                            .text_size(s(14.))
-                            .child(div().min_w_0().child(said))
-                            .child(
-                                icon_button("close-error", Icon::Close, t("common.close"))
-                                    .small(32., 16.)
-                                    .on_press(cx.listener(|this, _, _, cx| {
-                                        this.workspace.update(cx, Workspace::close_error);
-                                    })),
-                            ),
-                    ),
-            )
-            .with_priority(2),
+/// What went wrong, over the foot of the window until it is closed.
+pub fn error_bar(workspace: &Entity<Workspace>, cx: &App) -> Option<impl IntoElement + use<>> {
+    let look = skin(cx).clone();
+    let error = workspace.read(cx).error.clone()?;
+    let said: SharedString = error.said();
+    let own = workspace.clone();
+    Some(
+        deferred(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(s(24.))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .id("error")
+                        .test_support()
+                        .role(Role::Alert)
+                        .aria_label(said.clone())
+                        .occlude()
+                        .flex()
+                        .items_center()
+                        .gap(s(12.))
+                        .mx(s(16.))
+                        .max_w(s(720.))
+                        .py(s(8.))
+                        .pl(s(16.))
+                        .pr(s(8.))
+                        .rounded(s(8.))
+                        .border_1()
+                        .border_color(look.edge)
+                        .bg(look.raised)
+                        .text_size(s(14.))
+                        .child(div().min_w_0().child(said))
+                        .child(
+                            icon_button("close-error", Icon::Close, t("common.close"))
+                                .small(32., 16.)
+                                .on_press(move |_, _, cx| {
+                                    own.update(cx, Workspace::close_error);
+                                }),
+                        ),
+                ),
         )
-    }
+        .with_priority(2),
+    )
 }
 
 /// A pane of a width, with its edge.
@@ -492,12 +490,12 @@ impl Render for Desk {
             })
             .child(div().flex_1().min_w_0().h_full().child(self.note.clone()))
             .when(sides, |this| {
-                this.child(self.divider(Divider::Sidebar, now.sidebar, now, cx))
-                    .child(self.divider(Divider::List, now.sidebar + now.list, now, cx))
+                this.child(self.divider(Divider::Sidebar, now.sidebar, now, window, cx))
+                    .child(self.divider(Divider::List, now.sidebar + now.list, now, window, cx))
             })
         };
         base.child(self.toasts.clone())
-            .children(self.error(cx))
+            .children(error_bar(&self.workspace, cx))
             .children(menus::layer(window, cx))
     }
 }

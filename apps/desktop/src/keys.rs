@@ -160,7 +160,6 @@ impl Global for Everywhere {}
 
 /// Has `hold` asked for the keys of the quick note, now for those chosen and
 /// after each change of them.
-#[allow(dead_code, reason = "for the window of the quick note")]
 pub fn hold_quick_note(hold: Hold, cx: &mut App) {
     let key = prefs(cx).quick_note_shortcut.clone();
     let taken = key.is_some() && !hold(key.as_deref(), cx);
@@ -180,6 +179,13 @@ pub fn choose_quick_note(key: Option<String>, cx: &mut App) {
         }
     }
     crate::settings::change(cx, |prefs| prefs.quick_note_shortcut = key);
+}
+
+/// The desktop, which was asked, refused the keys after all.
+#[cfg(target_os = "linux")]
+pub fn quick_note_refused(cx: &mut App) {
+    cx.global_mut::<Everywhere>().taken = true;
+    cx.refresh_windows();
 }
 
 /// Whether another app has the keys last asked for.

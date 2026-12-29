@@ -9,8 +9,8 @@ use gpui_kit::base::{A11yDisabledExt as _, Radio, RadioGroup};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, Entity,
-    FontWeight, Hsla, KeyDownEvent, MouseButton, Role, SharedString, Subscription, TestSupportExt as _,
-    Toggled, Window, div, prelude::*, px,
+    FontWeight, Hsla, KeyDownEvent, MouseButton, Role, SharedString, Subscription,
+    TestSupportExt as _, Toggled, Window, div, prelude::*, px,
 };
 
 use crate::errors::{Shown, shown};

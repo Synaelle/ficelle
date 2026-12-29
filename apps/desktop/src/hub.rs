@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+use app_core::vault::Vault;
 use gpui_kit::{
     App, Context, DispatchPhase, Entity, EventEmitter, Global, MouseDownEvent, ScrollEvent, Task,
     WeakEntity, canvas, prelude::*,
@@ -153,6 +154,19 @@ impl Hub {
         // after the windows heard it
         let hub = cx.entity();
         cx.defer(move |cx| hub.update(cx, Self::start));
+    }
+
+    /// Whether nothing has asked for the notes yet, or they did not open.
+    pub fn idle(&self) -> bool {
+        self.notes.is_none() || matches!(self.stage, Stage::Problem(_))
+    }
+
+    /// Whether there are no notes on this device yet, and the app's first
+    /// start is still to make them.
+    pub fn first_start(&self) -> bool {
+        let dir = self.data.as_ref().map(|data| data.join("vault"));
+        self.notes.is_none()
+            && dir.is_some_and(|dir| !Vault::exists(&dir) && !Vault::meta_missing(&dir))
     }
 
     pub fn stage(&self) -> &Stage {

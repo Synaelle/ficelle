@@ -10,8 +10,10 @@ use app_editor::{Editor, Spelling};
 use app_spell::{Checker, Opened};
 use gpui_kit::{App, Entity, FutureExt, Global, Task};
 
+use crate::menus::{Item, row};
 use crate::session::data_dir;
 use crate::settings::prefs;
+use crate::text::t;
 
 /// How long a menu waits for its suggestions. It opens without them past it.
 const PATIENCE: Duration = Duration::from_millis(400);
@@ -67,8 +69,27 @@ pub fn suggest(word: &str, cx: &mut App) -> Task<Option<Vec<String>>> {
     })
 }
 
+/// The rows of a menu for a word that is misspelled: those that could be
+/// `meant`, and putting it in the dictionary.
+pub fn rows(word: &str, meant: &[String], editor: &Entity<Editor>) -> Vec<Item> {
+    let mut rows: Vec<Item> = Vec::new();
+    for with in meant {
+        let (editor, own) = (editor.clone(), with.clone());
+        let correct = row(with.clone(), move |_, cx| {
+            editor.update(cx, |editor, cx| editor.correct(&own, cx));
+        });
+        rows.push(correct.into());
+    }
+    let (editor, word) = (editor.clone(), word.to_owned());
+    let learned = row(t("editor.learnWord"), move |_, cx| {
+        learn(&word, &editor, cx);
+    });
+    rows.push(learned.into());
+    rows
+}
+
 /// Puts a word in the dictionary, and looks at the note again.
-pub fn learn(word: &str, editor: &Entity<Editor>, cx: &mut App) {
+fn learn(word: &str, editor: &Entity<Editor>, cx: &mut App) {
     let Some(checker) = checker(cx) else {
         return;
     };

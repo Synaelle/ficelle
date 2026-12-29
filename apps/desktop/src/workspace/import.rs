@@ -176,6 +176,76 @@ fn placed(folder: Option<&str>, tags: &[String], body: String) -> (Option<String
     }
 }
 
+/// A line of plain text as Markdown that reads the same: its marks are said
+/// as they are, and an indent never starts a block of code.
+fn plain_line(line: &str) -> String {
+    let rest = line.trim_start_matches([' ', '\t']);
+    let mut said = String::with_capacity(line.len() + 8);
+    for letter in line[..line.len() - rest.len()].chars() {
+        said.push_str(if letter == '\t' {
+            "\u{a0}\u{a0}\u{a0}\u{a0}"
+        } else {
+            "\u{a0}"
+        });
+    }
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let numbered = (1..=9).contains(&digits) && rest[digits..].starts_with(['.', ')']);
+    if rest.starts_with(['#', '-', '+']) || rest.starts_with(":::") {
+        said.push('\\');
+    }
+    for (at, letter) in rest.char_indices() {
+        if MARKS.contains(letter) || (numbered && at == digits) {
+            said.push('\\');
+        }
+        said.push(letter);
+    }
+    said
+}
+
+/// A plain text as Markdown that shows it as it was written: each line break
+/// stays one. Runs of empty lines become one, as Markdown keeps no more.
+fn plain(text: &str) -> String {
+    let text = text
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let mut parts: Vec<Vec<String>> = vec![Vec::new()];
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            if parts.last().is_some_and(|part| !part.is_empty()) {
+                parts.push(Vec::new());
+            }
+        } else if let Some(part) = parts.last_mut() {
+            part.push(plain_line(line.trim_end()));
+        }
+    }
+    parts.retain(|part| !part.is_empty());
+    let parts: Vec<_> = parts.into_iter().map(|part| part.join("\\\n")).collect();
+    parts.join("\n\n")
+}
+
+/// The note that an opened file becomes. `is_plain` for one that is no
+/// Markdown: its name is the title, and it shows as it was written.
+pub fn note_of_file(file: &Path, text: &str, is_plain: bool) -> NewNote {
+    let name = file.file_stem().unwrap_or_default().to_string_lossy();
+    if is_plain {
+        return NewNote {
+            title: name.trim().to_owned(),
+            body: plain(text),
+            ..NewNote::default()
+        };
+    }
+    let read = parse(&name, text);
+    let (folder, body) = placed(None, &read.tags, read.body);
+    NewNote {
+        title: read.title,
+        body,
+        tags: folder.into_iter().collect(),
+        pinned: read.pinned,
+        ..NewNote::default()
+    }
+}
+
 impl Workspace {
     /// Makes a note of each Markdown file, in the folder shown or the first
     /// one it names, and opens the last. Others are left and that is said.
@@ -281,5 +351,30 @@ mod tests {
         assert_eq!(body, "Tags: a\\_b\n\ntext #seen");
         let (folder, body) = placed(Some("garden"), &tags[..1], "text".to_owned());
         assert_eq!((folder.as_deref(), body.as_str()), (Some("garden"), "text"));
+    }
+
+    #[test]
+    fn a_text_file_becomes_a_note_that_shows_it_as_written() {
+        let file = Path::new("Shopping list.txt");
+        let note = note_of_file(file, "# not a heading\n- not a list\n1. still text", true);
+        assert_eq!(note.title, "Shopping list");
+        assert_eq!(
+            note.body,
+            "\\# not a heading\\\n\\- not a list\\\n1\\. still text"
+        );
+        let text = "a *b* [[c]] <d>\r\n    indented\n\n\n\nnext\n";
+        assert_eq!(
+            note_of_file(file, text, true).body,
+            "a \\*b\\* \\[\\[c\\]\\] \\<d\\>\\\n\u{a0}\u{a0}\u{a0}\u{a0}indented\n\nnext"
+        );
+    }
+
+    #[test]
+    fn a_markdown_file_becomes_a_note_in_its_first_folder() {
+        let text = "---\ntitle: Roadmap\ntags: [work, later]\npinned: true\n---\nplan\n";
+        let note = note_of_file(Path::new("r.md"), text, false);
+        assert_eq!((note.title.as_str(), note.pinned), ("Roadmap", true));
+        assert_eq!(note.tags, ["work"]);
+        assert_eq!(note.body, "Tags: later\n\nplan\n");
     }
 }

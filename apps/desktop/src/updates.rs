@@ -651,6 +651,8 @@ impl Updates {
             if let Some(next) = next {
                 cx.set_restart_path(next);
             }
+            // or the next one hands over to this one, which is leaving
+            crate::let_go(cx);
             cx.defer(App::restart);
         }
         cx.spawn(async move |this, cx| {

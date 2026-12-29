@@ -166,7 +166,7 @@ impl Workspace {
 
     /// The open note is gone from under the window.
     fn leave_gone(&mut self, cx: &mut Context<Self>) {
-        self.forget_edit();
+        self.forget_edit(cx);
         self.show(None, cx);
         self.refresh_notes(cx);
     }

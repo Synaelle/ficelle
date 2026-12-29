@@ -16,6 +16,7 @@ use super::{Toast, Workspace, WorkspaceEvent, name_of};
 use crate::session::{Failure, Notes, Session};
 use crate::settings::prefs;
 use crate::text::t;
+use crate::trouble;
 
 /// The wait after the last key. A pause between words is shorter, a pause to
 /// think is longer: one save for each thought, not for each word.
@@ -211,8 +212,30 @@ impl Workspace {
         }
     }
 
+    /// Has the open note saved as it is if the app ends by an error before
+    /// the next save.
+    fn hold_typed(&self, cx: &Context<Self>) {
+        let Some(note) = &self.current else {
+            return;
+        };
+        let (notes, id) = (self.notes_here.clone(), note.id);
+        let base = self.base.clone();
+        let sent = NoteChange {
+            title: Some(note.title.clone()),
+            body: Some(note.body.clone()),
+            base_title: base.as_ref().map(|base| base.title.clone()),
+            base_body: base.map(|base| base.body),
+            in_trash: false,
+        };
+        trouble::keep(cx.entity_id().as_u64(), move || {
+            // the error may have come from within the notes
+            notes.at_the_end(|s| update(s, id, sent.clone()).map(drop));
+        });
+    }
+
     fn save_soon(&mut self, cx: &mut Context<Self>) {
         self.dirty = true;
+        self.hold_typed(cx);
         let now = cx.background_executor().now();
         self.typed_at = Some(now);
         let since = *self.edited_since.get_or_insert(now);
@@ -313,6 +336,9 @@ impl Workspace {
             }
         };
         self.unsaved = false;
+        if self.pending.is_empty() {
+            trouble::release(cx.entity_id().as_u64());
+        }
         cx.emit(WorkspaceEvent::Wrote);
         if std::mem::take(&mut self.save_failed) {
             // a full disk, say, that no longer is
@@ -367,7 +393,8 @@ impl Workspace {
     }
 
     /// Lets go of what waits to be saved, for a note that is deleted.
-    pub(super) fn forget_edit(&mut self) {
+    pub(super) fn forget_edit(&mut self, cx: &Context<Self>) {
+        trouble::release(cx.entity_id().as_u64());
         if let Some(job) = self.saving.take() {
             job.finish();
         }
@@ -381,7 +408,7 @@ impl Workspace {
     /// The open note was deleted for good while it was typed in: what is
     /// shown becomes a new note instead of going with it.
     pub(super) fn keep_as_new(&mut self, cx: &mut Context<Self>) {
-        self.forget_edit();
+        self.forget_edit(cx);
         let Some(note) = self.current.clone() else {
             return;
         };
