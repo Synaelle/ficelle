@@ -3,12 +3,15 @@
 //! Pictures in the text: how large each is shown, and what stands in for one
 //! that is not there.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    App, BorderStyle, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Size, TextRun,
-    Window, font, point, px, quad, size,
+    App, BorderStyle, Bounds, Corners, Edges, EntityId, ImageId, Pixels, RenderImage, SharedString,
+    Size, Task, TextRun, Window, font, point, px, quad, size,
 };
 
 use super::Look;
@@ -140,6 +143,71 @@ fn asked(size: u32) -> Pixels {
     px(size as f32)
 }
 
+/// The picture of one that moves to show after `gone`, and how long it stays.
+/// `None` when it has only one.
+fn frame_at(delays: &[Duration], gone: Duration) -> Option<(usize, Duration)> {
+    let whole: Duration = delays.iter().sum();
+    if delays.len() < 2 || whole.is_zero() {
+        return None;
+    }
+    let mut left =
+        Duration::from_nanos(u64::try_from(gone.as_nanos() % whole.as_nanos()).unwrap_or_default());
+    for (at, delay) in delays.iter().enumerate() {
+        if left < *delay {
+            return Some((at, delay.saturating_sub(left)));
+        }
+        left = left.saturating_sub(*delay);
+    }
+    None
+}
+
+/// The next time a view is drawn again for a picture that moves.
+type Wakes = HashMap<(EntityId, ImageId), (Instant, Task<()>)>;
+
+/// The picture of one that moves to show now. The view is drawn again when
+/// the next is due, and only as long as the picture is in sight. With less
+/// motion asked for it stands still.
+fn moment(data: &RenderImage, window: &Window, cx: &App) -> usize {
+    thread_local! {
+        static START: Cell<Option<Instant>> = const { Cell::new(None) };
+        static WAKES: RefCell<Wakes> = RefCell::default();
+    }
+    /// What browsers make of a picture that asks for no wait at all.
+    const LEAST: Duration = Duration::from_millis(20);
+    if data.frame_count() < 2 || cx.reduce_motion() {
+        return 0;
+    }
+    let now = cx.background_executor().now();
+    let start = START.get().unwrap_or(now);
+    START.set(Some(start));
+    let delays: Vec<_> = (0..data.frame_count())
+        .map(|at| match Duration::from(data.delay(at)) {
+            short if short < LEAST => Duration::from_millis(100),
+            delay => delay,
+        })
+        .collect();
+    let Some((frame, left)) = frame_at(&delays, now.saturating_duration_since(start)) else {
+        return 0;
+    };
+    let (view, due) = (window.current_view(), now + left);
+    let own = (view, data.id);
+    WAKES.with_borrow_mut(|wakes| {
+        // the caret blinks and draws too: one wait is enough
+        let waits = wakes
+            .get(&own)
+            .is_some_and(|(at, _)| *at > now && *at <= due);
+        if !waits {
+            let wake = window.spawn(cx, async move |cx| {
+                cx.background_executor().timer(left).await;
+                let _ = cx.update(|_, cx| cx.notify(view));
+            });
+            wakes.retain(|_, (at, _)| *at > now);
+            wakes.insert(own, (due, wake));
+        }
+    });
+    frame
+}
+
 /// Draws a picture in `bounds`, or a box that says what it is.
 pub(super) fn paint(
     image: &Image,
@@ -153,7 +221,15 @@ pub(super) fn paint(
     if let Picture::Shown(data) = picture {
         let whole = Bounds::new(bounds.origin - place.cut, place.whole);
         // one the graphics card cannot take is left out, as its text is there
-        let _ = window.paint_image(bounds, whole, Corners::default(), data.clone(), 0, false);
+        let frame = moment(data, window, cx);
+        let _ = window.paint_image(
+            bounds,
+            whole,
+            Corners::default(),
+            data.clone(),
+            frame,
+            false,
+        );
         return;
     }
     let unit = look.size;
@@ -201,5 +277,20 @@ pub(super) fn paint(
             let lines = (text.wrap_boundaries().len() + 1).min(most.unwrap_or(1)) as f32;
             y += line * lines;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_that_moves_goes_round() {
+        let ms = Duration::from_millis;
+        let delays = [ms(100), ms(50), ms(200)];
+        assert_eq!(frame_at(&delays, ms(0)), Some((0, ms(100))));
+        assert_eq!(frame_at(&delays, ms(120)), Some((1, ms(30))));
+        assert_eq!(frame_at(&delays, ms(350 * 4 + 160)), Some((2, ms(190))));
+        assert_eq!(frame_at(&delays[..1], ms(10)), None);
     }
 }

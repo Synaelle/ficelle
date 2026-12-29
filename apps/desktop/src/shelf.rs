@@ -13,7 +13,10 @@ use app_core::model::Attachment;
 use app_editor::{Notes, Picture, Pictures, Suggestion};
 use gpui_kit::{App, AsyncWindowContext, Entity, RenderImage, Task, Window};
 use image::imageops::FilterType;
-use image::{DynamicImage, Frame, ImageDecoder, ImageReader, metadata::Orientation};
+use image::{
+    AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
+    codecs::gif::GifDecoder, metadata::Orientation,
+};
 
 use crate::files::decoded;
 use crate::workspace::{PICTURE_MAX, PREFIX, Workspace};
@@ -55,11 +58,53 @@ pub struct Shelf {
     kept: Rc<RefCell<Kept>>,
 }
 
+/// The widest one that moves is kept, and the most all its pictures may take
+/// of the memory: a longer one stands still.
+const WIDEST_MOVING: u32 = 1000;
+const MOST_MOVING: usize = 128 << 20;
+
+/// The order the screen has the colours in.
+fn for_screen(pixels: &mut RgbaImage) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+}
+
+/// The pictures of a GIF that moves. `None` for one that does not, or that is
+/// too long.
+fn moving(bytes: &[u8]) -> Option<RenderImage> {
+    let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
+    let mut frames = Vec::new();
+    let mut taken = 0;
+    for frame in decoder.into_frames() {
+        // what comes after a broken one is lost, not the whole
+        let Ok(frame) = frame else { break };
+        let delay = frame.delay();
+        let mut pixels = frame.into_buffer();
+        if pixels.width() > WIDEST_MOVING {
+            let whole = DynamicImage::from(pixels);
+            pixels = whole
+                .resize(WIDEST_MOVING, u32::MAX, FilterType::Triangle)
+                .into_rgba8();
+        }
+        taken += pixels.len();
+        if taken > MOST_MOVING {
+            return None;
+        }
+        for_screen(&mut pixels);
+        frames.push(Frame::from_parts(pixels, 0, 0, delay));
+    }
+    (frames.len() > 1).then(|| RenderImage::new(frames))
+}
+
 /// Reads a picture the way it was taken, small enough for the screen.
 fn read(bytes: Vec<u8>) -> image::ImageResult<RenderImage> {
-    let mut decoder = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()?
-        .into_decoder()?;
+    let gif = image::guess_format(&bytes).is_ok_and(|format| format == ImageFormat::Gif);
+    if let Some(moving) = gif.then(|| moving(&bytes)).flatten() {
+        return Ok(moving);
+    }
+    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut decoder = reader.into_decoder()?;
     let turned = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut picture = DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(turned);
@@ -67,10 +112,7 @@ fn read(bytes: Vec<u8>) -> image::ImageResult<RenderImage> {
         picture = picture.resize(WIDEST, u32::MAX, FilterType::Triangle);
     }
     let mut pixels = picture.into_rgba8();
-    // the order the screen has them in
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-    }
+    for_screen(&mut pixels);
     Ok(RenderImage::new(vec![Frame::new(pixels)]))
 }
 
@@ -221,5 +263,22 @@ mod tests {
             (2400, 1200)
         );
         assert!(read(b"not a picture".to_vec()).is_err());
+    }
+
+    #[test]
+    fn a_gif_has_its_pictures_and_their_times() {
+        let mut bytes = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+        let frame = |red| {
+            let pixels = RgbaImage::from_pixel(4, 2, image::Rgba([red, 0, 0, 255]));
+            Frame::from_parts(pixels, 0, 0, image::Delay::from_numer_denom_ms(200, 1))
+        };
+        encoder.encode_frames([frame(0), frame(255)]).unwrap();
+        drop(encoder);
+        let shown = read(bytes).unwrap();
+        assert_eq!(shown.frame_count(), 2);
+        assert_eq!(shown.delay(1).numer_denom_ms(), (200, 1));
+        // blue first, as the screen has them
+        assert_eq!(shown.as_bytes(1).unwrap()[..4], [0, 0, 255, 255]);
     }
 }
