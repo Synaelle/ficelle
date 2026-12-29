@@ -223,6 +223,7 @@ impl MakeBackup {
 
 /// Writes a backup file, the notes held only while they are read.
 fn write(notes: &Notes, path: &Path, password: Option<&str>) -> Result<Manifest, Failure> {
+    let _copying = notes.copying();
     let (data, blobs) = notes.quietly(|s| Ok((s.store.backup_data()?, s.blobs.clone())))?;
     Ok(write_backup_file(
         &data,

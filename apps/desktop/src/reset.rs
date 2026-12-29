@@ -100,6 +100,7 @@ async fn everything(notes: Notes, cx: &mut AsyncApp) {
 /// Closes the notes and deletes them. What comes of forgetting their keys is
 /// apart: the notes go even when the key store refuses.
 fn delete(notes: &Notes) -> Result<Result<(), Failure>, Failure> {
+    let _alone = notes.alone();
     let session = notes.close();
     let kept = session.map_or(Ok(()), |session| {
         forget_kept(&session.vault, &keys()).map_err(Failure::from)

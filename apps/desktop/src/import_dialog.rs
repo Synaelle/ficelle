@@ -298,6 +298,7 @@ impl ImportDialog {
         };
         let notes = self.notes.clone();
         let written = in_thread(self.work.clone(), move |work| {
+            let _copying = notes.copying();
             let done = preview.write(
                 &name,
                 None,

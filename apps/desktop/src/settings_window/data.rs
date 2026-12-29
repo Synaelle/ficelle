@@ -463,6 +463,7 @@ impl Page {
 
 /// Writes every note in a zip, the notes held a moment for each.
 fn zip(notes: &Notes, path: &std::path::Path) -> Result<ExportReport, Failure> {
+    let _copying = notes.copying();
     let blobs: BlobStore = notes.quietly(|s| Ok(s.blobs.clone()))?;
     Ok(export_markdown_zip(notes, path, &blobs)?)
 }
