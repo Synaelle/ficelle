@@ -1,0 +1,28 @@
+[package]
+name = "app-one-process"
+version.workspace = true
+description = "One process for the desktop app: a second start hands its files to the first and ends"
+license = "AGPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# not the workspace's lints: they forbid unsafe code, and on Windows every call
+# to the system is
+[lints.cargo]
+missing_lints_inheritance = "allow"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# the version GPUI brings
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
