@@ -87,6 +87,13 @@ pub fn show<V: Render>(
     cx: &mut App,
 ) {
     let (title, view) = (title.into(), view.clone());
+    // a button that is pressed may be gone after: the keys stay here
+    let focus = cx.focus_handle();
+    view.update(cx, |_, cx| {
+        let focus = focus.clone();
+        cx.on_focus_lost(window, move |_, window, cx| focus.focus(window, cx))
+            .detach();
+    });
     window.open_dialog(cx, move |dialog, _, cx| {
         let busy = busy(view.read(cx));
         let close = icon_button("close-dialog", Icon::Close, t("common.close"))
@@ -109,10 +116,13 @@ pub fn show<V: Render>(
             .keyboard(!busy)
             .overlay_closable(!busy)
             .centered()
+            // Enter in a field is its view's
+            .on_ok(|_, _, _| false)
             .child(
                 div()
                     .id("dialog")
                     .test_support()
+                    .track_focus(&focus)
                     .role(Role::Group)
                     .aria_label(title.clone())
                     .flex()

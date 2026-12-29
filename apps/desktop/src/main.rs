@@ -12,7 +12,7 @@
     reason = "a tree of elements reads best whole, its parts are methods of its view, and a view has many switches"
 )]
 
-#[allow(dead_code, reason = "the page of the backups comes next")]
+mod backup_dialog;
 mod backups;
 mod clipboard;
 mod desk;
@@ -40,7 +40,6 @@ mod move_to;
 mod note;
 mod note_list;
 mod note_view;
-#[allow(dead_code, reason = "the page of the backups comes next")]
 mod picking;
 mod pin_pad;
 mod protecting;
