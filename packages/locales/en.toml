@@ -354,6 +354,7 @@ editorKeywords = "markdown lists bullets numbered typing automatic format quick 
 autoLists = "Automatic lists"
 emojiShortcodes = "Emoji names"
 spellcheck = "Spell check"
+spellMissing = "No dictionary for {languages}"
 lineSpacing = "Line spacing"
 lineSpacing_compact = "Compact"
 lineSpacing_normal = "Normal"

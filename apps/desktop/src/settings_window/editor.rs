@@ -3,17 +3,22 @@
 //! The page Editor of the settings: how notes look, what typing does, and
 //! how the list goes with them.
 
+use app_spell::Opened;
 use gpui_kit::{AnyView, App, Context, Entity, SharedString, Window, div, prelude::*};
 
-use super::controls::{self, choice_menu, group, press_row, row, segments, switch};
+use super::controls::{
+    self, Outcome, choice_menu, group, outcome, press_row, row, segments, switch,
+};
 use super::fonts::font_line;
 use super::recording::{Recorder, key_button};
 use crate::fonts::picked;
 use crate::keys;
-use crate::look::s;
+use crate::look::{Skin, s};
 use crate::note_view::tools;
+use crate::session::Failure;
 use crate::settings::{ARROWS, CodeFont, Font, LineSpacing, Prefs, change, prefs};
-use crate::text::{count, t};
+use crate::spelling;
+use crate::text::{count, fill, t};
 
 const FONTS: [Font; 2] = [Font::Default, Font::Ubuntu];
 const CODE_FONTS: [CodeFont; 2] = [CodeFont::Default, CodeFont::JetbrainsMono];
@@ -82,6 +87,11 @@ const LIST: [Flag; 4] = [
 
 struct Page {
     recorder: Entity<Recorder>,
+    /// What the spell check found to work with, `None` while it is off or
+    /// not read yet.
+    spelling: Option<Opened>,
+    /// It is on, or was as this was looked at last.
+    spells: bool,
     /// The formatting buttons show under their row.
     tools: bool,
 }
@@ -90,10 +100,16 @@ pub fn page(_: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| {
         let recorder = cx.new(|_| Recorder::default());
         cx.observe(&recorder, |_, _, cx| cx.notify()).detach();
-        Page {
+        // it may be turned on here
+        cx.observe_global::<Skin>(Page::look_up).detach();
+        let mut page = Page {
             recorder,
+            spelling: None,
+            spells: false,
             tools: false,
-        }
+        };
+        page.look_up(cx);
+        page
     })
     .into()
 }
@@ -160,7 +176,8 @@ fn lines(own: &Prefs, cx: &App) -> controls::Group {
 }
 
 /// What typing turns into something else.
-fn typing(own: &Prefs) -> controls::Group {
+fn typing(own: &Prefs, spelling: Option<&Opened>) -> controls::Group {
+    let missing = spelling.map_or_default(|opened| opened.missing.join(", "));
     let arrow = segments(
         "arrow",
         t("settings.arrow"),
@@ -175,11 +192,46 @@ fn typing(own: &Prefs) -> controls::Group {
         |at, _, cx| change(cx, |prefs| ARROWS[at].clone_into(&mut prefs.arrow)),
     );
     group()
-        .children(TYPING.map(|own_| flag(own_, own)))
+        .children(TYPING.map(|own_| {
+            let row = flag(own_, own);
+            if own_.0 == "settings.spellcheck" && !missing.is_empty() {
+                let names = [("languages", missing.as_str())];
+                row.warning(fill("settings.spellMissing", &names))
+            } else {
+                row
+            }
+        }))
         .child(row(t("settings.arrow")).control(arrow.signs()))
 }
 
 impl Page {
+    /// Asks the spell check for its languages, once it is on.
+    fn look_up(&mut self, cx: &mut Context<Self>) {
+        let on = prefs(cx).spellcheck;
+        if self.spells == on {
+            return;
+        }
+        self.spells = on;
+        self.spelling = None;
+        let Some(opened) = spelling::opened(cx) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let opened = opened.await;
+            let _ = this.update(cx, |this, cx| {
+                this.spelling = this.spells.then_some(opened);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Why a language that has a dictionary is not checked.
+    fn spelling_failed(&self) -> Option<Outcome> {
+        let error = self.spelling.as_ref()?.errors.first()?;
+        Outcome::failed(&Failure::new(error.kind(), error.to_string()), "SPELL")
+    }
+
     fn quick_note(&self, own: &Prefs, cx: &App) -> controls::Row {
         let name = t("settings.quickNote");
         let on = own.quick_note_shortcut.is_some();
@@ -263,7 +315,18 @@ impl Render for Page {
                         .filter_map(|pack| font_line(pack, cx)),
                 ),
             )
-            .child(typing(&own))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(s(8.))
+                    .child(typing(&own, self.spelling.as_ref()))
+                    .children(outcome(
+                        "spelling-failed",
+                        self.spelling_failed().as_ref(),
+                        cx,
+                    )),
+            )
             .child(
                 group()
                     .children(LIST.map(|own_| flag(own_, &own)))

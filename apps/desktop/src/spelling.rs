@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use app_editor::{Editor, Spelling};
-use app_spell::Checker;
+use app_spell::{Checker, Opened};
 use gpui_kit::{App, Entity, FutureExt, Global, Task};
 
 use crate::session::data_dir;
@@ -43,6 +43,14 @@ fn checker(cx: &mut App) -> Option<Checker> {
 /// What the editor underlines with.
 pub fn spelling(cx: &mut App) -> Option<Rc<dyn Spelling>> {
     checker(cx).map(|checker| Rc::new(Words(checker)) as Rc<dyn Spelling>)
+}
+
+/// The languages it checks and those it cannot, once all are read. `None`
+/// while the setting is off.
+pub fn opened(cx: &mut App) -> Option<Task<Opened>> {
+    let checker = checker(cx)?;
+    let read = async move { checker.opened() };
+    Some(cx.background_executor().spawn(read))
 }
 
 /// The words that could be meant by `word`, the likeliest first. `None` when
