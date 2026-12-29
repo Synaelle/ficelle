@@ -298,6 +298,7 @@ pub async fn backups_turn_on(
             schedule: old.as_ref().map_or(Schedule::Daily, |o| o.schedule),
             keep: old.as_ref().map_or(DEFAULT_KEEP, |o| o.keep),
             password,
+            since: old.as_ref().and_then(|o| o.since),
         };
         state.quietly(|s| {
             s.store.set_auto_backups(Some(&config))?;

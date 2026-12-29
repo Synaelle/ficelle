@@ -39,6 +39,10 @@ pub struct AutoBackups {
     /// without one.
     #[serde(default)]
     pub password: Option<String>,
+    /// When these notes were made, for notes made in the place of others:
+    /// the files from before are of those, and are not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Timestamp>,
 }
 
 /// Snapshot backups made in a folder: the files go to that folder now, on
@@ -67,6 +71,7 @@ pub fn from_snapshot_folder(conn: &rusqlite::Connection) -> crate::error::Result
         schedule: old.schedule,
         keep: DEFAULT_KEEP,
         password: Some(old.password).filter(|p| p != NO_PASSWORD),
+        since: None,
     };
     let text =
         serde_json::to_string(&files).map_err(|e| crate::error::Error::Invalid(e.to_string()))?;
@@ -230,6 +235,7 @@ mod tests {
                 schedule: Schedule::Weekly,
                 keep: DEFAULT_KEEP,
                 password: Some("secret words".into()),
+                since: None,
             })
         );
         // made without a password: none now either

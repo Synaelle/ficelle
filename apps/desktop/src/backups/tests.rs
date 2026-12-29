@@ -229,6 +229,46 @@ fn encrypted_notes_seal_their_backups_with_their_password() {
 }
 
 #[test]
+fn the_backups_of_lost_notes_stay_beside_those_of_new_ones() {
+    let desk = Desk::new();
+    let place = Place::of(&desk.folder()).unwrap();
+    // more than are kept
+    let lost: Vec<_> = (0..12)
+        .map(|day| auto_backup::file_name(NOW + day * DAY, 0))
+        .collect();
+    for name in &lost {
+        place.write(name, |_| Ok(())).unwrap();
+    }
+    turn_on_first(&desk.notes, &desk.folder()).unwrap();
+    set(&desk.notes, None, Some(1)).unwrap();
+    desk.note("Weekly plan");
+    run(&desk.notes).unwrap();
+    let names: Vec<_> = place.list().unwrap().into_iter().map(|m| m.name).collect();
+    assert_eq!(names.len(), 13);
+    assert!(lost.iter().all(|name| names.contains(name)));
+}
+
+#[test]
+fn backups_from_before_the_password_are_found_and_go() {
+    let desk = Desk::new();
+    desk.note("Weekly plan");
+    turn_on(&desk.notes, &desk.folder(), "").unwrap();
+    run(&desk.notes).unwrap();
+    let place = Place::of(&desk.folder()).unwrap();
+    let plain = auto_backup::file_name(NOW, 0);
+    let made = place.list().unwrap().remove(0);
+    std::fs::rename(place.dir.join(made.name), place.dir.join(&plain)).unwrap();
+    desk.encrypt("cedar");
+    protect(&desk.notes, "cedar").unwrap();
+    run(&desk.notes).unwrap();
+    assert_eq!(unencrypted(&desk.notes).unwrap(), [plain.as_str()]);
+    delete(&desk.notes, std::slice::from_ref(&plain)).unwrap();
+    let left = place.list().unwrap();
+    assert_eq!(left.len(), 1);
+    assert!(app_core::backup::is_encrypted(&place.dir.join(&left[0].name)).unwrap());
+}
+
+#[test]
 fn backups_of_encrypted_notes_ask_for_the_right_password() {
     let desk = Desk::new();
     desk.encrypt("cedar");
@@ -254,6 +294,7 @@ fn a_run_that_fails_says_why_and_goes_on_later() {
                 schedule: Schedule::Daily,
                 keep: DEFAULT_KEEP,
                 password: None,
+                since: None,
             }))
         })
         .unwrap();

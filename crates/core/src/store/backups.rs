@@ -95,6 +95,7 @@ mod tests {
             schedule: Schedule::Daily,
             keep: DEFAULT_KEEP,
             password: Some("pw".into()),
+            since: None,
         };
         s.set_auto_backups(Some(&config)).unwrap();
         let status = BackupStatus {

@@ -3,9 +3,12 @@
 //! The notes on this device: where they are, held by one copy of the app at
 //! a time, and open.
 
-use std::fs::{File, TryLockError};
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{
+    Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    TryLockError,
+};
 
 use app_core::blobs::BlobStore;
 use app_core::commands;
@@ -59,6 +62,8 @@ struct Inner {
     dir: PathBuf,
     /// `None` while they are locked.
     session: Mutex<Option<Session>>,
+    /// See [`Notes::copying`].
+    copying: RwLock<()>,
     /// Told after each use of the notes: what was written may go to a server.
     used: OnceLock<Box<dyn Fn() + Send + Sync>>,
     /// Kept as long as the app runs, see [`hold`].
@@ -102,6 +107,7 @@ impl Notes {
         Ok(Self(Arc::new(Inner {
             dir,
             session: Mutex::new(None),
+            copying: RwLock::new(()),
             used: OnceLock::new(),
             _held: held,
         })))
@@ -123,6 +129,30 @@ impl Notes {
         self.0
             .session
             .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Kept by what reads or writes files of the notes without holding them:
+    /// they are not encrypted meanwhile. Waits while they are, so never on
+    /// the window's thread.
+    pub fn copying(&self) -> RwLockReadGuard<'_, ()> {
+        // it guards nothing that a call that panicked could leave broken
+        self.0
+            .copying
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether anything is copying.
+    pub fn copies(&self) -> bool {
+        matches!(self.0.copying.try_write(), Err(TryLockError::WouldBlock))
+    }
+
+    /// Once nothing is copying, and nothing begins to.
+    pub fn alone(&self) -> RwLockWriteGuard<'_, ()> {
+        self.0
+            .copying
+            .write()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -330,11 +360,11 @@ fn hold(dir: &Path) -> Result<Option<File>, Failure> {
     let Ok(file) = file else { return Ok(None) };
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Err(Failure::new(
+        Err(fs::TryLockError::WouldBlock) => Err(Failure::new(
             "openElsewhere",
             "the notes are open in another copy of the app",
         )),
-        Err(TryLockError::Error(_)) => Ok(None),
+        Err(fs::TryLockError::Error(_)) => Ok(None),
     }
 }
 

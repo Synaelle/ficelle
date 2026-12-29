@@ -18,10 +18,11 @@ use app_core::crypto::KdfParams;
 use app_core::repo::{BackupStatus, Schedule};
 use app_core::store::RestoreReport;
 use app_core::vault::Vault;
-use gpui_kit::{App, AppContext, Context, Entity, Global, Task};
+use gpui_kit::{AnyWindowHandle, App, AppContext, Context, Entity, Global, Task, Window};
 use jiff::civil;
 use jiff::tz::TimeZone;
 
+use crate::dialogs::ask;
 use crate::errors::{Shown, shown};
 use crate::hub::{HubEvent, Stage, hub};
 use crate::session::{self, Failure, Notes};
@@ -168,13 +169,13 @@ impl Place {
     fn write<T>(
         &self,
         name: &str,
-        fill: impl FnOnce(&mut File) -> app_core::Result<T>,
+        put: impl FnOnce(&mut File) -> app_core::Result<T>,
     ) -> Result<T, Failure> {
         std::fs::create_dir_all(&self.dir).map_err(refused)?;
         let path = self.dir.join(name);
         let partial = self.dir.join(format!("{name}.partial"));
         let mut file = File::create(&partial).map_err(refused)?;
-        let written = fill(&mut file)
+        let written = put(&mut file)
             .and_then(|filled| {
                 file.sync_all()?;
                 Ok(filled)
@@ -305,10 +306,24 @@ pub fn turn_on(notes: &Notes, folder: &str, password: &str) -> Result<(), Failur
             folder: folder.to_owned(),
             schedule: old.as_ref().map_or(Schedule::Daily, |old| old.schedule),
             keep: old.as_ref().map_or(DEFAULT_KEEP, |old| old.keep),
+            since: old.and_then(|old| old.since),
             password,
         }))?;
         // a new place, which has no past
         s.store.set_backup_status(&BackupStatus::default())
+    })
+}
+
+/// Turns them on for notes that were just made. The folder may have those of
+/// notes that were lost, which stay.
+fn turn_on_first(notes: &Notes, folder: &str) -> Result<(), Failure> {
+    turn_on(notes, folder, "")?;
+    notes.quietly(|s| {
+        let Some(mut config) = s.store.auto_backups()? else {
+            return Ok(());
+        };
+        config.since = Some(now());
+        s.store.set_auto_backups(Some(&config))
     })
 }
 
@@ -367,6 +382,7 @@ fn run(notes: &Notes) -> Result<(), Failure> {
 }
 
 fn write(notes: &Notes) -> Result<(), Failure> {
+    let _copying = notes.copying();
     let config = config(notes)?;
     // read with the notes held, written without
     let (encrypted, data, blobs, last) = notes.quietly(|s| {
@@ -408,7 +424,16 @@ fn write(notes: &Notes) -> Result<(), Failure> {
             )
         })?;
         damaged = Some(manifest.damaged);
-        let names: Vec<_> = place.list()?.into_iter().map(|made| made.name).collect();
+        // those of the notes before these stay: they may be all that is left
+        let first = config
+            .since
+            .map(|since| auto_backup::file_name(since, zone.into()));
+        let names: Vec<_> = place
+            .list()?
+            .into_iter()
+            .map(|made| made.name)
+            .filter(|name| first.as_ref().is_none_or(|first| name >= first))
+            .collect();
         for gone in auto_backup::beyond(&names, config.keep) {
             place.delete(&gone)?;
         }
@@ -446,6 +471,25 @@ pub fn list(notes: &Notes) -> Result<Vec<Made>, Failure> {
     Place::of(&config(notes)?.folder)?.list()
 }
 
+/// The backups made by themselves that open without a password.
+fn unencrypted(notes: &Notes) -> Result<Vec<String>, Failure> {
+    let place = Place::of(&config(notes)?.folder)?;
+    let plain = |name: &String| {
+        let sealed = place
+            .open(name)
+            .and_then(|mut file| Ok(app_core::backup::is_encrypted_file(&mut file)?));
+        // one that cannot be read is nothing to delete unasked
+        matches!(sealed, Ok(false))
+    };
+    let made = place.list()?.into_iter().filter(|made| made.automatic);
+    Ok(made.map(|made| made.name).filter(plain).collect())
+}
+
+fn delete(notes: &Notes, names: &[String]) -> Result<(), Failure> {
+    let place = Place::of(&config(notes)?.folder)?;
+    names.iter().try_for_each(|name| place.delete(name))
+}
+
 /// Puts back a backup file of the folder. `password` is for one made with
 /// another than the notes have now.
 pub fn restore(
@@ -462,6 +506,7 @@ pub fn restore(
 /// Puts a backup back: what is missing here comes back, what is here stays.
 /// Its files go first, without the notes held, since they take the longest.
 pub fn bring_back(notes: &Notes, backup: &mut Backup) -> Result<RestoreReport, Failure> {
+    let _copying = notes.copying();
     let data = backup.data()?;
     put_for_imports().extend(data.file_hashes());
     let ids: Vec<_> = data.notes.iter().map(|note| note.id).collect();
@@ -735,6 +780,26 @@ impl Backups {
         .detach();
     }
 
+    /// The notes were just encrypted: a backup now that nobody else can read,
+    /// then the question whether those from before go.
+    pub fn run_after_encryption(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let window = window.window_handle();
+        let read = self.refresh(cx);
+        cx.spawn(async move |this, cx| {
+            read.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.view.as_ref().is_none_or(|view| view.config.is_none()) {
+                    return;
+                }
+                this.run(cx, move |done, cx| match done {
+                    Ok(()) => ask_plain(window, cx),
+                    Err(failure) => tell(&failure, cx),
+                });
+            });
+        })
+        .detach();
+    }
+
     /// The notes were just made: backups are on from the start, in the
     /// system's folder for documents. The first look makes the first file.
     fn first_start(&mut self, cx: &mut Context<Self>) {
@@ -744,7 +809,7 @@ impl Backups {
         let turned_on = cx.background_executor().spawn(async move {
             let folder = documents()
                 .ok_or_else(|| Failure::new("notFound", "the system names no documents folder"))?;
-            turn_on(&notes, &folder.to_string_lossy(), "")
+            turn_on_first(&notes, &folder.to_string_lossy())
         });
         cx.spawn(async move |this, cx| {
             let done = turned_on.await;
@@ -758,6 +823,55 @@ impl Backups {
         })
         .detach();
     }
+}
+
+/// Asks whether the backups that open without a password go, when there are.
+fn ask_plain(window: AnyWindowHandle, cx: &mut App) {
+    let Some(notes) = hub(cx).read(cx).notes() else {
+        return;
+    };
+    let own = notes.clone();
+    let found = cx
+        .background_executor()
+        .spawn(async move { unencrypted(&own) });
+    cx.spawn(async move |cx| {
+        let found = match found.await {
+            Ok(found) if found.is_empty() => return,
+            Ok(found) => found,
+            Err(failure) => return cx.update(|cx| tell(&failure, cx)),
+        };
+        // a window closed meanwhile asks nothing
+        let _ = window.update(cx, |_, window, cx| {
+            let question = t("backups.deletePlain");
+            ask(
+                question,
+                t("common.delete"),
+                true,
+                window,
+                cx,
+                move |_, cx| {
+                    let (notes, found) = (notes.clone(), found.clone());
+                    let gone = cx
+                        .background_executor()
+                        .spawn(async move { delete(&notes, &found) });
+                    cx.spawn(async move |cx| {
+                        let gone = gone.await;
+                        cx.update(|cx| {
+                            if let Err(failure) = gone {
+                                hub(cx).update(cx, |hub, cx| {
+                                    hub.say(toast_of("backups.title", &failure, "BACKUP"), cx);
+                                });
+                            }
+                            let own = backups(cx);
+                            own.update(cx, |own, cx| own.refresh(cx).detach());
+                        });
+                    })
+                    .detach();
+                },
+            );
+        });
+    })
+    .detach();
 }
 
 /// Says in a message that a backup failed.
