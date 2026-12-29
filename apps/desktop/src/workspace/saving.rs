@@ -68,11 +68,24 @@ struct Work {
     reads: usize,
 }
 
-/// What is listed once a note is saved.
-struct Lists {
-    notes: Vec<NoteSummary>,
-    conflicted: Vec<NoteId>,
-    tags: Vec<Tag>,
+/// What is listed once a note is saved, or changed elsewhere. Reading it takes
+/// a while with thousands of notes: away from the window.
+pub(super) struct Lists {
+    pub notes: Vec<NoteSummary>,
+    pub conflicted: Vec<NoteId>,
+    pub tags: Vec<Tag>,
+}
+
+impl Lists {
+    pub fn read(notes: &Notes, scope: NoteScope, sort: NoteSort) -> Result<Self, Failure> {
+        notes.quietly(|s| {
+            Ok(Self {
+                notes: s.store.list_notes(scope, sort)?,
+                conflicted: s.store.conflicted_notes()?,
+                tags: s.store.list_tags()?,
+            })
+        })
+    }
 }
 
 pub(super) struct Done {
@@ -92,13 +105,7 @@ impl Work {
             in_trash: false,
         };
         let saved = self.notes.with(|s| update(s, self.id, sent)).map(|note| {
-            let lists = self.notes.quietly(|s| {
-                Ok(Lists {
-                    notes: s.store.list_notes(self.scope, self.sort)?,
-                    conflicted: s.store.conflicted_notes()?,
-                    tags: s.store.list_tags()?,
-                })
-            });
+            let lists = Lists::read(&self.notes, self.scope, self.sort);
             (note, lists)
         });
         Done {
@@ -347,6 +354,8 @@ impl Workspace {
         }
         match lists {
             Ok(lists) if done.listed == (self.scope.into(), prefs(cx).sort, self.reads) => {
+                // lists on their way may be from before this save
+                self.reads += 1;
                 self.notes = lists.notes.into();
                 self.took_tags(lists.tags, cx);
                 self.took_conflicted(lists.conflicted, cx);

@@ -862,6 +862,7 @@ fn a_folder_renamed_or_moved_elsewhere_stays_in_view(cx: &mut TestAppContext) {
             })
             .unwrap();
         act!(desk, cx, Workspace::changed_elsewhere);
+        cx.run_until_parked();
         let name = desk
             .workspace
             .read_with(cx, |w, _| w.shown_folder().map(|tag| tag.name.clone()));
@@ -880,10 +881,44 @@ fn a_folder_deleted_elsewhere_leaves_the_notes_in_none(cx: &mut TestAppContext) 
     });
     desk.notes.with(|s| s.store.delete_tag(garden)).unwrap();
     act!(desk, cx, Workspace::changed_elsewhere);
+    cx.run_until_parked();
     assert_eq!(
         desk.workspace.read_with(cx, |w, _| w.scope),
         Scope::Untagged
     );
+}
+
+#[gpui_kit::test]
+fn the_list_follows_and_is_not_an_older_one(cx: &mut TestAppContext) {
+    let (desk, _) = following(cx, "alpha");
+    let titles = |desk: &Desk, cx: &TestAppContext| {
+        let titles = desk.workspace.read_with(cx, |w, _| {
+            w.notes.iter().map(|n| n.title.clone()).collect::<Vec<_>>()
+        });
+        titles.join(", ")
+    };
+    let before = titles(&desk, cx);
+    desk.note("Zucchini", "", Some("Yard"));
+    act!(desk, cx, Workspace::changed_elsewhere);
+    // another list is asked for while that one is read
+    act!(desk, cx, |w, cx| w.set_scope(Scope::Trash, cx));
+    cx.run_until_parked();
+    assert_eq!(titles(&desk, cx), "");
+    act!(desk, cx, |w, cx| w.set_scope(Scope::All, cx));
+    desk.note("Yam", "", None);
+    act!(desk, cx, Workspace::changed_elsewhere);
+    act!(desk, cx, Workspace::changed_elsewhere);
+    cx.run_until_parked();
+    let after = titles(&desk, cx);
+    assert!(after.contains("Yam") && after.contains("Zucchini"));
+    assert!(after.contains(&before), "{after}");
+    let folders = desk.workspace.read_with(cx, |w, _| {
+        w.tags
+            .iter()
+            .map(|tag| tag.name.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(folders, ["Garden", "Yard"]);
 }
 
 fn prefs_sort() -> app_core::model::NoteSort {

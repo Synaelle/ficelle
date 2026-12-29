@@ -10,9 +10,9 @@ use app_core::model::{Note, NoteSummary};
 use gpui_kit::Context;
 
 use super::folders::{key, within};
-use super::saving::Text;
+use super::saving::{Lists, Text};
 use super::{Toast, Workspace, WorkspaceEvent, name_of};
-use crate::settings::Scope;
+use crate::settings::{Scope, prefs};
 use crate::text::t;
 
 /// A note typed in this recently stays open when another device moves it to
@@ -23,12 +23,54 @@ const TYPING: Duration = Duration::from_secs(10);
 const ASKED: usize = 20;
 
 impl Workspace {
-    /// Something wrote to the notes that is not this window.
+    /// Something wrote to the notes that is not this window. The open note
+    /// follows at once, the lists once they are read.
     pub fn changed_elsewhere(&mut self, cx: &mut Context<Self>) {
+        self.follow(cx);
+        if self.listing.is_some() {
+            // it may have read before this change. It ends first: changes that
+            // come faster than a read would put the lists off for good
+            self.list_again = true;
+            return;
+        }
+        self.list_soon(cx);
+    }
+
+    fn list_soon(&mut self, cx: &mut Context<Self>) {
+        self.list_again = false;
+        let notes = self.notes_here.clone();
+        let (scope, sort, reads) = (self.scope.into(), prefs(cx).sort, self.reads);
+        self.listing = Some(cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move { Lists::read(&notes, scope, sort) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.listing = None;
+                let same = (scope, sort, reads) == (this.scope.into(), prefs(cx).sort, this.reads);
+                match read {
+                    Ok(lists) if same => this.took_lists(lists, cx),
+                    // another list is shown, or something was done to it meanwhile
+                    Ok(_) => this.list_again = true,
+                    // locked since
+                    Err(err) if err.kind == "locked" => return,
+                    Err(err) => this.report(&err, "LIST", cx),
+                }
+                if this.list_again {
+                    this.list_soon(cx);
+                }
+            });
+        }));
+    }
+
+    /// Shows lists that were read after a change made elsewhere.
+    fn took_lists(&mut self, lists: Lists, cx: &mut Context<Self>) {
         let viewed = self.shown_folder().map(|tag| tag.name.clone());
         let listed = self.notes.clone();
         let known: HashSet<_> = self.tags.iter().map(|tag| key(&tag.name)).collect();
-        self.refresh(cx);
+        self.notes = lists.notes.into();
+        self.took_tags(lists.tags, cx);
+        self.took_conflicted(lists.conflicted, cx);
         if let Some(viewed) = viewed.filter(|_| self.scope == Scope::Untagged)
             && let Some(id) = self.renamed(&viewed, &listed, &known)
         {
@@ -36,7 +78,6 @@ impl Workspace {
             self.refresh_notes(cx);
         }
         self.search_again(cx);
-        self.follow(cx);
     }
 
     /// Where the folder that was shown went, when it or one that holds it was

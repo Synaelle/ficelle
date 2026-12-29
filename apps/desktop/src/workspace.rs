@@ -116,6 +116,10 @@ pub struct Workspace {
     edited_since: Option<Instant>,
     /// The last key in the open note.
     typed_at: Option<Instant>,
+    /// The lists are read again, for a change made elsewhere.
+    listing: Option<Task<()>>,
+    /// And once more after that.
+    list_again: bool,
     /// Edits of other devices show in the open note as they come.
     pub follows: bool,
     saving: Option<Arc<Job>>,
@@ -168,6 +172,8 @@ impl Workspace {
             timer: Task::ready(()),
             edited_since: None,
             typed_at: None,
+            listing: None,
+            list_again: false,
             follows: false,
             saving: None,
             searching: Task::ready(()),
