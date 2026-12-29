@@ -12,6 +12,7 @@ mod leveldb;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -26,16 +27,31 @@ const BESIDE: [(&str, &str); 4] = [
     ("backup-overdue-warned", "backupOverdueWarned"),
 ];
 
+/// How often they are read when that fails, and what is between two times:
+/// the web view of the app before may still be closing.
+const TRIES: u32 = 5;
+const BETWEEN: Duration = Duration::from_millis(200);
+
 /// Writes `settings`, this app's file, from the choices of the app before
 /// when it is not there. `data` and `cache` are the folders both apps have.
+/// When they cannot be read, the next start tries once more.
 pub fn bring(settings: &Path, data: &Path, cache: &Path) {
-    if settings.exists() {
+    let again = settings.with_extension("again");
+    let second = std::fs::remove_file(&again).is_ok();
+    if settings.exists() && !second {
         return;
     }
     let Some(folder) = storage(data, cache) else {
         return;
     };
-    let brought = read(&folder).map(|kept| translated(&kept));
+    let mut kept = read(&folder);
+    for _ in 1..TRIES {
+        if kept.is_err() {
+            std::thread::sleep(BETWEEN);
+            kept = read(&folder);
+        }
+    }
+    let brought = kept.map(|kept| translated(&kept));
     let written = brought.and_then(|brought| match brought {
         Some(choices) => {
             let new = settings.with_extension("part");
@@ -46,6 +62,9 @@ pub fn bring(settings: &Path, data: &Path, cache: &Path) {
     });
     if let Err(err) = written {
         eprintln!("the settings of the version before were not brought over: {err}");
+        if !second {
+            let _ = std::fs::write(&again, "");
+        }
     }
 }
 

@@ -115,3 +115,26 @@ fn choices_are_brought_over_once_and_the_storage_stays() {
     let prefs = Prefs::read(&std::fs::read_to_string(&settings).unwrap());
     assert_eq!(prefs.mode, Mode::Dark);
 }
+
+#[cfg(windows)]
+#[test]
+fn choices_that_could_not_be_read_come_with_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir
+        .path()
+        .join("webview/EBWebView/Default/Local Storage/leveldb");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("000005.ldb"), "not a table").unwrap();
+    let settings = dir.path().join("settings.json");
+    bring(&settings, dir.path(), Path::new("nowhere"));
+    assert!(!settings.exists());
+    // the app wrote its own meanwhile
+    std::fs::write(&settings, "{}").unwrap();
+    for file in std::fs::read_dir(made("leveldb")).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), old.join(file.file_name())).unwrap();
+    }
+    bring(&settings, dir.path(), Path::new("nowhere"));
+    let prefs = Prefs::read(&std::fs::read_to_string(&settings).unwrap());
+    assert_eq!(prefs.mode, Mode::Light);
+}
