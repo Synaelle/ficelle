@@ -33,6 +33,20 @@ Ficelle stands on the work of the projects below, with thanks. Each is listed wi
 - [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark), reading Markdown in the new desktop app. MIT.
 - [arboard](https://github.com/1Password/arboard), reading formatted text from the clipboard. MIT or Apache-2.0.
 - [unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation), finding letters and words in text. MIT or Apache-2.0.
+- [image](https://github.com/image-rs/image), opening and shrinking pictures. MIT or Apache-2.0.
+- [html5ever](https://github.com/servo/html5ever), reading web pages that are pasted or imported. MIT or Apache-2.0.
+- [roxmltree](https://github.com/RazrFalcon/roxmltree), reading XML exports. MIT or Apache-2.0.
+- [regex](https://github.com/rust-lang/regex), finding patterns in text. MIT or Apache-2.0.
+- [encoding_rs](https://github.com/hsivonen/encoding_rs), reading older text encodings. Apache-2.0 or MIT, and BSD-3-Clause.
+- [md5](https://github.com/stainless-steel/md5), matching files in Evernote exports. Apache-2.0 or MIT.
+- [spellbook](https://github.com/helix-editor/spellbook), checking spelling on Linux. MPL-2.0.
+- [woff2-rs](https://github.com/zimond/woff2-rs), unpacking downloaded fonts. Apache-2.0.
+- [sys-locale](https://github.com/1Password/sys-locale), the system's language. MIT or Apache-2.0.
+- [dirs](https://codeberg.org/dirs/dirs-rs), finding the documents folder. MIT or Apache-2.0.
+- [global-hotkey](https://github.com/tauri-apps/global-hotkey), the quick note shortcut. Apache-2.0 or MIT.
+- [ashpd](https://github.com/bilelmoussaoui/ashpd), the quick note shortcut on Wayland. MIT.
+- [x11rb](https://github.com/psychon/x11rb), keeping the quick note on top on X11. MIT or Apache-2.0.
+- [smol crates](https://github.com/smol-rs), passing work between threads. Apache-2.0 or MIT.
 
 ### Storage and sync
 
