@@ -45,6 +45,7 @@ mod picking;
 mod pin_pad;
 mod protecting;
 mod recovery_key;
+mod reset;
 mod session;
 mod settings;
 mod settings_window;

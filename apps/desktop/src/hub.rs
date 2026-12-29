@@ -139,6 +139,15 @@ impl Hub {
         }
     }
 
+    /// The notes were deleted: the windows let go of what they show, and it
+    /// starts as the first time.
+    pub fn start_over(&mut self, cx: &mut Context<Self>) {
+        self.set(Stage::Locked, cx);
+        // after the windows heard it
+        let hub = cx.entity();
+        cx.defer(move |cx| hub.update(cx, Self::start));
+    }
+
     pub fn stage(&self) -> &Stage {
         &self.stage
     }
@@ -321,6 +330,14 @@ impl Hub {
         match self.live().first() {
             Some(shown) => shown.update(cx, |workspace, cx| workspace.say(toast, cx)),
             None => self.unsaid.push(toast),
+        }
+    }
+
+    /// Makes notes of Markdown files in the first window, which opens the
+    /// last one.
+    pub fn import(&mut self, files: &[PathBuf], cx: &mut Context<Self>) {
+        if let Some(shown) = self.live().first() {
+            shown.update(cx, |workspace, cx| workspace.import(files, cx));
         }
     }
 
