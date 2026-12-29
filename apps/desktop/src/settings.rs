@@ -5,6 +5,7 @@
 //! names are those the other apps use.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -320,7 +321,7 @@ impl Global for Settings {}
 
 impl Settings {
     fn write(&mut self) {
-        if !std::mem::take(&mut self.waits) {
+        if !self.waits {
             return;
         }
         let Some(file) = &self.file else {
@@ -329,19 +330,49 @@ impl Settings {
         let new = file.with_extension("part");
         let written = serde_json::to_string_pretty(&self.prefs)
             .map_err(std::io::Error::from)
-            .and_then(|text| std::fs::write(&new, text))
+            .and_then(|text| {
+                let mut part = std::fs::File::create(&new)?;
+                part.write_all(text.as_bytes())?;
+                // a power cut would leave an empty one under the name
+                part.sync_all()
+            })
             .and_then(|()| std::fs::rename(&new, file));
-        if let Err(err) = written {
-            eprintln!("the settings were not saved: {err}");
+        match written {
+            Ok(()) => self.waits = false,
+            // the next change tries again
+            Err(err) => eprintln!("the settings were not saved: {err}"),
+        }
+    }
+}
+
+/// What the file says, and where to write from now on. One that is there and
+/// makes no sense is kept beside, one that cannot be read is not written over.
+fn found(file: Option<PathBuf>) -> (Option<String>, Option<PathBuf>) {
+    let Some(file) = file else {
+        return (None, None);
+    };
+    match std::fs::read(&file) {
+        Ok(bytes) => {
+            let source = String::from_utf8(bytes)
+                .ok()
+                .filter(|own| serde_json::from_str::<Map<String, Value>>(own).is_ok());
+            if source.is_none() {
+                let kept = std::fs::copy(&file, file.with_extension("broken.json"));
+                eprintln!("the settings cannot be read, kept beside: {kept:?}");
+            }
+            (source, Some(file))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, Some(file)),
+        Err(err) => {
+            eprintln!("the settings cannot be opened, changes are for this run: {err}");
+            (None, None)
         }
     }
 }
 
 /// Reads the settings from `file`. Before anything asks for them.
 pub fn init(file: Option<PathBuf>, cx: &mut App) {
-    let source = file
-        .as_ref()
-        .and_then(|file| std::fs::read_to_string(file).ok());
+    let (source, file) = found(file);
     cx.set_global(Settings {
         prefs: source.as_deref().map_or_default(Prefs::read),
         file,
@@ -390,6 +421,21 @@ pub fn change(cx: &mut App, change: impl FnOnce(&mut Prefs)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_settings_file_that_cannot_be_read_is_kept_beside() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        assert_eq!(found(Some(file.clone())), (None, Some(file.clone())));
+        std::fs::write(&file, "{\"mode\": \"li").unwrap();
+        assert_eq!(found(Some(file.clone())), (None, Some(file.clone())));
+        let kept = std::fs::read_to_string(dir.path().join("settings.broken.json"));
+        assert_eq!(kept.unwrap(), "{\"mode\": \"li");
+        // a folder in its place stands for one another program holds
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert_eq!(found(Some(file)), (None, None));
+    }
 
     #[test]
     fn settings_come_back_as_they_were() {

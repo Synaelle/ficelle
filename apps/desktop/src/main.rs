@@ -65,9 +65,14 @@ use gpui_kit::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelud
 
 use crate::settings::prefs;
 
-/// Whether a test runs the app: nothing shows on the screen.
+/// Whether a script that tests the app asks for something.
+fn asked(name: &str) -> bool {
+    cfg!(any(debug_assertions, feature = "driver")) && std::env::var_os(name).is_some()
+}
+
+/// Whether nothing shows on the screen, for a test.
 fn hidden() -> bool {
-    std::env::var_os("HIDDEN").is_some()
+    asked("HIDDEN")
 }
 
 fn options(width: f32, height: f32, cx: &App) -> WindowOptions {
@@ -98,7 +103,7 @@ fn main() {
         cx.set_app_identity(app_brand::IDENTIFIER, app_brand::DISPLAY_NAME);
         settings::init(kept, cx);
         settings::on_choice(look::follow, cx);
-        if std::env::var_os("LIGHT").is_some() {
+        if asked("LIGHT") {
             settings::change(cx, |prefs| prefs.mode = settings::Mode::Light);
         }
         text::speak(prefs(cx).language.clone().as_deref());
