@@ -20,6 +20,7 @@ use crate::session::Failure;
 use crate::settings_window::controls::error_code;
 use crate::text::{fill, t};
 use crate::ui::button;
+use crate::updates::{Updates, updates};
 use crate::when;
 use crate::workspace::Place;
 
@@ -61,6 +62,7 @@ impl Front {
                 let _ = crate::hub::hub(cx).update(cx, Hub::lock_when_due);
                 // and the clock of the system may be another
                 when::ask_system(cx);
+                updates(cx).update(cx, Updates::back);
             }
         })
         .detach();

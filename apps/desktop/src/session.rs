@@ -17,6 +17,7 @@ use app_core::disk::NativeDisk;
 use app_core::store::{PeerDevice, Store};
 use app_core::vault::{Encryption, Vault};
 
+use crate::portable::beside_exe;
 use crate::unlocking;
 
 /// A failure as the app says it: its kind, and the words of what failed.
@@ -308,6 +309,10 @@ fn locked() -> Failure {
 /// The folder this build keeps everything in, one for each identity: a build
 /// for tests never opens someone's notes. It is the one the app before had.
 pub fn data_dir() -> Option<PathBuf> {
+    // tests run on notes of their own
+    if let Some(dir) = given_dir().or_else(beside_exe) {
+        return Some(dir);
+    }
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else {
@@ -316,22 +321,29 @@ pub fn data_dir() -> Option<PathBuf> {
             .filter(|dir| dir.is_absolute())
             .or_else(|| Some(std::env::home_dir()?.join(".local/share")))
     };
-    given_dir().or_else(|| Some(base?.join(app_brand::IDENTIFIER)))
+    Some(base?.join(app_brand::IDENTIFIER))
 }
 
 /// The folder a test keeps everything in.
 pub fn given_dir() -> Option<PathBuf> {
-    let given = std::env::var_os("APP_DATA_DIR").filter(|_| cfg!(debug_assertions) || driven());
+    let given = std::env::var_os("APP_DATA_DIR").filter(|_| tested());
     given.map(PathBuf::from)
 }
 
-/// A build that a script can use.
-fn driven() -> bool {
-    cfg!(feature = "driver")
+/// A build that a script can use, which reads how to run from its
+/// environment.
+pub fn tested() -> bool {
+    cfg!(debug_assertions) || cfg!(feature = "driver")
 }
 
-/// Where copies of files opened in other apps go.
-pub fn opened_dir() -> PathBuf {
+/// Where this build keeps files it can do without.
+pub fn cache_dir() -> PathBuf {
+    if let Some(dir) = given_dir() {
+        return dir.join("cache");
+    }
+    if let Some(dir) = beside_exe() {
+        return dir;
+    }
     let cache = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {
@@ -343,7 +355,11 @@ pub fn opened_dir() -> PathBuf {
     cache
         .unwrap_or_else(std::env::temp_dir)
         .join(app_brand::IDENTIFIER)
-        .join("opened")
+}
+
+/// Where copies of files opened in other apps go.
+pub fn opened_dir() -> PathBuf {
+    cache_dir().join("opened")
 }
 
 /// Holds the notes for this process: two copies of the app on the same notes
@@ -380,7 +396,19 @@ fn writable(dir: &Path) -> bool {
 /// The notes in `data`, open, for the tests of what uses them.
 #[cfg(test)]
 pub fn open(data: &Path) -> Result<Notes, Failure> {
-    let notes = Notes::find(data)?;
+    let mut found = Notes::find(data);
+    // on Linux a program that another test starts has every open file for a
+    // moment, and with them the lock that was let go of here
+    for _ in 0..20 {
+        if found
+            .as_ref()
+            .is_err_and(|failure| failure.kind == "openElsewhere")
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            found = Notes::find(data);
+        }
+    }
+    let notes = found?;
     notes.start()?;
     Ok(notes)
 }

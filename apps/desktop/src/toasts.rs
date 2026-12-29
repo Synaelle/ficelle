@@ -14,6 +14,7 @@ use crate::icons::Icon;
 use crate::look::{s, skin};
 use crate::text::{fill, t};
 use crate::ui::{button, icon_button};
+use crate::updates::Card;
 use crate::workspace::{Toast, Workspace, WorkspaceEvent};
 
 const SHOWN_FOR: Duration = Duration::from_secs(5);
@@ -29,6 +30,8 @@ struct Shown {
 
 pub struct Toasts {
     workspace: Entity<Workspace>,
+    /// A newer version, over the messages.
+    update: Entity<Card>,
     shown: Vec<Shown>,
     next: usize,
 }
@@ -43,6 +46,7 @@ impl Toasts {
         .detach();
         Self {
             workspace,
+            update: cx.new(Card::new),
             shown: Vec::new(),
             next: 0,
         }
@@ -161,6 +165,7 @@ impl Render for Toasts {
                 .flex_col()
                 .gap(s(8.))
                 .text_size(s(14.))
+                .child(self.update.clone())
                 .children(rows),
         )
         .with_priority(1)

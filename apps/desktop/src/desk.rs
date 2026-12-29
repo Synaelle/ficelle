@@ -25,6 +25,7 @@ use crate::sidebar::{Picked, Sidebar};
 use crate::text::t;
 use crate::toasts::Toasts;
 use crate::ui::{Seen, icon_button};
+use crate::updates::Asks;
 use crate::workspace::{Place, Workspace};
 
 // widths before the size of the interface is counted. The note keeps at
@@ -77,6 +78,7 @@ pub struct Desk {
     files: Entity<FileList>,
     note: Entity<NoteView>,
     toasts: Entity<Toasts>,
+    _asks: Entity<Asks>,
     focus: FocusHandle,
     /// The folders are over the list, in a narrow window.
     folders_open: bool,
@@ -157,6 +159,7 @@ impl Desk {
             sidebar,
             note: cx.new(|cx| NoteView::new(workspace.clone(), window, cx)),
             toasts: cx.new(|cx| Toasts::new(workspace.clone(), cx)),
+            _asks: cx.new(|cx| Asks::new(window, cx)),
             files_shown: workspace.read(cx).files,
             workspace,
             list,

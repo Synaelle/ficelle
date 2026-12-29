@@ -43,6 +43,7 @@ mod note_list;
 mod note_view;
 mod picking;
 mod pin_pad;
+mod portable;
 mod protecting;
 mod recovery_key;
 mod reset;
@@ -57,6 +58,7 @@ mod text;
 mod toasts;
 mod ui;
 mod unlocking;
+mod updates;
 mod when;
 mod workspace;
 
@@ -127,6 +129,7 @@ fn main() {
         };
         hub::init(opened, cx);
         backups::init(cx);
+        updates::init(cx);
         hub::hub(cx).update(cx, hub::Hub::start);
         workspace::clean_opened();
         let options = options(1100., 720., cx);

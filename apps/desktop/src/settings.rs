@@ -15,6 +15,8 @@ use gpui_kit::{App, BorrowAppContext, Global, Task};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::updates::Channel;
+
 /// How long after a change the file is written: dragging a divider changes
 /// a width many times a second.
 const WRITE_AFTER: Duration = Duration::from_millis(400);
@@ -192,6 +194,22 @@ pub struct Prefs {
     pub sides_hidden: bool,
     /// The lines of a note are as wide as its pane.
     pub full_width: bool,
+    /// Looks for new versions by itself.
+    pub update_checks: bool,
+    /// Tells of a new version outside of the app.
+    pub update_notifications: bool,
+    /// The list of versions this device follows.
+    pub channel: Channel,
+    /// A channel was chosen: a nightly follows Nightly by itself until then.
+    pub channel_asked: bool,
+    /// The welcome of a nightly was read.
+    pub beta_welcomed: bool,
+    /// The version whose card was skipped.
+    pub update_skipped: Option<String>,
+    /// The critical version that was refused.
+    pub critical_refused: Option<String>,
+    /// The version told outside of the app last.
+    pub update_notified: Option<String>,
     /// The last places, the newest last.
     pub places: Vec<Place>,
     /// When the person was last told that backups are late, unix
@@ -237,6 +255,14 @@ impl Default for Prefs {
             list_width: 320.,
             sides_hidden: false,
             full_width: false,
+            update_checks: true,
+            update_notifications: false,
+            channel: Channel::Stable,
+            channel_asked: false,
+            beta_welcomed: false,
+            update_skipped: None,
+            critical_refused: None,
+            update_notified: None,
             places: Vec::new(),
             backup_overdue_warned: None,
             rest: Map::new(),
@@ -255,6 +281,9 @@ impl Prefs {
             sidebar_width: none.sidebar_width,
             list_width: none.list_width,
             sides_hidden: none.sides_hidden,
+            update_skipped: none.update_skipped,
+            critical_refused: none.critical_refused,
+            update_notified: none.update_notified,
             places: none.places,
             backup_overdue_warned: none.backup_overdue_warned,
             rest: none.rest,
@@ -264,7 +293,7 @@ impl Prefs {
 
     /// Reads what was saved. A value this version cannot read, a newer
     /// one's, is the default again and takes no other with it.
-    fn read(source: &str) -> Self {
+    pub fn read(source: &str) -> Self {
         let saved: Map<String, Value> = serde_json::from_str(source).unwrap_or_default();
         let mut kept = Self::default();
         let Ok(Value::Object(mut all)) = serde_json::to_value(&kept) else {
@@ -395,6 +424,11 @@ pub fn on_choice(followed: fn(&Prefs, &mut App), cx: &mut App) {
 /// The settings as they are.
 pub fn prefs(cx: &App) -> &Prefs {
     &cx.global::<Settings>().prefs
+}
+
+/// Saves the settings now, as the app is about to leave.
+pub fn write_now(cx: &mut App) {
+    cx.global_mut::<Settings>().write();
 }
 
 /// Changes the settings, and saves them soon after.
