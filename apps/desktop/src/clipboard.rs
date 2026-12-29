@@ -187,6 +187,30 @@ pub fn paste_text(editor: &Entity<Editor>, text: &str, cx: &mut App) {
     });
 }
 
+/// Copies something other apps should not keep: Windows leaves it out of the
+/// history of its clipboard, and sends it to no other computer.
+pub fn copy_secret(secret: &str, cx: &mut App) {
+    #[cfg(windows)]
+    {
+        use arboard::SetExtWindows;
+
+        let alone = arboard::Clipboard::new()
+            .and_then(|mut system| system.set().exclude_from_monitoring().text(secret));
+        if alone.is_ok() {
+            return;
+        }
+    }
+    cx.write_to_clipboard(ClipboardItem::new_string(secret.to_owned()));
+}
+
+/// Takes a secret off the clipboard, unless something else was copied since.
+pub fn forget_secret(secret: &str, cx: &mut App) {
+    let now = cx.read_from_clipboard().and_then(|item| item.text());
+    if now.as_deref() == Some(secret) {
+        cx.write_to_clipboard(ClipboardItem::new_string(String::new()));
+    }
+}
+
 /// Copies a picture for other apps.
 pub fn copy_picture(name: &str, bytes: Vec<u8>, cx: &mut App) -> bool {
     let end = name.rsplit('.').next().unwrap_or("").to_lowercase();

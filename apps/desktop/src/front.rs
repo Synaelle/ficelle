@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::desk::Desk;
 use crate::encrypting::{Done, Encrypting};
 use crate::errors::shown;
-use crate::hub::{Hub, HubEvent, Stage, hub};
+use crate::hub::{Hub, HubEvent, Stage, hub, watched};
 use crate::icons::{Icon, icon};
 use crate::lock_screen::LockScreen;
 use crate::look::{s, skin};
@@ -64,6 +64,8 @@ impl Front {
             }
         })
         .detach();
+        // the desk has more to ask, and takes its place
+        window.on_window_should_close(cx, |_, cx| !crate::hub::hub(cx).read(cx).held());
         let mut front = Self {
             shown: Shown::Problem(Failure::new("locked", "")),
             place: None,
@@ -202,9 +204,7 @@ impl Render for Front {
             .id("front")
             .size_full()
             // whoever is here keeps the notes open
-            .capture_any_mouse_down(|_, _, cx| hub(cx).update(cx, |hub, _| hub.touched()))
-            .capture_key_down(|_, _, cx| hub(cx).update(cx, |hub, _| hub.touched()))
-            .on_scroll(|_, _, cx| hub(cx).update(cx, |hub, _| hub.touched()))
+            .child(watched())
             .child(shown)
     }
 }

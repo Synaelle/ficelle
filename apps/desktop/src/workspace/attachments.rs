@@ -11,10 +11,13 @@ use std::time::Duration;
 use app_core::id::{AttachmentId, NoteId};
 use app_core::model::{Attachment, NoteAttachment};
 use app_core::store::NoteChange;
-use gpui_kit::{Context, Task};
+use gpui_kit::{App, Context, Task};
 
-use super::{Workspace, WorkspaceEvent};
+use super::{Toast, Workspace, WorkspaceEvent};
+use crate::errors::shown;
+use crate::hub::hub;
 use crate::session::{Failure, Notes, opened_dir};
+use crate::text::{fill, t};
 
 /// What comes before a file's name where the text points at it.
 pub const PREFIX: &str = "attachments/";
@@ -34,6 +37,19 @@ pub enum Source {
         mime: &'static str,
         bytes: Vec<u8>,
     },
+}
+
+impl Source {
+    fn name(&self) -> String {
+        match self {
+            Self::Path(path) => path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into(),
+            Self::Bytes { name, .. } => name.clone(),
+        }
+    }
 }
 
 /// A file of a note, and where it stands on this device.
@@ -142,25 +158,28 @@ pub fn mention(file: &Attachment) -> String {
 }
 
 fn attach_one(notes: &Notes, note: NoteId, source: &Source) -> Result<Attachment, Failure> {
+    let _copying = notes.copying();
     // a copy of the shelf: the notes are not held while a film is copied
     let blobs = notes.quietly(|s| Ok(s.blobs.clone()))?;
-    let (name, mime, size, sha) = match source {
+    let (mime, size, sha) = match source {
         Source::Path(path) => {
             let about = path.metadata()?;
             if !about.is_file() {
                 return Err(Failure::new("file", "a folder cannot be attached"));
             }
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
             let sha = blobs.put_path(path)?;
-            (name.into_owned(), mime_of(path), about.len(), sha)
+            (mime_of(path), about.len(), sha)
         }
-        Source::Bytes { name, mime, bytes } => {
+        Source::Bytes { mime, bytes, .. } => {
             let sha = blobs.put(bytes)?;
-            (name.clone(), *mime, bytes.len() as u64, sha)
+            (*mime, bytes.len() as u64, sha)
         }
     };
     let size = i64::try_from(size).unwrap_or(i64::MAX);
-    notes.with(|s| s.store.add_attachment(note, &name, mime, size, &sha))
+    notes.with(|s| {
+        s.store
+            .add_attachment(note, &source.name(), mime, size, &sha)
+    })
 }
 
 fn read_blob(notes: &Notes, sha: &str) -> Result<app_core::blobs::BlobReader, Failure> {
@@ -231,6 +250,26 @@ pub fn clean_opened() {
     }
 }
 
+/// Says which files did not get in the notes, with no window left to.
+fn lost(stored: &[(String, Result<Attachment, Failure>)], cx: &mut App) {
+    for (name, failure) in stored {
+        let Err(failure) = failure else {
+            continue;
+        };
+        let why = shown(failure, "ATTACH");
+        let toast = Toast {
+            from: t("files.allTitle"),
+            text: fill(
+                "files.notAttached",
+                &[("name", name), ("error", &why.reason)],
+            ),
+            code: why.code,
+            undo: None,
+        };
+        hub(cx).update(cx, |hub, cx| hub.say(toast, cx));
+    }
+}
+
 impl Workspace {
     /// The files of a note.
     pub fn files_of(&mut self, note: NoteId, cx: &mut Context<Self>) -> Vec<NoteFileHere> {
@@ -274,14 +313,19 @@ impl Workspace {
     ) -> Task<Vec<Attachment>> {
         let notes = self.notes_here.clone();
         let stored = cx.background_executor().spawn(async move {
-            let stored = |source| attach_one(&notes, note, source);
-            sources.iter().map(stored).collect::<Vec<_>>()
+            let stored = |source: Source| (source.name(), attach_one(&notes, note, &source));
+            sources.into_iter().map(stored).collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
             let stored = stored.await;
             let mut attached = Vec::new();
+            if this.upgrade().is_none() {
+                // the notes locked meanwhile: it is said once they are back
+                cx.update(|cx| lost(&stored, cx));
+                return attached;
+            }
             let _ = this.update(cx, |this, cx| {
-                for file in stored {
+                for (_, file) in stored {
                     match file {
                         Ok(file) => attached.push(file),
                         Err(err) => this.report(&err, "ATTACH", cx),

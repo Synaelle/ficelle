@@ -5,9 +5,13 @@
 //! lock.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
-use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, Task, WeakEntity};
+use gpui_kit::{
+    App, Context, DispatchPhase, Entity, EventEmitter, Global, MouseDownEvent, ScrollEvent, Task,
+    WeakEntity, canvas, prelude::*,
+};
 
 use crate::errors::{Shown, shown};
 use crate::session::{Failure, Notes, Start};
@@ -44,8 +48,8 @@ pub struct Hub {
     stage: Stage,
     /// The notes have a way to be locked.
     lockable: bool,
-    /// See [`Hub::hold`].
-    held: bool,
+    /// See [`Hub::hold`]. Each [`Hold`] shares it.
+    held: Rc<()>,
     /// What each window shows.
     shown: Vec<WeakEntity<Workspace>>,
     /// Said while no window was there to show it.
@@ -55,6 +59,11 @@ pub struct Hub {
     active: SystemTime,
     locking: Task<()>,
 }
+
+/// Keeps the notes from locking and the window from closing as long as it is
+/// kept: what made it may be gone before it could let go of it.
+#[must_use]
+pub struct Hold(#[expect(dead_code, reason = "counted, never read")] Rc<()>);
 
 impl EventEmitter<HubEvent> for Hub {}
 
@@ -74,13 +83,16 @@ pub fn init(data: Option<PathBuf>, cx: &mut App) {
         notes: None,
         stage: Stage::Locked,
         lockable: false,
-        held: false,
+        held: Rc::new(()),
         shown: Vec::new(),
         unsaid: Vec::new(),
         active: SystemTime::now(),
         locking: Task::ready(()),
     });
     cx.set_global(Shared(hub));
+    // before anything takes the key for itself
+    cx.intercept_keystrokes(|_, _, cx| crate::hub::hub(cx).update(cx, |hub, _| hub.touched()))
+        .detach();
 }
 
 impl Hub {
@@ -149,6 +161,7 @@ impl Hub {
 
     /// The notes were just opened.
     pub fn opened(&mut self, cx: &mut Context<Self>) {
+        self.stage = Stage::Open;
         self.encrypted(cx);
         self.set(Stage::Open, cx);
     }
@@ -167,12 +180,12 @@ impl Hub {
 
     /// Keeps the notes from locking and the window from closing, while they
     /// are written again or a key shows that would be lost.
-    pub fn hold(&mut self, held: bool) {
-        self.held = held;
+    pub fn hold(&self) -> Hold {
+        Hold(self.held.clone())
     }
 
     pub fn held(&self) -> bool {
-        self.held
+        Rc::strong_count(&self.held) > 1
     }
 
     /// Saves what is typed in every window, or says why it could not.
@@ -197,7 +210,7 @@ impl Hub {
     /// when something could not be: it is only here, so they stay open, and
     /// every window says why.
     pub fn lock(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.lockable || self.held || self.stage != Stage::Open {
+        if !self.lockable || self.held() || self.stage != Stage::Open {
             return false;
         }
         if let Err(error) = self.save_all(cx) {
@@ -219,23 +232,33 @@ impl Hub {
 
     // --- locking after a while
 
-    /// A press, a key or the wheel, in any window.
+    /// A press, a key or the wheel, in any window, see [`watched`].
     pub fn touched(&mut self) {
         self.active = SystemTime::now();
     }
 
     /// Starts counting again: the notes opened, or another time was chosen.
     pub fn lock_later(&mut self, cx: &mut Context<Self>) {
+        let wait = self.left(cx).min(LOOK_AGAIN).max(Duration::from_secs(1));
+        self.look_in(wait, cx);
+    }
+
+    fn look_in(&mut self, wait: Duration, cx: &mut Context<Self>) {
         self.locking = Task::ready(());
-        if !self.lockable || prefs(cx).auto_lock_minutes == 0 {
+        if !self.lockable || self.stage != Stage::Open || prefs(cx).auto_lock_minutes == 0 {
             return;
         }
-        let wait = self.left(cx).min(LOOK_AGAIN).max(Duration::from_secs(1));
         self.locking = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let _ = this.update(cx, |this, cx| {
-                // one that cannot be saved is tried again
-                if !this.lock_when_due(cx) {
+                let due = this.left(cx).is_zero();
+                if this.lock_when_due(cx) {
+                    return;
+                }
+                if due {
+                    // held, or something could not be saved
+                    this.look_in(LOOK_AGAIN, cx);
+                } else {
                     this.lock_later(cx);
                 }
             });
@@ -252,7 +275,9 @@ impl Hub {
     /// Locks when the time is up. A window looks too as it is shown again.
     pub fn lock_when_due(&mut self, cx: &mut Context<Self>) -> bool {
         let counts = self.lockable && prefs(cx).auto_lock_minutes > 0;
-        counts && self.left(cx).is_zero() && self.lock(cx)
+        // nobody is here to see that a file stopped half way
+        let copies = || self.notes.as_ref().is_some_and(Notes::copies);
+        counts && self.left(cx).is_zero() && !copies() && self.lock(cx)
     }
 
     // --- what the windows show
@@ -278,6 +303,8 @@ impl Hub {
         }
         cx.subscribe(workspace, |this, from, event, cx| {
             if matches!(event, WorkspaceEvent::Wrote) {
+                // an input method types without keys
+                this.touched();
                 for shown in this.live() {
                     if shown != from {
                         shown.update(cx, Workspace::changed_elsewhere);
@@ -302,6 +329,27 @@ impl Hub {
         for shown in self.live() {
             shown.update(cx, Workspace::changed_elsewhere);
         }
+    }
+}
+
+/// Hears every press and the wheel in a window, those in the dialogs over it
+/// too: they are no part of its view, so listeners on that do not. The keys
+/// are heard for all windows, see [`init`].
+pub fn watched() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |_, (), window, _| {
+            window.on_mouse_event(|_: &MouseDownEvent, phase, _, cx| heard(phase, cx));
+            window.on_mouse_event(|_: &ScrollEvent, phase, _, cx| heard(phase, cx));
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
+fn heard(phase: DispatchPhase, cx: &mut App) {
+    if phase == DispatchPhase::Capture {
+        hub(cx).update(cx, |hub, _| hub.touched());
     }
 }
 
@@ -348,9 +396,9 @@ mod tests {
         cx.update(|cx| {
             assert!(hub.read(cx).lockable());
             // a recovery key nobody saved shows somewhere
-            hub.update(cx, |hub, _| hub.hold(true));
+            let hold = hub.read(cx).hold();
             assert!(!hub.update(cx, Hub::lock));
-            hub.update(cx, |hub, _| hub.hold(false));
+            drop(hold);
             assert!(hub.update(cx, Hub::lock));
             assert_eq!(*hub.read(cx).stage(), Stage::Locked);
             let notes = hub.read(cx).notes().unwrap();
@@ -359,6 +407,23 @@ mod tests {
             let id = workspace.read(cx).current.as_ref().unwrap().id;
             let note = notes.with(|s| s.store.note(id)).unwrap();
             assert_eq!(note.body, "typed");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn notes_left_alone_lock_once_nothing_is_copied(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, _workspace) = encrypted(cx, dir.path());
+        cx.update(|cx| {
+            let notes = hub.read(cx).notes().unwrap();
+            assert!(!hub.update(cx, Hub::lock_when_due));
+            hub.update(cx, |hub, _| {
+                hub.active = SystemTime::now() - Duration::from_secs(3600);
+            });
+            let copying = notes.copying();
+            assert!(!hub.update(cx, Hub::lock_when_due));
+            drop(copying);
+            assert!(hub.update(cx, Hub::lock_when_due));
         });
     }
 

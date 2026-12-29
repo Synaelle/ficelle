@@ -48,6 +48,8 @@ fn refresh(notes: &Notes) -> Result<(), Failure> {
 /// as they were.
 pub fn encrypt(notes: &Notes, password: &str) -> Result<(), Failure> {
     let _changing = changing();
+    // a file on its way into the notes would land in them unencrypted
+    let _alone = notes.alone();
     let session = notes
         .close()
         .ok_or_else(|| Failure::new("locked", "the notes are locked"))?;
@@ -86,15 +88,32 @@ pub fn set_way(
     Ok(kept?)
 }
 
-/// Gives notes from before every vault had a password their first one.
-pub fn give_password(notes: &Notes, password: &str, keys: &Keys<'_>) -> Result<(), Failure> {
+/// Forgets what Windows Hello opened the notes with, once it answers no more:
+/// it changed on this device.
+pub fn forget_hello(notes: &Notes, keys: &Keys<'_>) -> Result<(), Failure> {
+    let _changing = changing();
+    let vault = Vault::open(notes.dir())?;
+    match &keys.guarded {
+        Some(guarded) => Ok(vault.forget_on_device(guarded)?),
+        None => Ok(()),
+    }
+}
+
+/// Gives notes from before every vault had a password their first one. What
+/// comes of forgetting the ways before it is apart: the password is in force
+/// all the same.
+pub fn give_password(
+    notes: &Notes,
+    password: &str,
+    keys: &Keys<'_>,
+) -> Result<Result<(), Failure>, Failure> {
     let _changing = changing();
     let mut vault = Vault::open(notes.dir())?;
     let new = Some(password.to_owned());
     let (_, kept) = vault::set_way(&mut vault, Way::Password, None, new, None, keys)?;
     refresh(notes)?;
     let _ = to_backups(notes, password);
-    Ok(kept?)
+    Ok(kept.map_err(Failure::from))
 }
 
 /// Changes the password. What comes of telling the backups is apart: the new
@@ -284,6 +303,28 @@ mod tests {
         let refused = remove_recovery(&notes, None, &keys(&store, &Refuses));
         assert_eq!(refused.unwrap_err().kind, "cancelled");
         assert!(status(&notes, &keys(&store, &Agrees)).unwrap().recovery);
+        // it changed on this device: another way can be chosen again
+        forget_hello(&notes, &keys(&store, &Agrees)).unwrap();
+        assert_eq!(
+            status(&notes, &keys(&store, &Agrees)).unwrap().way,
+            Way::Password
+        );
+    }
+
+    #[test]
+    fn notes_are_not_encrypted_while_a_file_is_on_its_way_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = open(dir.path()).unwrap();
+        let copying = notes.copying();
+        std::thread::scope(|scope| {
+            let done = scope.spawn(|| encrypt(&notes, "cedar"));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(!done.is_finished());
+            assert!(!notes.quietly(|s| Ok(s.vault.is_encrypted())).unwrap());
+            drop(copying);
+            done.join().unwrap().unwrap();
+        });
+        assert!(notes.quietly(|s| Ok(s.vault.is_encrypted())).unwrap());
     }
 
     #[test]
@@ -336,7 +377,7 @@ mod tests {
         let (vault, opened) = old.map_err(|failed| failed.error).unwrap();
         notes.open(vault, opened).unwrap();
         assert_eq!(status(&notes, &keys).unwrap().way, Way::Device);
-        give_password(&notes, "cedar", &keys).unwrap();
+        give_password(&notes, "cedar", &keys).unwrap().unwrap();
         assert_eq!(status(&notes, &keys).unwrap().way, Way::Password);
         drop(notes.close());
         notes

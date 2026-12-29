@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::{
-    ClipboardItem, Context, EventEmitter, FontWeight, Role, TestSupportExt as _, Window, div,
-    prelude::*,
+    Context, EventEmitter, FontWeight, Role, TestSupportExt as _, Window, div, prelude::*,
 };
+use zeroize::Zeroizing;
 
+use crate::clipboard::{copy_secret, forget_secret};
 use crate::icons::Icon;
 use crate::look::{s, skin};
 use crate::picking;
@@ -23,7 +24,7 @@ use crate::ui::button;
 const ON_CLIPBOARD: Duration = Duration::from_secs(60);
 
 pub struct RecoveryKey {
-    code: String,
+    code: Zeroizing<String>,
     copied: bool,
     written: bool,
     /// The person says that it is saved.
@@ -39,7 +40,7 @@ impl EventEmitter<Saved> for RecoveryKey {}
 impl RecoveryKey {
     pub fn new(code: String) -> Self {
         Self {
-            code,
+            code: Zeroizing::new(code),
             copied: false,
             written: false,
             saved: false,
@@ -48,19 +49,20 @@ impl RecoveryKey {
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {
-        let code = self.code.clone();
-        cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+        copy_secret(&self.code, cx);
         self.copied = true;
         cx.notify();
         // whatever became of this view
+        let code = self.code.clone();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(ON_CLIPBOARD).await;
-            cx.update(|cx| {
-                let now = cx.read_from_clipboard().and_then(|item| item.text());
-                if now.as_deref() == Some(&*code) {
-                    cx.write_to_clipboard(ClipboardItem::new_string(String::new()));
-                }
-            });
+            cx.update(|cx| forget_secret(&code, cx));
+        })
+        .detach();
+        let code = self.code.clone();
+        cx.on_app_quit(move |_, cx| {
+            forget_secret(&code, cx);
+            async {}
         })
         .detach();
     }
@@ -69,7 +71,7 @@ impl RecoveryKey {
     fn write(&mut self, cx: &mut Context<Self>) {
         self.failed = None;
         let name = fill("recovery.fileName", &[("app", app_brand::DISPLAY_NAME)]);
-        let text = format!("{name}\n\n{}\n\n{}\n", self.code, t("recovery.fileNote"));
+        let text = format!("{name}\n\n{}\n\n{}\n", *self.code, t("recovery.fileNote"));
         let picked = picking::new_file(&format!("{name}.txt"), cx);
         cx.spawn(async move |this, cx| {
             let write = |path: PathBuf| std::fs::write(path, text).map_err(Failure::from);
@@ -136,7 +138,7 @@ impl Render for RecoveryKey {
                 div()
                     .id("recovery-code")
                     .test_support()
-                    .aria_label(self.code.clone())
+                    .aria_label(self.code.to_string())
                     .w_full()
                     .flex()
                     .flex_col()

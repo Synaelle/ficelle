@@ -3,6 +3,8 @@
 //! The page Security of the settings: encrypting the notes, how they open,
 //! when they lock, the recovery key and the password.
 
+use std::rc::Rc;
+
 use app_core::commands::vault::{VaultStatus, Way};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -18,7 +20,7 @@ use crate::backups::backups;
 use crate::dialogs::{ask, ask_hidden, dressed};
 use crate::encrypting;
 use crate::errors::shown;
-use crate::hub::{Hub, HubEvent, hub};
+use crate::hub::{Hold, Hub, HubEvent, hub};
 use crate::icons::Icon;
 use crate::lock_screen::{method, problem, remark, warned};
 use crate::look::s;
@@ -41,6 +43,9 @@ struct Changing {
     again: Entity<InputState>,
 }
 
+/// Asks for the password, then does something with it.
+type Proven = dyn Fn(&mut Page, Option<Zeroizing<String>>, &mut Window, &mut Context<Page>);
+
 struct Page {
     /// `None` until it is read.
     status: Option<VaultStatus>,
@@ -48,6 +53,11 @@ struct Page {
     /// A new key, in the place of its row.
     key: Option<Entity<RecoveryKey>>,
     busy: bool,
+    /// While it works or a key shows.
+    hold: Option<Hold>,
+    /// What Windows Hello was asked for, done with the password when it does
+    /// not know the notes any more.
+    asked: Option<Rc<Proven>>,
     last: Option<Outcome>,
 }
 
@@ -66,6 +76,8 @@ pub fn page(window: &mut Window, cx: &mut App) -> AnyView {
             changing: None,
             key: None,
             busy: false,
+            hold: None,
+            asked: None,
             last: None,
         };
         page.look_up(window, cx);
@@ -143,13 +155,13 @@ impl Page {
         work: impl FnOnce(&Notes) -> Result<T, Failure> + Send + 'static,
         then: impl FnOnce(&mut Self, Result<T, Failure>, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let Some(notes) = hub(cx).read(cx).notes().filter(|_| !self.busy) else {
+        let Some(notes) = hub(cx).read(cx).notes().filter(|_| !self.fixed()) else {
             return;
         };
         self.busy = true;
         self.last = None;
         // a new key that came after the page was gone would be lost
-        Self::hold(Some(Held::Works), window, cx);
+        self.settle(window, cx);
         // Windows opens its question behind the app otherwise
         if !crate::hidden() {
             window.activate_window();
@@ -160,8 +172,8 @@ impl Page {
             let done = done.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
-                Self::hold(None, window, cx);
                 then(this, done, window, cx);
+                this.settle(window, cx);
                 this.look_up(window, cx);
                 cx.notify();
             });
@@ -169,8 +181,19 @@ impl Page {
         .detach();
     }
 
-    fn hold(held: Option<Held>, window: &Window, cx: &mut Context<Self>) {
-        hub(cx).update(cx, |hub, _| hub.hold(held.is_some()));
+    /// Whether nothing else can be done here for now.
+    fn fixed(&self) -> bool {
+        self.busy || self.key.is_some()
+    }
+
+    /// Holds the page, the window and the notes while it is, or lets go.
+    fn settle(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let held = if self.busy {
+            Some(Held::Works)
+        } else {
+            self.key.as_ref().map(|_| Held::Shows)
+        };
+        self.hold = held.map(|_| hub(cx).read(cx).hold());
         hold(held, window, cx);
     }
 
@@ -184,13 +207,16 @@ impl Page {
     ) {
         self.last = None;
         cx.notify();
-        if self
-            .status
-            .as_ref()
-            .is_some_and(|own| own.way == Way::Guarded)
-        {
+        let then: Rc<Proven> = Rc::new(then);
+        let hello = |own: &VaultStatus| own.way == Way::Guarded;
+        if self.status.as_ref().is_some_and(hello) {
+            self.asked = Some(then.clone());
             return then(self, None, window, cx);
         }
+        Self::ask_password(then, window, cx);
+    }
+
+    fn ask_password(then: Rc<Proven>, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity();
         let name = t("settings.currentPasswordPrompt");
         ask_hidden(name, window, cx, move |typed, window, cx| {
@@ -200,6 +226,22 @@ impl Page {
                 this.update(cx, |this, cx| then(this, Some(proof), window, cx));
             }
         });
+    }
+
+    /// What was asked for with a proof failed. Windows Hello that changed
+    /// would never prove anything again: the password does.
+    fn refused(
+        &mut self,
+        failure: &Failure,
+        area: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.asked.take();
+        match asked.filter(|_| failure.kind == "notRemembered") {
+            Some(then) => Self::ask_password(then, window, cx),
+            None => self.last = Outcome::failed(failure, area),
+        }
     }
 
     // --- how they open
@@ -221,24 +263,24 @@ impl Page {
                     let pin = pin.as_ref().map(|own| own.as_str());
                     protecting::set_way(notes, way, proof, pin, &keys())
                 },
-                move |this, done, _, _| {
-                    this.last = match done {
-                        Ok(()) => Some(Outcome::done(match way {
+                move |this, done, window, cx| match done {
+                    Ok(()) => {
+                        this.last = Some(Outcome::done(match way {
                             Way::Guarded => {
                                 fill("settings.waySet.guarded", &[("method", &method())])
                             }
                             Way::Pin => t("settings.waySet.pin"),
                             _ => t("settings.waySet.password"),
-                        })),
-                        Err(failure) => Outcome::failed(&failure, "SECURITY"),
-                    };
+                        }));
+                    }
+                    Err(failure) => this.refused(&failure, "SECURITY", window, cx),
                 },
             );
         });
     }
 
     fn pick_way(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.fixed() {
             return;
         }
         if way != Way::Pin {
@@ -270,7 +312,7 @@ impl Page {
                 },
                 |this, done, window, cx| match done {
                     Ok(code) => this.show_key(code, window, cx),
-                    Err(failure) => this.last = Outcome::failed(&failure, "RECOVERY"),
+                    Err(failure) => this.refused(&failure, "RECOVERY", window, cx),
                 },
             );
         });
@@ -280,10 +322,9 @@ impl Page {
     /// this once.
     fn show_key(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
         let key = cx.new(|_| RecoveryKey::new(code));
-        Self::hold(Some(Held::Shows), window, cx);
         cx.subscribe_in(&key, window, |this, _, _: &Saved, window, cx| {
             this.key = None;
-            Self::hold(None, window, cx);
+            this.settle(window, cx);
             this.look_up(window, cx);
             cx.notify();
         })
@@ -301,11 +342,9 @@ impl Page {
                     let proof = proof.as_ref().map(|own| own.as_str());
                     protecting::remove_recovery(notes, proof, &keys())
                 },
-                |this, done, _, _| {
-                    this.last = match done {
-                        Ok(()) => Some(Outcome::done(t("recovery.removed"))),
-                        Err(failure) => Outcome::failed(&failure, "RECOVERY"),
-                    };
+                |this, done, window, cx| match done {
+                    Ok(()) => this.last = Some(Outcome::done(t("recovery.removed"))),
+                    Err(failure) => this.refused(&failure, "RECOVERY", window, cx),
                 },
             );
         });
@@ -422,7 +461,7 @@ impl Page {
             .child(
                 button("change-password", t("settings.changePassword"))
                     .primary()
-                    .disabled(!ready || self.busy)
+                    .disabled(!ready || self.fixed())
                     .on_press(cx.listener(|this, _, window, cx| this.change_password(window, cx))),
             )
     }
@@ -437,6 +476,9 @@ impl Page {
             .on_press(move |_, window, cx| {
                 let this = this.clone();
                 encrypting::open(window, cx, move |encrypted, window, cx| {
+                    if encrypted {
+                        backups(cx).update(cx, |own, cx| own.run_after_encryption(window, cx));
+                    }
                     this.update(cx, |this, cx| {
                         this.last = encrypted.then(|| Outcome::done(t("settings.encrypted")));
                         this.look_up(window, cx);
@@ -464,7 +506,7 @@ impl Page {
         let pin = (status.way == Way::Pin).then(|| {
             row(t("pin.change")).control(
                 button("change-pin", t("settings.change"))
-                    .disabled(self.busy)
+                    .disabled(self.fixed())
                     .on_press(cx.listener(|this, _, window, cx| {
                         this.pick_way(Way::Pin, window, cx);
                     })),
@@ -478,7 +520,7 @@ impl Page {
         )
     }
 
-    fn locks(cx: &App) -> Group {
+    fn locks(&self, cx: &App) -> Group {
         let now = prefs(cx).auto_lock_minutes;
         let after = choice_menu(
             "lock-after",
@@ -503,6 +545,7 @@ impl Page {
         );
         let lock = button("lock-now", t("sidebar.lock"))
             .icon(Icon::Lock)
+            .disabled(self.fixed())
             .on_press(|_, window, cx| {
                 // one that is refused says why in the window under this
                 close(window, cx);
@@ -533,14 +576,14 @@ impl Page {
             .child(muted(state, cx))
             .child(
                 button("make-key", make)
-                    .disabled(self.busy)
+                    .disabled(self.fixed())
                     .on_press(cx.listener(|this, _, window, cx| this.ask_key(false, window, cx))),
             )
             .when(recovery, |this| {
                 this.child(
                     button("remove-key", t("recovery.remove"))
                         .icon(Icon::Trash)
-                        .disabled(self.busy)
+                        .disabled(self.fixed())
                         .on_press(
                             cx.listener(|this, _, window, cx| this.ask_key(true, window, cx)),
                         ),
@@ -552,7 +595,7 @@ impl Page {
             t("settings.change")
         };
         let change = button("password", change)
-            .disabled(self.busy)
+            .disabled(self.fixed())
             .on_press(cx.listener(|this, _, window, cx| this.open_form(window, cx)));
         group()
             .title(t("settings.phone.groupPassword"))
@@ -578,7 +621,7 @@ impl Render for Page {
             Some(status) => {
                 let page = if status.encrypted {
                     page.children(self.opens(&status, cx))
-                        .child(Self::locks(cx))
+                        .child(self.locks(cx))
                         .child(self.password_group(&status, cx))
                 } else {
                     page.child(Self::plain(cx))

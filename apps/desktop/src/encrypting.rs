@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::dialogs::dressed;
 use crate::errors::{Shown, shown};
-use crate::hub::{Hub, Stage, hub};
+use crate::hub::{Hold, Hub, Stage, hub};
 use crate::icons::{Icon, icon};
 use crate::knot::knot;
 use crate::lock_screen::{card, centred, heading, method, problem, remark, warned};
@@ -68,6 +68,8 @@ pub struct Encrypting {
     /// alone.
     given: bool,
     busy: bool,
+    /// While it works, and while the recovery key shows.
+    hold: Option<Hold>,
     error: Option<Shown>,
 }
 
@@ -154,6 +156,7 @@ impl Encrypting {
             way: Way::Password,
             given: false,
             busy: false,
+            hold: None,
             error: None,
         }
     }
@@ -225,7 +228,7 @@ impl Encrypting {
 
     fn set_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
         self.busy = busy;
-        hub(cx).update(cx, |hub, _| hub.hold(busy));
+        self.hold = busy.then(|| hub(cx).read(cx).hold());
         if let Step::Pin(pin) = &self.step {
             let pad = pin.read(cx).pad.clone();
             pad.update(cx, |pad, cx| pad.set_busy(busy, cx));
@@ -289,9 +292,9 @@ impl Encrypting {
         match done {
             Ok(Some(code)) => {
                 let key = cx.new(|_| RecoveryKey::new(code));
-                hub.update(cx, |hub, _| hub.hold(true));
-                cx.subscribe(&key, |_, _, _: &Saved, cx| {
-                    crate::hub::hub(cx).update(cx, |hub, _| hub.hold(false));
+                self.hold = Some(hub.read(cx).hold());
+                cx.subscribe(&key, |this, _, _: &Saved, cx| {
+                    this.hold = None;
                     cx.emit(Done(true));
                 })
                 .detach();
@@ -549,11 +552,13 @@ impl Work {
         let keys = keys();
         if !self.given {
             let given = match self.from {
-                From::Plain => protecting::encrypt(notes, &self.password),
+                From::Plain => protecting::encrypt(notes, &self.password).map(Ok),
                 From::NoPassword => protecting::give_password(notes, &self.password, &keys),
             };
-            if let Err(failure) = given {
-                return (false, Err(failure));
+            match given {
+                Ok(Ok(())) => {}
+                Ok(Err(failure)) => return (true, Err(failure)),
+                Err(failure) => return (false, Err(failure)),
             }
         }
         let proof = Some(self.password.as_str());

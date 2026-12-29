@@ -10,7 +10,7 @@ use gpui_kit::{
     AnimationExt, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Role,
     SharedString, TestSupportExt as _, Window, div, prelude::*,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::backups::{Backups, backups};
 use crate::errors::{Shown, shown};
@@ -166,9 +166,19 @@ impl LockScreen {
             Key::Pin(_) => Way::Pin,
             Key::Guarded => Way::Guarded,
         };
+        // turned on again in the settings, it asks anew
+        let changed = self.gone
+            && self
+                .status
+                .as_ref()
+                .is_some_and(|own| own.way == Way::Guarded);
         self.run(
             move |notes| {
                 let done = notes.unlock(&key);
+                if changed && done.is_ok() {
+                    // one that stays is only asked for in vain
+                    let _ = protecting::forget_hello(notes, &keys());
+                }
                 if let Key::Password(mut own) | Key::Pin(mut own) = key {
                     own.zeroize();
                 }
@@ -209,7 +219,11 @@ impl LockScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(notes) = hub(cx).read(cx).notes().filter(|_| !self.busy) else {
+        let Some(notes) = hub(cx)
+            .read(cx)
+            .notes()
+            .filter(|_| !self.busy && !self.opening)
+        else {
             return;
         };
         self.error = None;
@@ -285,7 +299,8 @@ impl LockScreen {
             return;
         };
         let value = |field: &Entity<InputState>| field.read(cx).value().to_string();
-        let (code, mut new, again) = (value(&own.code), value(&own.new), value(&own.again));
+        let code = Zeroizing::new(value(&own.code));
+        let (mut new, again) = (value(&own.new), value(&own.again));
         if code.trim().is_empty() || problem(&new, &again).is_some() {
             return;
         }
