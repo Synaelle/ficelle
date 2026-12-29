@@ -54,6 +54,10 @@ windows = { version = "0.62.2", features = [
 # finds a window of the system and brings it forward
 winsafe = { version = "0.0.29", features = ["user"] }
 
+[target.'cfg(not(windows))'.dependencies]
+# the choices made in the app before, in the storage of its web view
+rusqlite = "0.43.0"
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile = "3.27.0"

@@ -2725,6 +2725,7 @@ dependencies = [
  "image",
  "jiff 1.1.1",
  "minisign-verify",
+ "rusqlite",
  "serde",
  "serde_json",
  "sys-locale",

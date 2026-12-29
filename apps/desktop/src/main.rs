@@ -41,6 +41,7 @@ mod move_to;
 mod note;
 mod note_list;
 mod note_view;
+mod old_settings;
 mod picking;
 mod pin_pad;
 mod portable;
@@ -103,6 +104,9 @@ fn main() {
     app.run(|cx| {
         let data = session::data_dir();
         let kept = data.as_ref().map(|data| data.join("settings.json"));
+        if let (Some(kept), Some(data)) = (&kept, &data) {
+            old_settings::bring(kept, data, &session::cache_dir());
+        }
         cx.set_app_identity(app_brand::IDENTIFIER, app_brand::DISPLAY_NAME);
         settings::init(kept, cx);
         settings::on_choice(look::follow, cx);

@@ -5,3 +5,5 @@
 *.icns binary
 # vaults and backups made by released versions, kept byte for byte
 crates/core/tests/fixtures/** -text
+# storages made by the web views of the app before, the same
+apps/desktop/tests/old-settings/** -text
