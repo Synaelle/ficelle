@@ -97,6 +97,43 @@ pub fn stamp(at: Timestamp, clock: Clock) -> SharedString {
     format!("{}, {}", day_of(&at), hour(&at, twelve_hours(clock))).into()
 }
 
+/// `5 minutes ago`, `yesterday`
+pub fn ago(at: Timestamp) -> SharedString {
+    since(jiff::Timestamp::now().as_millisecond() - at).into()
+}
+
+fn since(age: i64) -> String {
+    const STEPS: [(i64, [&str; 2]); 5] = [
+        (60, ["second", "seconde"]),
+        (60, ["minute", "minute"]),
+        (24, ["hour", "heure"]),
+        (30, ["day", "jour"]),
+        (12, ["month", "mois"]),
+    ];
+    let french = french();
+    // each step is rounded from the one before it
+    let mut value = (age.max(0) + 500) / 1000;
+    let mut unit = ["year", "an"];
+    for (size, own) in STEPS {
+        if value < size {
+            unit = own;
+            break;
+        }
+        value = (value + size / 2) / size;
+    }
+    match (unit[0], value, french) {
+        (_, 0, false) => "now".into(),
+        (_, 0, true) => "maintenant".into(),
+        ("day", 1, false) => "yesterday".into(),
+        ("day", 1, true) => "hier".into(),
+        (_, 1, false) => format!("1 {} ago", unit[0]),
+        (_, _, false) => format!("{value} {}s ago", unit[0]),
+        (_, 1, true) => format!("il y a 1 {}", unit[1]),
+        ("month", _, true) => format!("il y a {value} mois"),
+        (_, _, true) => format!("il y a {value} {}s", unit[1]),
+    }
+}
+
 /// `33 bytes`, `12 MB`, `1.5 GB`
 #[expect(clippy::cast_precision_loss, reason = "it is said with two digits")]
 pub fn bytes(size: u64) -> SharedString {
@@ -227,6 +264,27 @@ mod tests {
         assert_eq!(said(&at("2026-12-27T23:59"), &now, false), "Sun");
         assert_eq!(said(&at("2026-12-23T10:00"), &now, false), "Wed");
         assert_eq!(said(&at("2026-12-21T10:00"), &now, false), "Dec 21");
+    }
+
+    #[test]
+    fn how_long_ago_is_said_in_one_unit() {
+        const SECOND: i64 = 1000;
+        const MINUTE: i64 = 60 * SECOND;
+        const DAY: i64 = 24 * 60 * MINUTE;
+        for (age, said) in [
+            (-SECOND, "now"),
+            (200, "now"),
+            (SECOND, "1 second ago"),
+            (5 * MINUTE, "5 minutes ago"),
+            (59 * MINUTE + 50 * SECOND, "1 hour ago"),
+            (23 * 60 * MINUTE, "23 hours ago"),
+            (DAY, "yesterday"),
+            (3 * DAY, "3 days ago"),
+            (60 * DAY, "2 months ago"),
+            (800 * DAY, "2 years ago"),
+        ] {
+            assert_eq!(since(age), said);
+        }
     }
 
     #[test]
