@@ -206,10 +206,7 @@ pub fn init(cx: &mut App) {
     // known before an update can replace the file
     let _ = own::program();
     let updates = cx.new(|_| Updates::new(Arc::new(System), own::package(), has_channels()));
-    // until a channel is chosen, a nightly follows Nightly
-    if is_nightly(own::version()) && !prefs(cx).channel_asked {
-        settings::change(cx, |prefs| prefs.channel = Channel::Nightly);
-    }
+    follow_build(cx);
     cx.set_global(Shared(updates.clone()));
     if !here() {
         return;
@@ -220,6 +217,13 @@ pub fn init(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Until a channel is chosen, a nightly follows Nightly.
+pub fn follow_build(cx: &mut App) {
+    if is_nightly(own::version()) && !prefs(cx).channel_asked {
+        settings::change(cx, |prefs| prefs.channel = Channel::Nightly);
+    }
 }
 
 /// Saves what is typed in every window and the settings, or says why a note
@@ -560,11 +564,7 @@ impl Updates {
         version: String,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), Failure>> {
-        if let Err(error) = save_all(cx) {
-            self.installing = false;
-            self.step = None;
-            self.error = Some(error);
-            cx.notify();
+        if !self.saved(cx) {
             return Task::ready(Ok(()));
         }
         let lines = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -579,15 +579,31 @@ impl Updates {
                 }
             });
         }
-        let from = self.from.clone();
+        // an import or a backup under way ends first
         let notes = hub(cx).read(cx).notes();
-        let done = cx.background_executor().spawn(async move {
-            // an import or a backup under way ends first
-            let _alone = notes.as_ref().map(Notes::alone);
-            from.install(&file, &version, &|line| held(&lines).push(line.to_owned()))
+        let alone = cx.background_executor().spawn(async move {
+            drop(notes.as_ref().map(Notes::alone));
         });
+        let from = self.from.clone();
         cx.spawn(async move |this, cx| {
+            alone.await;
+            let hold = this.update(cx, |this, cx| {
+                // typed or begun while it waited
+                if hub(cx).read(cx).held() {
+                    this.stays(cx);
+                    return None;
+                }
+                // the window stays too: pacman stops half way without its app
+                this.saved(cx).then(|| hub(cx).read(cx).hold())
+            });
+            let Ok(Some(hold)) = hold else {
+                return Ok(());
+            };
+            let done = cx.background_executor().spawn(async move {
+                from.install(&file, &version, &|line| held(&lines).push(line.to_owned()))
+            });
             let done = done.await;
+            drop(hold);
             let _ = this.update(cx, |this, cx| {
                 this.telling = Task::ready(());
                 if done.is_ok() {
@@ -602,6 +618,18 @@ impl Updates {
         })
     }
 
+    /// Whether everything is saved. What could not be is said, and nothing
+    /// is put in.
+    fn saved(&mut self, cx: &mut Context<Self>) -> bool {
+        let Err(error) = save_all(cx) else {
+            return true;
+        };
+        self.stays(cx);
+        self.step = None;
+        self.error = Some(error);
+        false
+    }
+
     /// Saves again, for what was typed meanwhile, and ends this version. The
     /// Windows installer starts the next one, else it starts from here once
     /// this process is gone.
@@ -610,9 +638,7 @@ impl Updates {
         if hub(cx).read(cx).held() {
             return self.stays(cx);
         }
-        if let Err(error) = save_all(cx) {
-            self.stays(cx);
-            self.error = Some(error);
+        if !self.saved(cx) {
             return;
         }
         let next = match self.package {
@@ -827,11 +853,14 @@ impl Updates {
             let done = this.update(cx, |this, cx| match file {
                 Ok((update, file)) => {
                     let version = update.version.clone();
-                    this.target = Some(update);
+                    this.target = Some(update.clone());
                     // without a look, which would drop the older version
                     this.set_channel(Channel::Stable, false, cx);
+                    let file: Arc<[u8]> = file.into();
+                    // offered to be started when the app cannot leave
+                    (this.ready, this.file) = (Some(update), Some(file.clone()));
                     this.installing = true;
-                    this.put_in(file.into(), version, cx)
+                    this.put_in(file, version, cx)
                 }
                 Err(err) => Task::ready(Err(err)),
             });
@@ -841,6 +870,7 @@ impl Updates {
             if let Err(err) = done.await {
                 let _ = this.update(cx, |this, cx| {
                     this.installing = false;
+                    (this.ready, this.file) = (None, None);
                     this.show(Step::Failed, cx);
                     this.error = Some(shown(&err, "STABLE"));
                 });

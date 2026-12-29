@@ -937,6 +937,45 @@ fn nothing_is_installed_while_a_note_is_not_saved(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn nothing_is_installed_while_a_recovery_key_shows(cx: &mut TestAppContext) {
+    let here = here(Package::Installer, cx);
+    here.finds(version("0.9.0"), cx);
+    here.press(cx);
+    here.calls();
+    let shows = cx.update(|cx| crate::hub::hub(cx).read(cx).hold());
+    here.press(cx);
+    assert_eq!(here.calls(), Vec::<String>::new());
+    here.updates
+        .read_with(cx, |own, _| assert!(!own.installing && !own.installed));
+    drop(shows);
+    here.press(cx);
+    assert_eq!(here.calls(), ["install 0.9.0"]);
+    assert!(!cx.update(|cx| crate::hub::hub(cx).read(cx).held()));
+}
+
+#[gpui_kit::test]
+fn an_older_version_in_place_is_offered_to_start(cx: &mut TestAppContext) {
+    let here = here(Package::AppImage, cx);
+    cx.update(|cx| settings::change(cx, |prefs| prefs.channel = Channel::Nightly));
+    here.asked.lists(Ok(Some(Update {
+        older: true,
+        same_schema: true,
+        ..version("0.8.8")
+    })));
+    here.updates.update(cx, |own, cx| {
+        own.show(Step::Backup, cx);
+        own.proceed(cx);
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(super::LEAVES_WITHIN);
+    cx.run_until_parked();
+    assert_eq!(here.error(cx), "RESTART-UPDATE");
+    here.updates.read_with(cx, |own, _| {
+        assert!(own.installed && own.step.is_none() && own.ready.is_some());
+    });
+}
+
+#[gpui_kit::test]
 fn a_big_jump_asks_for_a_backup_first(cx: &mut TestAppContext) {
     let here = here(Package::Installer, cx);
     here.updates.update(cx, |own, cx| {

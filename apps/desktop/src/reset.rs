@@ -23,6 +23,7 @@ use crate::settings_window::controls::muted;
 use crate::text::{fill, t};
 use crate::ui::button;
 use crate::unlocking::{is_trial, keys};
+use crate::updates;
 use crate::workspace::clean_opened;
 
 const WIDTH: f32 = 440.;
@@ -79,13 +80,17 @@ async fn everything(notes: Notes, cx: &mut AsyncApp) {
     while cx.update(|cx| backups(cx).read(cx).running) {
         cx.background_executor().timer(TICK).await;
     }
+    // a window closed now would leave half of them, which open no more
+    let hold = cx.update(|cx| hub(cx).read(cx).hold());
     let gone = cx
         .background_executor()
         .spawn(async move { delete(&notes) })
         .await;
+    drop(hold);
     cx.update(|cx| {
         if gone.is_ok() {
             settings::change(cx, |prefs| *prefs = Prefs::default());
+            updates::follow_build(cx);
             clean_opened();
         }
         hub(cx).update(cx, Hub::start_over);
