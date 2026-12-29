@@ -187,7 +187,6 @@ pub fn knot(id: impl Into<ElementId>, side: f32) -> Knot {
     }
 }
 
-#[allow(dead_code, reason = "for the lock screen and the update card")]
 impl Knot {
     /// Ties itself once, as it is first shown.
     pub fn ties(mut self) -> Self {

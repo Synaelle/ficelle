@@ -18,6 +18,7 @@ use crate::hub::{Hub, hub};
 use crate::icons::Icon;
 use crate::knot::{UNTIE, knot};
 use crate::look::{s, skin};
+use crate::motion;
 use crate::pin_pad::{PinPad, Typed};
 use crate::protecting;
 use crate::session::{Failure, Key, Notes};
@@ -682,7 +683,9 @@ impl Render for LockScreen {
             .child(mark)
             .children(body);
         let screen = card("lock-screen", 380., inside, cx).track_focus(&self.focus);
-        if self.opening && skin(cx).lively {
+        if !skin(cx).lively {
+            screen.into_any_element()
+        } else if self.opening {
             let fades = gpui_kit::Animation::new(UNTIE);
             screen
                 .with_animation("opening", fades, |this, at| {
@@ -690,7 +693,7 @@ impl Render for LockScreen {
                 })
                 .into_any_element()
         } else {
-            screen.into_any_element()
+            motion::arrives(screen, "comes", motion::LOCKED, cx).into_any_element()
         }
     }
 }

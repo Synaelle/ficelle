@@ -13,20 +13,32 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Entity, EventEmitter, Focusable, Hsla, KeyDownEvent,
     MouseButton, MouseDownEvent, Pixels, Point, Role, ScrollHandle, SharedString, Subscription,
-    TestSupportExt as _, Window, div, prelude::*, px, rgb,
+    Task, TestSupportExt as _, Window, div, prelude::*, px, rgb,
 };
 
 use crate::dialogs::{ask, ask_text};
 use crate::folder_window;
 use crate::hub::{Hub, hub};
 use crate::icons::{Icon, icon};
-use crate::look::{s, skin};
+use crate::look::{s, scaled, skin};
 use crate::menus::{self, Item, row};
+use crate::motion;
 use crate::settings::Scope;
 use crate::settings_window;
 use crate::text::{count, fill, t};
 use crate::ui::{Seen, boxed_field, icon_button, placed, ringed};
 use crate::workspace::{Workspace, depth, key, leaf, parent, path_said, within};
+
+/// The height of a row.
+const FOLDER: f32 = 32.;
+
+/// A folder that opens or closes just now.
+struct Folding {
+    turn: usize,
+    folder: String,
+    opens: bool,
+    _over: Task<()>,
+}
 
 /// A note on its way from the list.
 #[derive(Clone)]
@@ -92,6 +104,7 @@ pub struct Sidebar {
     workspace: Entity<Workspace>,
     /// The folders whose own are put away, by key.
     folded: HashSet<String>,
+    folding: Option<Folding>,
     naming: Option<Naming>,
     scroll: ScrollHandle,
     /// It is over the list, in a window with no room for both.
@@ -191,6 +204,7 @@ impl Sidebar {
         Self {
             workspace,
             folded: HashSet::new(),
+            folding: None,
             naming: None,
             scroll: ScrollHandle::new(),
             over: false,
@@ -285,7 +299,7 @@ impl Sidebar {
             .flex()
             .items_center()
             .gap(s(8.))
-            .h(s(32.))
+            .h(s(FOLDER))
             .px(s(8.))
             .min_w_0()
             .rounded(s(4.))
@@ -337,23 +351,87 @@ impl Sidebar {
             .child(div().flex_1().truncate().child(t(name)))
     }
 
-    /// The folders in sight, those put away left out.
+    /// The folders in sight, those put away left out. What a folder that
+    /// closes just now held is still there.
     fn shown(&self, cx: &App) -> Vec<Tag> {
         let tags = self.workspace.read(cx).tags.clone();
         let mut hidden: Option<String> = None;
+        let closing = self.folding.as_ref().filter(|folding| !folding.opens);
         tags.iter()
             .filter(|tag| {
                 if hidden.as_ref().is_some_and(|over| within(&tag.name, over)) {
                     return false;
                 }
-                hidden = self
-                    .folded
-                    .contains(&key(&tag.name))
-                    .then(|| tag.name.clone());
+                let own = key(&tag.name);
+                let closes = closing.is_some_and(|folding| folding.folder == own);
+                hidden = (self.folded.contains(&own) && !closes).then(|| tag.name.clone());
                 true
             })
             .cloned()
             .collect()
+    }
+
+    /// Opens a folder or puts away what it holds.
+    fn fold(&mut self, folder: &str, cx: &mut Context<Self>) {
+        let opens = self.folded.remove(folder);
+        if !opens {
+            self.folded.insert(folder.to_owned());
+        }
+        cx.notify();
+        if !skin(cx).lively {
+            return;
+        }
+        self.folding = Some(Folding {
+            turn: motion::turn(),
+            folder: folder.to_owned(),
+            opens,
+            _over: cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(motion::FOLDS).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.folding = None;
+                    cx.notify();
+                });
+            }),
+        });
+    }
+
+    /// The rows of the folders. Those in the one that opens or closes are in
+    /// a box that grows or shrinks.
+    fn folders(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let holding = self.workspace.read(cx).holding();
+        let mut rows = Vec::new();
+        let mut inside = Vec::new();
+        let mut at = 0;
+        for tag in self.shown(cx) {
+            let own = key(&tag.name);
+            let row = self.folder(&tag, holding.contains(&own), cx);
+            let folding = self.folding.as_ref().map(|folding| folding.folder.as_str());
+            if folding == Some(own.as_str()) {
+                rows.push(row);
+                at = rows.len();
+            } else if folding.is_some_and(|folder| within(&own, folder)) {
+                inside.push(row);
+            } else {
+                rows.push(row);
+            }
+        }
+        if let Some(folding) = self.folding.as_ref().filter(|_| !inside.is_empty()) {
+            #[expect(clippy::cast_precision_loss, reason = "folders are few")]
+            let high = (scaled(FOLDER, cx) + px(1.)) * inside.len() as f32 - px(1.);
+            let held = div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(1.))
+                .overflow_hidden()
+                .children(inside);
+            let name = ("folds", folding.turn);
+            rows.insert(
+                at,
+                motion::folds(held, name, high, folding.opens).into_any_element(),
+            );
+        }
+        rows
     }
 
     fn folder(&self, tag: &Tag, holds: bool, cx: &Context<Self>) -> AnyElement {
@@ -368,18 +446,17 @@ impl Sidebar {
             } else {
                 t("folders.expand")
             };
-            let arrow = if open { Icon::Down } else { Icon::Right };
-            icon_button(SharedString::from(format!("fold-{}", tag.id)), arrow, name)
-                .small(16., 12.)
-                .open(open)
-                .plain()
-                .on_press(cx.listener(move |this, _, _, cx| {
-                    if !this.folded.remove(&own_key) {
-                        this.folded.insert(own_key.clone());
-                    }
-                    cx.notify();
-                }))
-                .into_any_element()
+            icon_button(
+                SharedString::from(format!("fold-{}", tag.id)),
+                Icon::Right,
+                name,
+            )
+            .small(16., 12.)
+            .open(open)
+            .folds()
+            .plain()
+            .on_press(cx.listener(move |this, _, _, cx| this.fold(&own_key, cx)))
+            .into_any_element()
         } else {
             div().flex_none().w(s(16.)).into_any_element()
         };
@@ -505,12 +582,7 @@ pub fn menu_key(event: &KeyDownEvent) -> bool {
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = skin(cx).clone();
-        let holding = self.workspace.read(cx).holding();
-        let folders: Vec<_> = self
-            .shown(cx)
-            .iter()
-            .map(|tag| self.folder(tag, holding.contains(&key(&tag.name)), cx))
-            .collect();
+        let folders = self.folders(cx);
         let any = !folders.is_empty();
         let adding = self
             .naming

@@ -17,6 +17,7 @@ use gpui_kit::{
 
 use crate::icons::{Icon, icon};
 use crate::look::{s, skin};
+use crate::motion;
 
 /// An element with a name of its own, which a test build can find.
 pub type Seen = ObservedElement<Stateful<Div>>;
@@ -54,6 +55,7 @@ pub struct IconButton {
     accent: bool,
     disabled: bool,
     keeps_focus: bool,
+    folds: bool,
     plain: bool,
     press: Option<Press>,
     unfold: Option<Unfold>,
@@ -76,6 +78,7 @@ pub fn icon_button(
         accent: false,
         disabled: false,
         keeps_focus: false,
+        folds: false,
         plain: false,
         press: None,
         unfold: None,
@@ -116,6 +119,12 @@ impl IconButton {
         self
     }
 
+    /// Its arrow, which points right, turns down as it opens.
+    pub fn folds(mut self) -> Self {
+        self.folds = true;
+        self
+    }
+
     /// With no look of its own while it is open.
     pub fn plain(mut self) -> Self {
         self.plain = true;
@@ -147,9 +156,10 @@ impl IconButton {
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id.clone();
         let look = skin(cx);
-        let (raised, text) = (look.raised, look.text);
+        let (raised, text, lively) = (look.raised, look.text, look.lively);
         let color = if self.lit == Some(true) || self.accent {
             look.link
         } else {
@@ -181,24 +191,42 @@ impl RenderOnce for IconButton {
             .border_1()
             .border_color(gpui_kit::transparent_black())
             .text_color(color)
-            .child(icon(self.icon, s(self.size)))
+            .child({
+                let own = icon(self.icon, s(self.size));
+                if self.folds {
+                    own.turned("arrow", self.open == Some(true))
+                } else {
+                    own
+                }
+            })
             .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx));
         if self.disabled {
             return button.opacity(0.5).a11y_disabled(true);
         }
         let lit = self.lit == Some(true) || self.accent;
+        let open = self.open == Some(true);
         let (place, button) = placed(button);
         let button = ringed(button, cx)
             .tab_index(0)
             .cursor_pointer()
-            .when(self.open == Some(true) && !self.plain, |this| {
-                this.bg(raised).text_color(text)
+            .when(open && !self.plain, |this| this.bg(raised).text_color(text))
+            .map(|this| {
+                if lively {
+                    let (touch, watched) = motion::touch(&id, window, cx);
+                    let open = open && !self.plain;
+                    let this = watched(this).opacity(1. - 0.3 * touch.held);
+                    let to = if lit { color } else { text };
+                    return this.when(!open, |this| {
+                        this.bg(raised.opacity(raised.a * touch.over))
+                            .text_color(motion::between(color, to, touch.over))
+                    });
+                }
+                this.hover(|this| {
+                    let this = this.bg(raised);
+                    if lit { this } else { this.text_color(text) }
+                })
+                .active(|this| this.opacity(0.7))
             })
-            .hover(|this| {
-                let this = this.bg(raised);
-                if lit { this } else { this.text_color(text) }
-            })
-            .active(|this| this.opacity(0.7))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 if keeps_focus {
                     window.prevent_default();
@@ -315,7 +343,8 @@ impl TextButton {
 }
 
 impl RenderOnce for TextButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id.clone();
         let look = skin(cx).clone();
         let primary = self.primary;
         let (bg, edge, text) = if primary {
@@ -377,14 +406,22 @@ impl RenderOnce for TextButton {
                 None => this.tab_index(self.tab),
             })
             .cursor_pointer()
-            .hover(|this| {
-                if primary {
-                    this.bg(look.accent_pressed)
+            .map(|this| {
+                let (bg_over, line_over) = if primary {
+                    (look.accent_pressed, edge)
                 } else {
-                    this.bg(look.control_hover).border_color(edge_hover)
+                    (look.control_hover, edge_hover)
+                };
+                if look.lively {
+                    let (touch, watched) = motion::touch(&id, window, cx);
+                    return watched(this)
+                        .bg(motion::between(bg, bg_over, touch.over))
+                        .border_color(motion::between(edge, line_over, touch.over))
+                        .opacity(1. - 0.2 * touch.held);
                 }
+                this.hover(|this| this.bg(bg_over).border_color(line_over))
+                    .active(|this| this.opacity(0.8))
             })
-            .active(|this| this.opacity(0.8))
             .focus_visible(|this| this.border_color(ring))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         match self.press {

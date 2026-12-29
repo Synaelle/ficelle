@@ -4,20 +4,20 @@
 //! controls at the end of a row.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::base::{A11yDisabledExt as _, Radio, RadioGroup};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    Entity, FontWeight, Hsla, KeyDownEvent, MouseButton, Role, SharedString, Subscription,
-    TestSupportExt as _, Toggled, Window, div, ease_out_quint, prelude::*, px,
+    AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, Entity,
+    FontWeight, Hsla, KeyDownEvent, MouseButton, Role, SharedString, Subscription, TestSupportExt as _,
+    Toggled, Window, div, prelude::*, px,
 };
 
 use crate::errors::{Shown, shown};
 use crate::icons::{Icon, icon};
 use crate::look::{s, skin};
 use crate::menus;
+use crate::motion;
 use crate::session::Failure;
 use crate::text::{fill, t};
 use crate::ui::{Seen, boxed_field, icon_button, placed};
@@ -393,7 +393,7 @@ impl RenderOnce for Switch {
             let from = SLIDE - to;
             knob.with_animation(
                 if on { "on" } else { "off" },
-                Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
+                motion::flips(),
                 move |this, part| this.left(s(from + (to - from) * part)),
             )
             .into_any_element()

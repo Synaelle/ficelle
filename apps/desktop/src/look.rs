@@ -15,6 +15,7 @@ use serde_json::json;
 
 use crate::fonts::{self, Families};
 use crate::hub::{Hub, hub};
+use crate::motion;
 use crate::settings::{Mode, Prefs, prefs};
 use crate::text::{speak, t};
 
@@ -182,7 +183,12 @@ pub fn apply(cx: &mut App) {
     };
     let families = fonts::dressed(families, &prefs, cx);
     let config = config(&palette, &families, &prefs);
-    Theme::update(cx, |kit| kit.apply_config(&Rc::new(config)));
+    Theme::update(cx, |kit| {
+        kit.apply_config(&Rc::new(config));
+        kit.motion.duration_normal = motion::DIALOG;
+        kit.motion.distance_short = rems(10. / 16.);
+        kit.motion.easing_enter = motion::easing();
+    });
     cx.set_global(dressed(&palette, &families, &prefs, still));
     cx.refresh_windows();
 }

@@ -13,7 +13,8 @@ use gpui_kit::{
 };
 
 use crate::icons::Icon;
-use crate::look::{s, scaled};
+use crate::look::{s, scaled, skin};
+use crate::motion;
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -102,6 +103,8 @@ enum Shown {
 }
 
 struct Open {
+    /// Another one for each menu that is opened.
+    turn: usize,
     window: WindowId,
     /// What it is the menu of, to mark that meanwhile.
     of: SharedString,
@@ -114,6 +117,12 @@ struct Open {
 
 #[derive(Default)]
 struct Menus(Option<Open>);
+
+/// The menu that was closed a moment ago, which fades.
+#[derive(Default)]
+struct Leaving(Option<Open>);
+
+impl Global for Leaving {}
 
 impl Global for Menus {}
 
@@ -176,11 +185,13 @@ fn show(
         let menus = cx.default_global::<Menus>();
         let own = menus.0.as_ref().map(|open| &open.shown);
         if matches!(own, Some(Shown::Menu(menu, _)) if *menu == closing) {
-            menus.0 = None;
+            let closed = menus.0.take();
+            leave(closed, window, cx);
         }
         window.refresh();
     });
     cx.default_global::<Menus>().0 = Some(Open {
+        turn: motion::turn(),
         window: id,
         of,
         shown: Shown::Menu(menu, closed),
@@ -203,6 +214,7 @@ pub fn open_panel(
     let before = window.focused(cx);
     let id = window.window_handle().window_id();
     cx.default_global::<Menus>().0 = Some(Open {
+        turn: motion::turn(),
         window: id,
         of: of.into(),
         shown: Shown::Panel(view),
@@ -217,11 +229,29 @@ pub fn open_panel(
 /// Closes what is open, and gives the keys back to what had them.
 pub fn close(window: &mut Window, cx: &mut App) {
     if let Some(open) = cx.default_global::<Menus>().0.take() {
-        if let Some(before) = open.before {
+        if let Some(before) = &open.before {
             before.focus(window, cx);
         }
+        leave(Some(open), window, cx);
         window.refresh();
     }
+}
+
+/// Shows a closed menu a moment longer, as it fades.
+fn leave(closed: Option<Open>, window: &Window, cx: &mut App) {
+    if !skin(cx).lively {
+        return;
+    }
+    cx.set_global(Leaving(closed));
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor().timer(motion::LEAVES).await;
+            let _ = cx.update(|window, cx| {
+                cx.set_global(Leaving(None));
+                window.refresh();
+            });
+        })
+        .detach();
 }
 
 fn filled(
@@ -250,25 +280,59 @@ fn filled(
     menu
 }
 
-/// The menu open in this window, over everything.
+/// The menu open in this window, over everything, and the one before it as it
+/// fades.
 pub fn layer(window: &Window, cx: &App) -> Option<impl IntoElement> {
     let id = window.window_handle().window_id();
-    let menus = cx.try_global::<Menus>()?;
-    let open = menus.0.as_ref().filter(|open| open.window == id)?;
-    let menu = div().text_size(s(14.)).map(|this| match &open.shown {
-        Shown::Menu(menu, _) => this.child(menu.clone()),
-        Shown::Panel(view) => this.child(
-            div()
-                .occlude()
-                .on_mouse_down_out(|_, window, cx| close(window, cx))
-                .child(view.clone()),
-        ),
-    });
+    let own = |open: &&Open| open.window == id;
+    let open = cx.try_global::<Menus>();
+    let open = open.and_then(|menus| menus.0.as_ref()).filter(own);
+    let leaving = cx.try_global::<Leaving>();
+    let leaving = leaving.and_then(|menus| menus.0.as_ref()).filter(own);
+    if open.is_none() && leaving.is_none() {
+        return None;
+    }
+    Some(
+        div()
+            .children(leaving.map(|open| {
+                let menu = div()
+                    .relative()
+                    .text_size(s(14.))
+                    .child(match &open.shown {
+                        Shown::Menu(menu, _) => menu.clone().into_any_element(),
+                        Shown::Panel(view) => view.clone().into_any_element(),
+                    })
+                    // nothing in it can be pressed any more
+                    .child(div().absolute().inset_0().occlude());
+                over_all(
+                    open,
+                    motion::fades(menu, ("closed", open.turn), motion::LEAVES),
+                )
+            }))
+            .children(open.map(|open| {
+                let menu = div().text_size(s(14.)).map(|this| match &open.shown {
+                    Shown::Menu(menu, _) => this.child(menu.clone()),
+                    Shown::Panel(view) => this.child(
+                        div()
+                            .occlude()
+                            .on_mouse_down_out(|_, window, cx| close(window, cx))
+                            .child(view.clone()),
+                    ),
+                });
+                over_all(
+                    open,
+                    motion::arrives(menu, ("menu", open.turn), motion::MENU, cx),
+                )
+            })),
+    )
+}
+
+fn over_all(open: &Open, menu: impl IntoElement) -> impl IntoElement {
     let placed = anchored()
         .position(open.at)
         .anchor(open.anchor)
         .snap_to_window_with_margin(px(4.))
         .child(menu);
     // over the settings and the other windows over the window too
-    Some(deferred(placed).with_priority(TOP_PRIORITY - 1))
+    deferred(placed).with_priority(TOP_PRIORITY - 1)
 }

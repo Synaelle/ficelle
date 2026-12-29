@@ -30,6 +30,7 @@ use crate::dialogs::dressed;
 use crate::icons::{Icon, icon};
 use crate::look::{Skin, s, scaled, skin};
 use crate::menus;
+use crate::motion;
 use crate::settings::{self, prefs};
 use crate::text::t;
 use crate::ui::{icon_button, ringed, search_field};
@@ -464,7 +465,7 @@ impl SettingsWindow {
             })
     }
 
-    fn body(&self, inset: f32) -> impl IntoElement + use<> {
+    fn body(&self, inset: f32, cx: &App) -> impl IntoElement + use<> {
         div()
             .relative()
             .flex_1()
@@ -476,7 +477,12 @@ impl SettingsWindow {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .child(div().px(s(inset)).pb(s(24.)).child(self.page.clone())),
+                    .child(motion::arrives(
+                        div().px(s(inset)).pb(s(24.)).child(self.page.clone()),
+                        self.section.name(),
+                        motion::PAGE,
+                        cx,
+                    )),
             )
             .vertical_scrollbar(&self.scroll)
     }
@@ -507,7 +513,7 @@ impl Render for SettingsWindow {
             return base.child(if self.inside {
                 column
                     .child(self.header(self.section.name(), true, 16., cx))
-                    .child(self.body(16.))
+                    .child(self.body(16., cx))
             } else {
                 column
                     .child(self.header(t("settings.title"), false, 16., cx))
@@ -540,7 +546,7 @@ impl Render for SettingsWindow {
                 .flex()
                 .flex_col()
                 .child(self.header(self.section.name(), false, 24., cx))
-                .child(self.body(24.)),
+                .child(self.body(24., cx)),
         )
     }
 }

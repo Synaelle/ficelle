@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::dialog::Dialog;
+use gpui_kit::component::dialog::{Dialog, DialogEntrance};
 use gpui_kit::component::input::{InputEvent, InputState, SelectAll};
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Entity, Focusable, FontWeight, Pixels, Role, SharedString,
@@ -22,6 +22,7 @@ use crate::ui::{boxed_field, button, icon_button};
 pub fn dressed(dialog: Dialog, width: f32, cx: &App) -> Dialog {
     let look = skin(cx);
     dialog
+        .entrance(DialogEntrance::FadeSlide)
         .w(scaled(width, cx))
         .p(scaled(24., cx))
         .bg(look.surface)

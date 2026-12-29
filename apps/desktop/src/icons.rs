@@ -6,9 +6,11 @@ use std::borrow::Cow;
 use std::f32::consts::PI;
 
 use gpui_kit::{
-    AssetSource, IntoElement, Rems, RenderOnce, SharedString, Transformation, Window, prelude::*,
-    radians, svg,
+    AssetSource, ElementId, Hsla, IntoElement, Rems, RenderOnce, SharedString, Svg, Transformation,
+    Window, prelude::*, radians, svg,
 };
+
+use crate::motion;
 
 macro_rules! icons {
     ($($name:ident = $file:literal,)*) => {
@@ -92,6 +94,7 @@ icons! {
     Type = "type",
     Up = "chevron-down",
     Warning = "triangle-alert",
+    Window = "app-window",
 }
 
 /// Gives the ready-made controls the icons they draw.
@@ -122,21 +125,45 @@ impl AssetSource for Icons {
 pub struct Drawn {
     icon: Icon,
     size: Rems,
+    /// The name of an arrow that turns down, and whether it is.
+    turned: Option<(ElementId, bool)>,
 }
 
 pub fn icon(icon: Icon, size: Rems) -> Drawn {
-    Drawn { icon, size }
+    Drawn {
+        icon,
+        size,
+        turned: None,
+    }
 }
 
-impl RenderOnce for Drawn {
-    fn render(self, window: &mut Window, _: &mut gpui_kit::App) -> impl IntoElement {
+impl Drawn {
+    /// The arrow of something that folds: it points down when that is open,
+    /// and turns there.
+    pub fn turned(mut self, id: impl Into<ElementId>, open: bool) -> Self {
+        self.turned = Some((id.into(), open));
+        self
+    }
+
+    /// The picture itself, for what moves it.
+    pub fn svg(self, color: Hsla) -> Svg {
         svg()
             .data(self.icon.data())
             .size(self.size)
             .flex_none()
-            .when(self.icon == Icon::Up, |this| {
-                this.with_transformation(Transformation::rotate(radians(PI)))
-            })
-            .text_color(window.text_style().color)
+            .text_color(color)
+    }
+}
+
+impl RenderOnce for Drawn {
+    fn render(mut self, window: &mut Window, cx: &mut gpui_kit::App) -> impl IntoElement {
+        let up = self.icon == Icon::Up;
+        let color = window.text_style().color;
+        if let Some((id, open)) = self.turned.take() {
+            return motion::turned(self.svg(color), id, open, window, cx);
+        }
+        self.svg(color).when(up, |this| {
+            this.with_transformation(Transformation::rotate(radians(PI)))
+        })
     }
 }
