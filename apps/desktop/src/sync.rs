@@ -21,7 +21,7 @@ pub mod settings;
 pub mod sign_in;
 pub mod state;
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 use app_core::store::{Store, Tokens};
@@ -555,7 +555,15 @@ fn wire(sync: &Sync) -> Result<Wire<'_>, SyncError> {
         api: Api::new(&link.server),
         tokens,
         sync,
+        encrypted: is_encrypted(sync)?,
+        copying: None,
     })
+}
+
+fn is_encrypted(sync: &Sync) -> Result<bool, RemoteError> {
+    sync.notes
+        .quietly(|s| Ok(s.vault.is_encrypted()))
+        .map_err(|_| RemoteError::Offline("the notes are locked".into()))
 }
 
 /// Compares this device's clock with the server's before a round: a clock
@@ -602,6 +610,22 @@ struct Wire<'a> {
     api: Api,
     tokens: Tokens,
     sync: &'a Sync,
+    /// Whether the notes were as this was made, see [`Wire::unchanged`].
+    encrypted: bool,
+    /// Kept while a file comes in: the notes are not encrypted meanwhile.
+    copying: Option<RwLockReadGuard<'a, ()>>,
+}
+
+impl Wire<'_> {
+    /// Fails once the notes locked or were encrypted since this was made: the
+    /// shelf a pass has then reads and writes files the way they were.
+    fn unchanged(&self) -> Result<(), FileError> {
+        if is_encrypted(self.sync)? == self.encrypted {
+            Ok(())
+        } else {
+            Err(RemoteError::Offline("the notes were encrypted meanwhile".into()).into())
+        }
+    }
 }
 
 fn remote_error(err: HttpError) -> RemoteError {
@@ -774,6 +798,7 @@ impl Remote for Wire<'_> {
         address: &str,
         part: FilePart<'_>,
     ) -> Result<app_protocol::files::FileState, FileError> {
+        self.unchanged()?;
         let path = format!("/sync/files/{address}");
         let headers = files::part_headers(&part);
         files::answer(
@@ -782,6 +807,10 @@ impl Remote for Wire<'_> {
     }
 
     fn get_file(&mut self, address: &str) -> Result<Box<dyn std::io::Read + Send>, FileError> {
+        // what waits to encrypt the notes goes first, between two files
+        self.copying = None;
+        self.copying = Some(self.sync.notes.copying());
+        self.unchanged()?;
         let path = format!("/sync/files/{address}");
         match self.api.get_stream(&path, &self.tokens.access) {
             Err(HttpError::Api { status: 401, .. }) => {
@@ -802,6 +831,7 @@ impl Remote for Wire<'_> {
     }
 
     fn release_file(&mut self, address: &str, head: i64) -> Result<bool, FileError> {
+        self.copying = None;
         let path = format!("/sync/files/{address}?head={head}");
         match self.file_call(|api, token| api.delete(&path, Some(token))) {
             Ok(_) => Ok(true),

@@ -138,6 +138,8 @@ fn after_round(sync: &Sync, wire: &mut super::Wire<'_>) -> Result<bool, SyncErro
         AUTO_FETCH,
         &mut Shown::new(sync),
     )?;
+    // or the clean up takes the last file for one still on its way
+    wire.copying = None;
     clean_when_due(sync);
     Ok(done.fetched > 0)
 }
@@ -166,11 +168,12 @@ fn clean_when_due(sync: &Sync) {
 
 /// Fetches a file a note uses from the server, now.
 pub(super) fn fetch(sync: &Sync, sha256: &str) -> Result<(), Failure> {
-    let blobs = sync.notes.quietly(|s| Ok(s.blobs.clone()))?;
     let mut remote = wire(sync).map_err(|e| match e {
         SyncError::Remote(RemoteError::SignedOut) => Failure::new("signedOut", "sign in again"),
         e => Failure::new("offline", e.to_string()),
     })?;
+    // after the wire: it tells whether they were encrypted since
+    let blobs = sync.notes.quietly(|s| Ok(s.blobs.clone()))?;
     let mut shown = Shown::new(sync);
     app_core::sync::files::fetch(&Vault(sync), &blobs, &mut remote, sha256, &mut shown).map_err(
         |e| match e {
@@ -182,4 +185,56 @@ pub(super) fn fetch(sync: &Sync, sha256: &str) -> Result<(), Failure> {
             FileError::Refused(why) => Failure::new("refused", why),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::store::{NewLink, Tokens};
+    use app_core::sync::engine::Remote;
+    use app_protocol::e2ee::AccountKind;
+
+    use super::*;
+    use crate::protecting::encrypt;
+    use crate::session::open;
+
+    #[test]
+    fn a_pass_ends_when_the_notes_are_encrypted_under_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = open(dir.path()).unwrap();
+        let link = NewLink {
+            // nothing listens there
+            server: "http://127.0.0.1:9".into(),
+            account_id: "a".into(),
+            username: "ann".into(),
+            kind: AccountKind::Standard,
+            master_key: None,
+            device_id: "d".into(),
+            tokens: Tokens {
+                access: "a".into(),
+                access_expires_at: i64::MAX,
+                refresh: "r".into(),
+                refresh_expires_at: i64::MAX,
+            },
+        };
+        notes.with(|s| s.store.sync_set_link(&link)).unwrap();
+        let sync = Sync::new(notes.clone(), async_channel::unbounded().0);
+        let mut remote = wire(&sync).unwrap();
+        let sent = |remote: &mut super::super::Wire<'_>| {
+            let part = FilePart {
+                start: 0,
+                total: 1,
+                bytes: b"a",
+                declared: None,
+            };
+            let sent = remote.put_file("a", part).unwrap_err().to_string();
+            let fetched = remote.get_file("a").err().unwrap().to_string();
+            remote.copying = None;
+            [sent, fetched].map(|why| why.contains("encrypted meanwhile"))
+        };
+        assert_eq!(sent(&mut remote), [false, false]);
+        encrypt(&notes, "cedar").unwrap();
+        assert_eq!(sent(&mut remote), [true, true]);
+        // the next one has them as they are
+        assert_eq!(sent(&mut wire(&sync).unwrap()), [false, false]);
+    }
 }
