@@ -159,6 +159,7 @@ if (portable) {
     folder,
     `${brand.displayName}_${preview ? 'preview' : version}_x64_portable.exe`,
   )
-  copyFileSync(join(root, 'target/release', `${brand.slug}.exe`), file)
+  const slug = preview ? brand.preview.slug : brand.slug
+  copyFileSync(join(root, 'target/release', `${slug}.exe`), file)
   console.log(`portable exe: ${file}`)
 }
