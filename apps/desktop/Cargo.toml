@@ -12,6 +12,8 @@ app-brand.workspace = true
 app-core.workspace = true
 app-editor = { path = "../../crates/editor" }
 app-protocol.workspace = true
+# reads the exports of other apps
+app-import = { path = "../../crates/import" }
 app-spell = { path = "../../crates/spell" }
 # reads what a browser or Word copied, which GPUI does not give
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
