@@ -30,7 +30,7 @@ serde_json.workspace = true
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 # the version the core reads zips with
-zip = { version = "=9.6.1", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2"] }
 
 [lints]
 workspace = true
