@@ -498,7 +498,7 @@ dependencies = [
  "html5ever 0.27.0",
  "jiff 1.1.1",
  "markup5ever_rcdom",
- "md5 0.7.0",
+ "md5 0.8.1",
  "regex",
  "roxmltree",
  "serde",
