@@ -66,7 +66,7 @@ winsafe = { version = "0.0.29", features = ["advapi", "user"] }
 
 # the shortcut of the quick note on X11 and Windows
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
-global-hotkey = { version = "0.8.0", default-features = false }
+global-hotkey = { version = "0.11.0", default-features = false }
 
 # all but the features of ashpd are in the build already, with GPUI Kit
 [target.'cfg(target_os = "linux")'.dependencies]
