@@ -2737,7 +2737,7 @@ dependencies = [
  "base64 0.23.1",
  "dirs 6.0.0",
  "futures-util",
- "global-hotkey",
+ "global-hotkey 0.11.0",
  "gpui-kit",
  "image",
  "jiff 1.1.1",
@@ -4144,6 +4144,25 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "once_cell",
  "serde",
+ "thiserror 2.0.21",
+ "windows-sys 0.59.0",
+ "x11rb",
+ "xkeysym",
+]
+
+[[package]]
+name = "global-hotkey"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ef08e1e37be25fe8a8b8b1c45ef91227786d735e909b3fb7e37080caeca69ef"
+dependencies = [
+ "block2 0.6.2",
+ "crossbeam-channel",
+ "keyboard-types 0.8.3",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "once_cell",
  "thiserror 2.0.21",
  "windows-sys 0.59.0",
  "x11rb",
@@ -11337,7 +11356,7 @@ version = "2.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93ff17919fe09852d269bd37b1d3d2e993b9dbb514afe7acbf3346c1d3627e2d"
 dependencies = [
- "global-hotkey",
+ "global-hotkey 0.8.0",
  "log",
  "serde",
  "serde_json",
