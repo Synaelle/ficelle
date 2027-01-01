@@ -14,7 +14,7 @@ app-editor = { path = "../editor" }
 app-protocol.workspace = true
 base64 = "0.23.1"
 # reads pages as a browser does, however broken. The versions GPUI Kit brings
-html5ever = "0.27.0"
+html5ever = "0.39.0"
 markup5ever_rcdom = "0.3.0"
 # the time zone of the system, for dates that name none
 jiff = "1.1.1"
