@@ -19,7 +19,7 @@ markup5ever_rcdom = "0.3.0"
 # the time zone of the system, for dates that name none
 jiff = "1.1.1"
 # Evernote names a note's files by their MD5. The version Loro brings
-md5 = "0.7.0"
+md5 = "0.8.1"
 regex = "1.13.1"
 # XML, for Evernote, outlines and Tomboy
 roxmltree = "0.21.3"
