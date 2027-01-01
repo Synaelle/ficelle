@@ -13,7 +13,7 @@ publish.workspace = true
 missing_lints_inheritance = "allow"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Security",
