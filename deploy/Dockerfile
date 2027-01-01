@@ -18,7 +18,7 @@ ARG SLUG=ficelle
 
 FROM node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446 AS node
 
-FROM rust:1.100.0-trixie@sha256:e19840879045c951c905d0eaa9887f3439c62000e429963371b376bac8d38c31 AS build
+FROM rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS build
 ARG CHANNEL=preview
 ARG COMMIT=
 ARG COMMIT_DATE=
@@ -59,7 +59,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cp -r apps/client/dist/. /out/web/; \
     node tools/fonts-mirror.mjs /out/web/fonts
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 ARG BINARY
 ARG ENV_PREFIX
 ARG SLUG
