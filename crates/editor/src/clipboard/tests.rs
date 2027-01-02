@@ -78,7 +78,7 @@ fn word_with_its_lists() {
         "<!--EndFragment--></body></html>",
     ]
     .concat();
-    let note = "For **Monday**\n\n\n\n- posts\n  - cedar\n- gates\n\nThen\n\n1. dig\n2. plant";
+    let note = "For **Monday**\n\n- posts\n  - cedar\n- gates\n\nThen\n\n1. dig\n2. plant";
     assert_eq!(html(&page), note);
 }
 
@@ -106,7 +106,7 @@ fn google_docs() {
         base64,iVBO\" alt=\"unchecked\" /><p role=\"presentation\">Pay</p></li><li role=\"checkbox\" \
         aria-checked=\"true\"><p role=\"presentation\">Dig</p></li></ul><p>And</p>\
         <ul><li aria-level=\"1\"><p>one</p></li><ul><li aria-level=\"2\"><p>two</p></li></ul></ul></b>";
-    let note = "# Week\n\n***Call*** ~~Anna~~\n\n\n\n- [ ] Pay\n- [x] Dig\n\nAnd\n\n- one\n  - two";
+    let note = "# Week\n\n***Call*** ~~Anna~~\n\n- [ ] Pay\n- [x] Dig\n\nAnd\n\n- one\n  - two";
     assert_eq!(html(page), note);
 }
 
@@ -134,7 +134,7 @@ fn libreoffice() {
         align=\"left\">\nThe <u>posts</u> arrive\n<font face=\"Arial, sans-serif\"><b>Friday</b>\
         </font></p>\n<p><br/>\n\n</p>\n<ul>\n\t<li><p>cedar</p></li>\n\t<li><p>oak</p></li>\n</ul>\n\
         </body>\n</html>";
-    let note = "The <u>posts</u> arrive **Friday**\n\n\n\n- cedar\n- oak";
+    let note = "The <u>posts</u> arrive **Friday**\n\n- cedar\n- oak";
     assert_eq!(html(page), note);
 }
 
@@ -161,8 +161,8 @@ fn gmail() {
         </div><div>Marc</div></div><img src=\"https://t.example/p.gif\" width=\"1\" height=\"1\">\
         <br><blockquote class=\"gmail_quote\"><div>When?<br><br>Anna \
         <img data-emoji=\"🌱\" alt=\"🌱\" src=\"https://fonts.example/1.png\"></div></blockquote>";
-    let note = "Hi Anna,\n\n\n\nThe posts arrive\u{a0}**Friday**.\n\nMarc\n\n\n\n\
-        > When?\n>\n>\n>\n> Anna 🌱";
+    let note = "Hi Anna,\n\nThe posts arrive\u{a0}**Friday**.\n\nMarc\n\n\
+        > When?\n>\n> Anna 🌱";
     assert_eq!(html(page), note);
 }
 
@@ -276,7 +276,7 @@ fn signs_that_were_words_stay_words() {
 fn lists_that_touch_stay_apart() {
     assert_eq!(
         html("<ul><li>a</li></ul><br><ul><li>b</li></ul>"),
-        "- a\n\n\n\n* b"
+        "- a\n\n* b"
     );
     assert_eq!(
         html("<ol><li>a</li></ol><ol start=2><li>b</li></ol>"),
@@ -305,32 +305,32 @@ fn a_copy_from_a_note() {
 fn empty_lines_come_from_the_text_beside() {
     let page = "<p>One</p><p>Two</p><ul><li>a</li><li>b</li></ul><p></p><p>Three</p>";
     let with = |plain| from_html(page, Some(plain));
-    assert_eq!(with("One\nTwo\na\nb\nThree"), html(page));
+    assert_eq!(
+        with("One\nTwo\na\nb\nThree"),
+        "One\nTwo\n\n- a\n- b\n\nThree"
+    );
     assert_eq!(
         with("One\r\n\r\nTwo\r\n  • a\r\n  • b\r\n\r\n\r\nThree"),
-        "One\n\n\n\nTwo\n\n- a\n- b\n\n\n\n\n\nThree"
+        "One\n\nTwo\n\n- a\n- b\n\n\nThree"
     );
     // one the page has and the text has not is taken out
     let page = "<div>One</div><div><br></div><div>Two</div><div>Three</div>";
     assert_eq!(
         from_html(page, Some("One\nTwo\n\nThree")),
-        "One\n\nTwo\n\n\n\nThree"
+        "One\nTwo\n\nThree"
     );
 }
 
 #[test]
 fn plain_text_reads_as_it_was() {
-    assert_eq!(from_plain("Milk\r\nEggs", true), "Milk\n\nEggs");
-    assert_eq!(from_plain("a\n\nb\n", true), "a\n\n\n\nb\n\n");
+    assert_eq!(from_plain("Milk\r\nEggs"), "Milk\nEggs");
+    assert_eq!(from_plain("a\n\nb\n"), "a\n\nb\n");
+    assert_eq!(from_plain("- a\n# b\n**c**"), "\\- a\n\\# b\n\\*\\*c\\*\\*");
     assert_eq!(
-        from_plain("- a\n# b\n**c**", true),
-        "\\- a\n\n\\# b\n\n\\*\\*c\\*\\*"
+        from_plain("\tx\n  y"),
+        "\u{a0}\u{a0}\u{a0}\u{a0}x\n\u{a0}\u{a0}y"
     );
-    assert_eq!(
-        from_plain("\tx\n  y", true),
-        "\u{a0}\u{a0}\u{a0}\u{a0}x\n\n\u{a0}\u{a0}y"
-    );
-    assert_eq!(from_plain("a\nb\n\nc", false), "a\\\nb\n\nc");
+    assert_eq!(from_plain("a\nb\n\nc"), "a\nb\n\nc");
 }
 
 #[test]

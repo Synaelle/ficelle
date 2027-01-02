@@ -58,10 +58,16 @@ fn reads_what_a_note_is_made_of() {
         shape("# Title\n\nOne *two*\nthree\n\n---\n\n> quoted\n>\n> > twice\n"),
         [
             "#\"Title\"",
-            "\"One two\\nthree\"",
+            "\"\"",
+            "\"One two\"",
+            "\"three\"",
+            "\"\"",
             "---",
+            "\"\"",
             ">\"quoted\"",
-            ">>\"twice\""
+            ">\"\"",
+            ">>\"twice\"",
+            "\"\""
         ]
     );
 }
@@ -72,8 +78,11 @@ fn reads_code() {
         shape("```js\na\n\n  b\n```\n\n~~~\n~~~\n\n    in\n      deep\n\n- x\n  ```\n  y\n  ```"),
         [
             "`js\"a\\n\\n  b\"",
+            "\"\"",
             "`\"\"",
+            "\"\"",
             "`\"in\\n  deep\"",
+            "\"\"",
             "-\"x\"",
             " `\"y\""
         ]
@@ -95,6 +104,7 @@ fn reads_tables() {
             "1/1\"e|f\"",
             "2/0\"g\"",
             "2/1\"\"",
+            "\"\"",
             "\"x\""
         ]
     );
@@ -111,8 +121,11 @@ fn reads_callouts_and_sections() {
         [
             "{note}!\"Two words\"",
             "{note}\"one\"",
+            "{note}\"\"",
             "{note}-\"two\"",
+            "\"\"",
             "{my-kind}!\"\"",
+            "\"\"",
             ">\"a [!note]\""
         ]
     );
@@ -123,8 +136,10 @@ fn reads_callouts_and_sections() {
         [
             "+!\"S b\"",
             "+\"a\"",
+            "+\"\"",
             "++!\"T\"",
             "++`\"</details>\"",
+            "+\"\"",
             "+\"b\"",
             "\"c\""
         ]
@@ -135,7 +150,7 @@ fn reads_callouts_and_sections() {
 fn reads_sections_and_callouts_in_what_holds_them() {
     assert_eq!(
         shape("> <details>\n> <summary>S</summary>\n>\n> a\n>\n> </details>\n>\n> b"),
-        [">+!\"S\"", ">+\"a\"", ">\"b\""]
+        [">+!\"S\"", ">+\"a\"", ">\"\"", ">\"b\""]
     );
     assert_eq!(
         shape("- ```\n  x\n  ```\n\n  <details>\n  <summary>S</summary>\n  </details>\n\n- c"),
@@ -144,7 +159,7 @@ fn reads_sections_and_callouts_in_what_holds_them() {
     // the fence of the item closes nothing under it
     assert_eq!(
         shape("- ```\n  x\n  ```\n\n<details>\n<summary>S</summary>\n\na\n\n</details>"),
-        ["-`\"x\"", "+!\"S\"", "+\"a\""]
+        ["-`\"x\"", "\"\"", "+!\"S\"", "+\"a\""]
     );
     // the second can only be seen once the first line is not text any more
     assert_eq!(
@@ -206,7 +221,8 @@ fn reads_what_is_one_sign() {
     assert_eq!(
         shape("a[^1] [[N#H]] [[N|x]] :tada: `:tada:` \\[[N]]\n\n[^1]: the *text*"),
         [
-            "\"a[1] N \u{203a} H x \u{1f389} :tada: [[N]]\"",
+            "\"a[1] N › H x 🎉 :tada: [[N]]\"",
+            "\"\"",
             "[^1]:\"the text\""
         ]
     );
@@ -236,8 +252,10 @@ fn reads_lists() {
             "-x\"c\"",
             "-o\"d\"",
             "-\"\"",
+            "\"\"",
             "7.\"e\"",
             "8.\"f\"",
+            "\"\"",
             "--\"g\"",
             " -\"h\""
         ]
@@ -255,10 +273,13 @@ fn a_marker_alone_is_still_text() {
 #[test]
 fn keeps_empty_lines() {
     assert_eq!(shape(""), ["\"\""]);
-    assert_eq!(shape("a\n"), ["\"a\""]);
-    assert_eq!(shape("a\n\nb"), ["\"a\"", "\"b\""]);
-    assert_eq!(shape("a\n\n\n\nb\n\n"), ["\"a\"", "\"\"", "\"b\"", "\"\""]);
-    assert_eq!(shape("\n\na"), ["\"\"", "\"a\""]);
+    assert_eq!(shape("a\n"), ["\"a\"", "\"\""]);
+    assert_eq!(shape("a\n\nb"), ["\"a\"", "\"\"", "\"b\""]);
+    assert_eq!(
+        shape("a\n\n\n\nb\n\n"),
+        ["\"a\"", "\"\"", "\"\"", "\"\"", "\"b\"", "\"\"", "\"\""]
+    );
+    assert_eq!(shape("\n\na"), ["\"\"", "\"\"", "\"a\""]);
     assert_eq!(shape("a\n\n&nbsp;\n\nb"), ["\"a\"", "\"\"", "\"b\""]);
 }
 
@@ -326,10 +347,11 @@ fn a_letter_changes_only_the_markdown_of_its_row() {
             let end = row.rich.len();
             for at in [0, end] {
                 let mut edited = document.clone();
-                edited.rewrite(index, at..at, &Rich::plain("x"));
+                let typed = edited.rewrite(index, at..at, &Rich::plain("x"));
                 let lines = document.lines_of(index);
                 let after = corpus.len() - lines.end;
-                let source = edited.source();
+                // `---` right under words would make a heading of them
+                let source = edited.source().replace("___", "---");
                 assert_eq!(source[..lines.start], corpus[..lines.start], "row {index}");
                 assert_eq!(
                     source[source.len() - after..],
@@ -338,7 +360,7 @@ fn a_letter_changes_only_the_markdown_of_its_row() {
                 );
                 let text = row.rich.text();
                 let words = format!("{}x{}", &text[..at], &text[at..]);
-                assert_eq!(edited.row(index).rich.text(), words);
+                assert_eq!(edited.row(typed.row).rich.text(), words);
             }
         }
     }

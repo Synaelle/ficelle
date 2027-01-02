@@ -125,16 +125,18 @@ fn add(out: &mut Vec<Block>, block: Block) {
     out.push(block);
 }
 
-/// `blocks` as Markdown, with no line break after the last one.
-pub(super) fn written(blocks: &[Block]) -> String {
+/// `blocks` as Markdown, with no line break after the last one. With `exact`
+/// they have all their empty lines, and two with none between them are on two
+/// lines in a row where Markdown lets them.
+pub(super) fn written(blocks: &[Block], exact: bool) -> String {
     let mut out = String::new();
-    write(&mut out, blocks, "", None);
+    write(&mut out, blocks, "", None, exact);
     out
 }
 
 /// Writes `blocks`, each line after the first one starting with `indent`.
 /// `item`: they are in a list item, with this bullet or number before them.
-fn write(out: &mut String, blocks: &[Block], indent: &str, item: Option<&str>) {
+fn write(out: &mut String, blocks: &[Block], indent: &str, item: Option<&str>, exact: bool) {
     let bare = indent.trim_end();
     let mut above: Option<&Block> = None;
     // the sign of the last list, so that the next one is not taken for more
@@ -148,7 +150,9 @@ fn write(out: &mut String, blocks: &[Block], indent: &str, item: Option<&str>) {
         }
         if let Some(above) = above {
             if item.is_none() || !tight(above, block) {
-                for _ in 0..=2 * blanks {
+                let words = |block: &Block| matches!(block, Block::Words(_) | Block::Heading(..));
+                let close = exact && item.is_none() && words(above) && words(block);
+                for _ in 0..blanks.max(usize::from(!close)) {
                     out.push('\n');
                     out.push_str(bare);
                 }
@@ -173,18 +177,18 @@ fn write(out: &mut String, blocks: &[Block], indent: &str, item: Option<&str>) {
             Block::Maths(text) => lines(out, &format!("$$\n{text}\n$$"), indent),
             Block::Quote(inside) => {
                 out.push_str("> ");
-                write(out, inside, &format!("{indent}> "), None);
+                write(out, inside, &format!("{indent}> "), None, exact);
             }
             Block::List(own) => {
                 sign = Some(list(out, own, indent, sign));
             }
-            Block::Loose(loose) => write(out, &loose.item.blocks, indent, item),
+            Block::Loose(loose) => write(out, &loose.item.blocks, indent, item, exact),
             Block::Table(rows) => lines(out, &table(rows), indent),
             Block::Fold(summary, inside) => {
                 out.push_str("<details>\n<summary>");
                 out.push_str(&words(summary, Place::Heading));
                 out.push_str("</summary>\n\n");
-                write(out, inside, "", None);
+                write(out, inside, "", None, exact);
                 out.push_str("\n\n</details>");
             }
             Block::Blank => {}
@@ -250,7 +254,7 @@ fn list(out: &mut String, list: &List, indent: &str, above: Option<char>) -> cha
             out.push_str(if ticked { "[x] " } else { "[ ] " });
         }
         let indent = format!("{indent}{}", " ".repeat(marker.len() + 1));
-        write(out, &item.blocks, &indent, Some(&marker));
+        write(out, &item.blocks, &indent, Some(&marker), false);
     }
     sign
 }

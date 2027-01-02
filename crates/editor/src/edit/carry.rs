@@ -277,11 +277,11 @@ mod tests {
             "one six**two** "
         );
         assert_eq!(
-            moved("see [it](u)\n\nend", (0, 4), (0, 6), (1, 3)),
+            moved("see [it](u)\n\nend", (0, 4), (0, 6), (2, 3)),
             "see \n\nend[it](u)"
         );
         assert_eq!(
-            moved("- one\n- two\n\nend", (0, 0), (0, 3), (2, 0)),
+            moved("- one\n- two\n\nend", (0, 0), (0, 3), (3, 0)),
             "- \n- two\n\noneend"
         );
     }
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn a_list_moves_into_a_cell_as_lines() {
         assert_eq!(
-            moved("- one\n- **two**\n\n| a |\n| --- |", (0, 0), (1, 3), (2, 1)),
+            moved("- one\n- **two**\n\n| a |\n| --- |", (0, 0), (1, 3), (3, 1)),
             "- \n\n| aone<br>**two** |\n| --- |"
         );
     }
@@ -321,16 +321,16 @@ mod tests {
                 "**a** [b](c) ![d](e)\n\n```\nx\n```",
                 (0, 0),
                 (0, 7),
-                (1, 1)
+                (2, 1)
             ),
-            "```\nxa [b](c) ![d](e)\n```".replace("```\nx", "\n\n```\nx")
+            "\n\n```\nxa [b](c) ![d](e)\n```"
         );
     }
 
     #[test]
     fn a_word_of_code_moves_as_a_word() {
         assert_eq!(
-            moved("```js\nlet *a*\n```\n\nend", (0, 4), (0, 7), (1, 3)),
+            moved("```js\nlet *a*\n```\n\nend", (0, 4), (0, 7), (2, 3)),
             "```js\nlet \n```\n\nend\\*a\\*"
         );
     }
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn moved_words_are_selected() {
-        let mut editing = Editing::new("one two\n\nend");
+        let mut editing = Editing::new("one two\nend");
         editing.select(Place { row: 0, at: 0 }, Place { row: 0, at: 3 });
         assert!(editing.move_words(Place { row: 1, at: 3 }, false));
         assert_eq!(editing.selected_text(), "one");

@@ -46,6 +46,11 @@ impl Kind {
         matches!(self, Self::Paragraph | Self::Heading(_))
     }
 
+    /// Whether a line right under it is not a part of it.
+    pub(crate) fn ends_itself(self) -> bool {
+        self.text() || matches!(self, Self::Divider | Self::Code)
+    }
+
     /// Whether it is a cell of a table.
     #[must_use]
     pub fn cell(self) -> bool {
@@ -281,6 +286,14 @@ impl Row {
             self.kind,
             Kind::Paragraph | Kind::Heading(_) | Kind::Cell { .. } | Kind::Title | Kind::Summary
         )
+    }
+
+    /// Whether it shows nothing of what the note has for it.
+    pub(crate) fn held(&self) -> bool {
+        self.kind == Kind::Paragraph
+            && self.rich.is_empty()
+            && !self.inline.is_empty()
+            && !matches!(self.levels.last(), Some(Level::Item(_)))
     }
 
     /// Where `shown` is in the source, in a row shown as written.

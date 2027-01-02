@@ -289,6 +289,23 @@ impl Editing {
             .runs()
             .iter()
             .all(|(_, style)| *style == Style::default());
+        // right under words these would make a heading of them
+        let under = row.checked_sub(1).map(|above| self.document.row(above));
+        let under =
+            under.is_some_and(|above| above.kind == Kind::Paragraph && !above.rich.is_empty());
+        let line = typed.text() == "---" && here.rich.len() == at && here.item().is_none();
+        if plain && under && line {
+            self.act(Act::Other, |this| {
+                let mut draft = this.document.draft(row);
+                draft.kind = Kind::Divider;
+                draft.lines = vec!["***".to_owned()];
+                draft.rich = Rich::default();
+                this.document.redraft(row..row + 1, &[draft]);
+                this.selection = Selection::caret(Place { row, at: 0 });
+            });
+            self.turned = true;
+            return true;
+        }
         let Some(start) = start(typed.text(), here.item().is_some()).filter(|_| plain) else {
             return false;
         };

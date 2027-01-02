@@ -321,6 +321,7 @@ impl Editing {
         let before = self.selection;
         self.turned = false;
         change(self);
+        self.follow_lines();
         self.leave_open_line();
         let changes = std::mem::take(&mut self.document.changes);
         let after = self.settled_selection(self.selection);
@@ -346,6 +347,16 @@ impl Editing {
                     act,
                     raw: self.document.raw(),
                 });
+            }
+        }
+    }
+
+    /// Moves what is selected down by the empty lines that came above it to
+    /// keep rows apart.
+    fn follow_lines(&mut self) {
+        for line in std::mem::take(&mut self.document.grown) {
+            for place in [&mut self.selection.anchor, &mut self.selection.head] {
+                place.row += usize::from(place.row >= line);
             }
         }
     }
@@ -619,6 +630,8 @@ impl Editing {
             return;
         }
         self.join(start, end);
+        self.follow_lines();
+        let start = self.selection.head;
         // the items after those gone
         self.number(start.row);
         self.number(start.row + 1);
@@ -634,6 +647,10 @@ impl Editing {
         let kept = self.document.row(start.row).rich.slice(0..start.at);
         for row in start.row + 1..=end.row {
             self.unwrap(row);
+        }
+        let mut end = end;
+        for line in std::mem::take(&mut self.document.grown) {
+            end.row += usize::from(end.row >= line);
         }
         let first = self.document.row(start.row).clone();
         let last = self.document.row(end.row).clone();
@@ -714,8 +731,16 @@ impl Editing {
             return self.act(Act::Other, Self::paragraph_below);
         }
         let cell = row.kind.cell() || row.kind == Kind::Summary;
-        if row.kind != Kind::Paragraph && !cell {
+        // only an item has lines that are not rows
+        let item = matches!(row.levels.last(), Some(Level::Item(_)));
+        if !cell && row.kind != Kind::Paragraph {
             return self.enter();
+        }
+        if !cell && !item {
+            return self.act(Act::Other, |this| {
+                this.erase();
+                this.split();
+            });
         }
         let style = Style {
             code: false,
@@ -746,6 +771,11 @@ impl Editing {
 
     /// Parts the row in two at the caret.
     fn split(&mut self) {
+        self.part();
+        self.follow_lines();
+    }
+
+    fn part(&mut self) {
         if self.document.raw() {
             return self.put_raw("\n");
         }
@@ -754,10 +784,6 @@ impl Editing {
         self.selection = Selection::caret(self.nearest(Place { row, at }));
         let at = self.selection.head.at;
         let here = self.document.row(row).clone();
-        let below = Place {
-            row: row + 1,
-            at: 0,
-        };
         self.pending = None;
         match here.kind {
             Kind::Code => return self.code_line(),
@@ -777,7 +803,8 @@ impl Editing {
             level => level.is_some(),
         };
         if here.rich.is_empty() && here.kind == Kind::Paragraph && leaves {
-            return self.lift(row);
+            self.lift(row);
+            return self.leave_room(row);
         }
         let style = here.rich.style_before(at);
         let mut above = self.document.draft(row);
@@ -790,6 +817,10 @@ impl Editing {
         }
         above.say(&here.rich.slice(0..at));
         rest.say(&here.rich.slice(at..here.rich.len()));
+        let below = Place {
+            row: row + above.clone().by_line().len(),
+            at: 0,
+        };
         if matches!(rest.levels.last(), Some(Level::Item(item)) if item.marker == Marker::Note) {
             // what comes after the text of a footnote is not in it
             rest.levels.pop();
@@ -826,6 +857,26 @@ impl Editing {
             row: row + 1,
             at: 0,
         });
+        self.leave_room(row + 1);
+    }
+
+    /// Leaves an empty line over the empty one in `row` when words on it would
+    /// be more of what is above: they would go down as they are typed.
+    fn leave_room(&mut self, row: usize) {
+        self.follow_lines();
+        let here = self.document.draft(row);
+        let Some(above) = row.checked_sub(1).map(|row| self.document.draft(row)) else {
+            return;
+        };
+        let mut words = Draft::nothing(here.levels.clone());
+        words.say(&Rich::plain("a"));
+        if here.rich.is_empty() && here.kind == Kind::Paragraph && above.takes_in(&words) {
+            self.replace(row..row + 1, vec![here.clone(), here], &[]);
+            self.selection = Selection::caret(Place {
+                row: row + 1,
+                at: 0,
+            });
+        }
     }
 
     /// Adds an empty line at the end unless there is one, the caret in it: a
@@ -868,6 +919,14 @@ impl Editing {
         if to.row == head.row {
             return self.cut_words(head, to);
         }
+        let to = if !self.document.raw() && self.kept_out(head.row, to.row + 1) {
+            Place {
+                row: to.row + 1,
+                at: 0,
+            }
+        } else {
+            to
+        };
         if self.document.raw() {
             return self.act(Act::Other, |this| this.cut_raw(head, to));
         }
@@ -966,6 +1025,12 @@ impl Editing {
             }
             return;
         }
+        let table = above
+            .checked_sub(1)
+            .filter(|table| self.document.row(*table).kind.cell() && !here.rich.is_empty());
+        if let Some(table) = table.filter(|_| self.document.draft(above).blank()) {
+            return self.select_table(table);
+        }
         if self.document.row(above).kind == Kind::Divider {
             self.replace(above..row, Vec::new(), &[]);
             self.selection = Selection::caret(Place { row: above, at: 0 });
@@ -985,9 +1050,31 @@ impl Editing {
             self.selection = Selection::caret(end);
             return;
         }
+        // the empty line that keeps it out of a list goes with the way in
+        let end = above
+            .checked_sub(1)
+            .filter(|list| self.kept_out(*list, row))
+            .map_or(end, |list| Place {
+                row: list,
+                at: self.document.row(list).rich.len(),
+            });
         self.join(end, Place { row, at: 0 });
-        self.number(above);
-        self.number(row);
+        self.number(end.row);
+        self.number(end.row + 1);
+    }
+
+    /// Whether the empty line between two rows of words has to be there.
+    fn kept_out(&self, above: usize, row: usize) -> bool {
+        row < self.document.len()
+            && self.document.row(above).styled()
+            && !self.document.row(above).kind.cell()
+            && self.document.row(row).styled()
+            && !self.document.row(row).kind.cell()
+            && self.document.draft(above + 1).blank()
+            && self
+                .document
+                .draft(above)
+                .takes_in(&self.document.draft(row))
     }
 
     /// Selects the whole table that `row` is a cell of: the next key takes it

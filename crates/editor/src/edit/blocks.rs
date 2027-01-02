@@ -61,10 +61,12 @@ impl Editing {
             })
             .collect();
         let (changes, count) = (self.document.changes.len(), self.document.len());
+        let grown = self.document.grown.len();
         self.document.redraft(rows, &drafts);
-        if self.document.len() != count {
+        if self.document.len() != count + self.document.grown.len() - grown {
             // HTML left open above would take it all in
             self.document.revert(changes);
+            self.document.grown.truncate(grown);
         }
     }
 

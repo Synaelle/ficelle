@@ -91,9 +91,9 @@ mod tests {
 
     #[test]
     fn undo_leaves_what_came_from_elsewhere() {
-        let mut editing = typed("one\n\ntwo", Place { row: 1, at: 3 }, "more");
+        let mut editing = typed("one\n\ntwo", Place { row: 2, at: 3 }, "more");
         editing.take_in("zero\n\none!\n\ntwomore\n\nlast");
-        assert_eq!(editing.selection().head, Place { row: 2, at: 7 });
+        assert_eq!(editing.selection().head, Place { row: 4, at: 7 });
         assert!(editing.undo());
         assert_eq!(editing.document().source(), "zero\n\none!\n\ntwo\n\nlast");
         assert!(editing.redo());

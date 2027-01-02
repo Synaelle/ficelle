@@ -200,6 +200,8 @@ impl Editing {
                     };
                 }
                 self.document.redraft(table.clone(), &drafts);
+                // the rows are counted again right after
+                self.document.grown.clear();
                 end.row = (end.row + self.document.len())
                     .saturating_sub(count)
                     .max(start.row);

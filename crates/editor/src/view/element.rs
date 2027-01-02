@@ -622,12 +622,18 @@ impl Editor {
         } else {
             0.
         };
-        let apart = if self.look.even {
+        let lines = document.lines_above(index);
+        #[expect(clippy::cast_precision_loss, reason = "a few lines")]
+        let empty = lines as f32 * self.look.leading;
+        // words right under others are as close as their lines are
+        let under = lines == 0 && over.kind.text() && row.kind == Kind::Paragraph;
+        let close = under && (!over.rich.is_empty() || row.rich.is_empty());
+        let apart = if self.look.even || close {
             0.
         } else {
             apart(over, row, shared, self.look.leading)
         };
-        unit * (opened + closed + around.max(apart))
+        unit * (opened + closed + empty + around.max(apart))
     }
 
     pub(super) fn full_height(

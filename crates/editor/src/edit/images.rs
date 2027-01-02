@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn a_picture_moves_to_another_line() {
         assert_eq!(
-            moved("a @b\n\ntwo", Place { row: 1, at: 1 }, false),
+            moved("a @b\n\ntwo", Place { row: 2, at: 1 }, false),
             "a b\n\nt@wo"
         );
         assert_eq!(
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn a_copy_leaves_the_picture_where_it_is() {
         assert_eq!(
-            moved("a @b\n\ntwo", Place { row: 1, at: 1 }, true),
+            moved("a @b\n\ntwo", Place { row: 2, at: 1 }, true),
             "a @b\n\nt@wo"
         );
     }

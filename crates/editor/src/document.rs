@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::parse::{Block, Links, blanks, blocks_in, folds, inset, lines};
+use crate::parse::{Block, Links, Under, blanks, blocks_in, folds, inset, lines};
 use crate::rich::{AROUND, Rich, Style};
 use crate::row::{Kind, Row};
 use crate::write::{Draft, inline, later, words};
@@ -57,6 +57,9 @@ pub struct Document {
     held: bool,
     /// Its lines are shown as they are written.
     raw: bool,
+    /// The empty lines that came between rows to keep them apart, since they
+    /// were last taken.
+    pub(crate) grown: Vec<usize>,
     /// Changes since they were last taken.
     pub(crate) changes: Vec<Change>,
     /// Its lines end as Windows ends them.
@@ -78,6 +81,7 @@ impl Document {
             open_space: None,
             held: false,
             raw: false,
+            grown: Vec::new(),
             changes: Vec::new(),
         };
         document.read();
@@ -157,6 +161,23 @@ impl Document {
             .count()
     }
 
+    /// How many empty lines part a row from the one above it: those are no
+    /// rows, a list or a table needs them under it.
+    pub(crate) fn lines_above(&self, row: usize) -> usize {
+        let Some(above) = row.checked_sub(1) else {
+            return 0;
+        };
+        let (over, is) = (&self.rows[above], &self.rows[row]);
+        if self.raw || over.row.kind == Kind::Summary || over.row.kind.cell() && is.row.kind.cell()
+        {
+            return 0;
+        }
+        let from = self.lines_of(above).end + over.row.after;
+        let to = self.lines_of(row).start;
+        let gap = self.source.get(from..to).unwrap_or_default();
+        gap.matches('\n').count().saturating_sub(1)
+    }
+
     /// The end of the note.
     #[must_use]
     pub fn end(&self) -> Place {
@@ -167,25 +188,27 @@ impl Document {
         }
     }
 
-    /// Lays the rows out, with the empty lines that no block holds: past the
-    /// blank line that only parts two blocks, each two line breaks are one.
+    /// Lays the rows out, with the empty lines that no block holds.
     fn place(&mut self) {
         if self.held {
             return;
         }
         let mut rows: Vec<Placed> = Vec::with_capacity(self.rows.len() + 1);
-        let mut end: Option<usize> = None;
+        let mut end = 0;
+        let mut above: Option<Arc<Row>> = None;
         for block in &self.blocks {
-            let gap = end.unwrap_or(0)..block.range.start;
-            empty(&self.source, gap, end.is_some(), true, &mut rows);
+            let gap = end..block.range.start;
+            let under = Under::Block(&self.source[block.range.clone()]);
+            empty(&self.source, gap, above.as_deref(), under, &mut rows);
             rows.extend(block.rows.iter().map(|row| Placed {
                 base: block.range.start,
                 row: row.clone(),
             }));
-            end = Some(block.range.end);
+            end = block.range.end;
+            above = block.rows.last().cloned();
         }
-        let gap = end.unwrap_or(0)..self.source.len();
-        empty(&self.source, gap, end.is_some(), false, &mut rows);
+        let gap = end..self.source.len();
+        empty(&self.source, gap, above.as_deref(), Under::End, &mut rows);
         self.rows = rows;
         let end = if self.open_line.is_some() { "\n" } else { " " };
         if let Some(placed) = self.open_row().and_then(|row| self.rows.get_mut(row)) {
@@ -425,6 +448,14 @@ impl Document {
     /// Replaces words of one row, its lists and quotes left alone. Gives
     /// back where the new words end.
     pub(crate) fn rewrite(&mut self, index: usize, range: Range<usize>, with: &Rich) -> Place {
+        let mut place = self.rewritten_row(index, range, with);
+        for line in std::mem::take(&mut self.grown) {
+            place.row += usize::from(place.row >= line);
+        }
+        place
+    }
+
+    fn rewritten_row(&mut self, index: usize, range: Range<usize>, with: &Rich) -> Place {
         let end = range.start + with.len();
         if self.left_out(index) {
             self.fill_table(index);
@@ -511,7 +542,11 @@ impl Document {
             // a table without bars at its edges needs them all at once
             let rows = self.table(index).unwrap_or(index..index + 1);
             let mut drafts: Vec<_> = rows.clone().map(|row| self.draft(row)).collect();
-            drafts[index - rows.start].say(&whole);
+            let own = &mut drafts[index - rows.start];
+            own.say(&whole);
+            if row.rich.text().contains('\n') {
+                own.keep_together();
+            }
             self.redraft(rows, &drafts);
             return self.landed(place, &whole);
         }
@@ -520,7 +555,19 @@ impl Document {
 
     /// Where `place` of a row written as `whole` is. What stands for
     /// something can only be spelled out in some places.
-    pub(crate) fn landed(&self, place: Place, whole: &Rich) -> Place {
+    pub(crate) fn landed(&mut self, place: Place, whole: &Rich) -> Place {
+        let mut place = place;
+        for line in std::mem::take(&mut self.grown) {
+            place.row += usize::from(place.row >= line);
+        }
+        // its lines can have become rows
+        while place.at > self.rows.get(place.row).map_or(0, |is| is.row.rich.len())
+            && whole.text().contains('\n')
+            && place.row + 1 < self.len()
+        {
+            place.at -= self.row(place.row).rich.len() + 1;
+            place.row += 1;
+        }
         let text = self.rows.get(place.row).map(|is| is.row.rich.text());
         let text = text.unwrap_or_default().replace('\n', " ");
         // a space at the end is not kept everywhere
@@ -780,8 +827,14 @@ impl Document {
 }
 
 /// The empty rows in `gap` (see [`blanks`]).
-fn empty(source: &str, gap: Range<usize>, after: bool, before: bool, rows: &mut Vec<Placed>) {
-    for base in blanks(source, gap, after, before) {
+fn empty(
+    source: &str,
+    gap: Range<usize>,
+    above: Option<&Row>,
+    under: Under,
+    rows: &mut Vec<Placed>,
+) {
+    for base in blanks(source, gap, above, under) {
         rows.push(Placed {
             base,
             row: Arc::new(Row::blank(0)),

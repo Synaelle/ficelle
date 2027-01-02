@@ -70,7 +70,7 @@ fn types_a_note() {
     );
     assert_eq!(
         editing.document().source(),
-        "# Shopping\n\nFor *tonight* and **the week**:\n\n- milk\n- eggs\n\n1. one\n2. 2nd\n\n- [ ] call\n- [ ] done\n\n> said\n\nend"
+        "# Shopping\nFor *tonight* and **the week**:\n- milk\n- eggs\n\n1. one\n2. 2nd\n\n- [ ] call\n- [ ] done\n\n> said\n\nend"
     );
 }
 
@@ -87,10 +87,10 @@ fn bold_goes_on_over_spaces() {
 
 #[test]
 fn enter_parts_a_row() {
-    assert_eq!(after("one| two", Editing::enter), "one\n\ntwo");
-    assert_eq!(after("**one| two**", Editing::enter), "**one**\n\n**two**");
-    assert_eq!(after("# one| two", Editing::enter), "# one\n\ntwo");
-    assert_eq!(after("# |one", Editing::enter), "\n\n# one");
+    assert_eq!(after("one| two", Editing::enter), "one\ntwo");
+    assert_eq!(after("**one| two**", Editing::enter), "**one**\n**two**");
+    assert_eq!(after("# one| two", Editing::enter), "# one\ntwo");
+    assert_eq!(after("# |one", Editing::enter), "\n# one");
     assert_eq!(after("- one|\n- two", Editing::enter), "- one\n- \n- two");
     assert_eq!(
         after("1. one|\n2. two", Editing::enter),
@@ -101,7 +101,7 @@ fn enter_parts_a_row() {
         after("- a\n  - b|\n- c", Editing::enter),
         "- a\n  - b\n  - \n- c"
     );
-    assert_eq!(after("> one|", Editing::enter), "> one\n>\n> ");
+    assert_eq!(after("> one|", Editing::enter), "> one\n> ");
 }
 
 #[test]
@@ -120,13 +120,14 @@ fn backspace_takes_off_one_thing_at_a_time() {
     let back = |editing: &mut Editing| editing.backspace(false);
     assert_eq!(after("# |one", back), "one");
     assert_eq!(after("- |one", back), "one");
-    assert_eq!(after("- a\n- |b\n- c", back), "- a\n\nb\n\n- c");
+    assert_eq!(after("- a\n- |b\n- c", back), "- a\n\nb\n- c");
     assert_eq!(after("- a\n  - |b", back), "- a\n- b");
     assert_eq!(after("> |one", back), "one");
-    assert_eq!(after("one\n\n|two", back), "onetwo");
-    assert_eq!(after("one\n\n\n\n|two", back), "one\n\ntwo");
-    assert_eq!(after("one\n\n---\n\n|two", back), "one\n\ntwo");
+    assert_eq!(after("one\n\n|two", back), "one\ntwo");
+    assert_eq!(after("one\n\n\n\n|two", back), "one\n\n\ntwo");
+    assert_eq!(after("one\n\n---\n\n|two", back), "one\n\n---\ntwo");
     assert_eq!(after("- a\n\n|two", back), "- atwo");
+    assert_eq!(after("- a\n\n\n|two", back), "- a\n\ntwo");
     assert_eq!(after("**a|** b", back), "b");
 }
 
@@ -135,7 +136,7 @@ fn erases_over_rows() {
     let back = |editing: &mut Editing| editing.backspace(false);
     assert_eq!(
         after("on‹e\n\n- two\n- th›ree\n- four", back),
-        "onree\n\n- four"
+        "onree\n- four"
     );
     assert_eq!(after("- a‹a\n- b›b\n  - c", back), "- ab\n  - c");
     assert_eq!(after("**o‹ne** *tw›o*", back), "**o***o*");
@@ -146,19 +147,19 @@ fn erases_over_rows() {
 fn a_line_break_at_the_end_waits_for_words() {
     let mut editing = open("one|\n\ntwo");
     editing.line_break();
-    assert_eq!(editing.document().source(), "one\n\ntwo");
-    assert_eq!(editing.document().row(0).rich.text(), "one\n");
+    assert_eq!(editing.document().source(), "one\n\n\ntwo");
+    assert_eq!(editing.document().row(0).rich.text(), "one");
     // code can have an empty last line, so there it is one
     let mut code = editing.clone();
     code.toggle_code_block();
     code.enter();
-    assert_eq!(code.document().source(), "```\none\n\n\n```\n\ntwo");
+    assert_eq!(code.document().source(), "one\n```\n\n\n```\n\ntwo");
     typed(&mut editing, "x");
-    assert_eq!(editing.document().source(), "one  \nx\n\ntwo");
+    assert_eq!(editing.document().source(), "one\nx\n\ntwo");
     editing.line_break();
     let two = Place { row: 1, at: 0 };
     editing.select(two, two);
-    assert_eq!(editing.document().row(0).rich.text(), "one\nx");
+    assert_eq!(editing.document().row(0).rich.text(), "one");
 }
 
 #[test]
@@ -172,9 +173,10 @@ fn typing_over_a_word_keeps_the_space_after_it() {
 #[test]
 fn joins_with_delete() {
     let on = |editing: &mut Editing| editing.delete(false);
-    assert_eq!(after("one|\n\ntwo", on), "onetwo");
-    assert_eq!(after("one|\n\n\n\ntwo", on), "one\n\ntwo");
+    assert_eq!(after("one|\n\ntwo", on), "one\ntwo");
+    assert_eq!(after("one|\n\n\n\ntwo", on), "one\n\n\ntwo");
     assert_eq!(after("- a|\n- b", on), "- ab");
+    assert_eq!(after("- a|\n\ntwo", on), "- atwo");
 }
 
 #[test]
@@ -322,7 +324,7 @@ fn changes_a_table() {
     );
     assert_eq!(
         after("> one|", Editing::insert_table),
-        "> one\n>\n> | | | |\n> | --- | --- | --- |\n> | | | |\n> | | | |"
+        "> one\n> | | | |\n> | --- | --- | --- |\n> | | | |\n> | | | |"
     );
 }
 
@@ -343,7 +345,7 @@ fn erases_over_a_table() {
     let into = format!("on‹e\n\n{}\n\ntwo", table(["a", "b›", "c", "d"]));
     assert_eq!(
         after(&into, back),
-        format!("on\n\n{}\n\ntwo", "| | |\n| --- | --- |\n| c | d |")
+        format!("on\n{}\n\ntwo", "| | |\n| --- | --- |\n| c | d |")
     );
     // the first one selects it, the second takes it away
     let under = format!("{}\n\n¦two", table(["a", "b", "c", "d"]));
@@ -363,12 +365,12 @@ fn writes_code() {
     typed(&mut editing, "end");
     assert_eq!(
         editing.document().source(),
-        "```c++\nif x {\n  y\n  z\n```\n\nend"
+        "```c++\nif x {\n  y\n  z\n```\nend"
     );
     let enter = |editing: &mut Editing| editing.enter();
-    assert_eq!(after("```\na\n\n|\n```\n", enter), "```\na\n```\n\n\n");
+    assert_eq!(after("```\na\n\n|\n```\n", enter), "```\na\n```\n\n");
     let back = |editing: &mut Editing| editing.backspace(false);
-    assert_eq!(after("```js\n|a\n\n*b*\n```", back), "a\n\n\n\n\\*b*");
+    assert_eq!(after("```js\n|a\n\n*b*\n```", back), "a\n\n\\*b*");
     assert_eq!(
         after("- ```\n  a|\n  ```", |e| e.insert("b")),
         "- ```\n  ab\n  ```"
@@ -380,7 +382,7 @@ fn writes_code() {
     );
     assert_eq!(
         after("‹one\n\n**two**›", Editing::toggle_code_block),
-        "```\none\ntwo\n```"
+        "```\none\n\ntwo\n```"
     );
     assert_eq!(
         after("```\n|a\n```", |e| e.set_language(0, "rust")),
@@ -402,11 +404,11 @@ fn writes_in_callouts_and_sections() {
         after("> [!note] a\n> b|\n\nc", twice),
         "> [!note] a\n> b\n\n\n\nc"
     );
-    assert_eq!(after("> [!note] |a\n> b", back), "> a\n>\n> b");
+    assert_eq!(after("> [!note] |a\n> b", back), "> a\n> b");
     assert_eq!(after("> [!note] a\n> |b", back), "> [!note] ab");
-    assert_eq!(after("on‹e\n\n> [!note] a›b\n> c", back), "onb\n\n> c");
+    assert_eq!(after("on‹e\n\n> [!note] a›b\n> c", back), "onb\n> c");
     let section = |body: &str| format!("<details>\n<summary>a</summary>\n\n{body}\n\n</details>");
-    assert_eq!(after(&section("b|"), enter), section("b\n\n"));
+    assert_eq!(after(&section("b|"), enter), section("b\n"));
     assert_eq!(after(&section("b|"), twice), section("b") + "\n\n");
     assert_eq!(
         after(&(section("b|") + "\n\nc"), twice),
@@ -417,7 +419,7 @@ fn writes_in_callouts_and_sections() {
             "<details>\n<summary>|a</summary>\n\nb\n\n</details>\n\nc",
             back
         ),
-        "a\n\nb\n\nc"
+        "a\nb\n\nc"
     );
 }
 
@@ -427,7 +429,7 @@ fn pastes_markdown() {
     assert_eq!(after("a|b", paste("**x** y")), "a**x** yb");
     assert_eq!(after("a|b", paste("one\n\n- two")), "aone\n\n- two\n\nb");
     assert_eq!(after("|", paste("# t\n\n1. a\n2. b")), "# t\n\n1. a\n2. b");
-    assert_eq!(after("> a|", paste("- x\n- y")), "> a\n>\n> - x\n> - y");
+    assert_eq!(after("> a|", paste("- x\n- y")), "> a\n> - x\n> - y");
     assert_eq!(
         after(TABLE, paste("one\n\n**two**")),
         "| a | b |\n| --- | --- |\n| one<br>**two**c | d |"
@@ -449,11 +451,11 @@ fn words_stay_words_where_they_are_put() {
     assert_eq!(after("one\n\n> -|-\n\ntwo", back), "one\n\n> -\n\ntwo");
     // a line of signs under one with bars makes a table
     let mut editing = Editing::new("a|b\nx-|-");
-    let place = |at| Place { row: 0, at };
-    editing.select(place(4), place(5));
+    let place = |at| Place { row: 1, at };
+    editing.select(place(0), place(1));
     editing.backspace(false);
-    assert_eq!(editing.document().source(), "a|b  \n\\-|-");
-    assert_eq!(after("# a| #b", Editing::enter), "# a\n\n#b");
+    assert_eq!(editing.document().source(), "a|b\n\\-|-");
+    assert_eq!(after("# a| #b", Editing::enter), "# a\n#b");
     assert_eq!(after("# a| b", type_(" #")), "# a # b");
     assert_eq!(after("# a|", type_(" #")), "# a \\#");
     // a divider in an item of dashes is no divider of its own
@@ -471,7 +473,7 @@ fn empty_lines_are_kept_where_markdown_drops_them() {
     let back = |editing: &mut Editing| editing.backspace(false);
     assert_eq!(after("- a\n- |\n- c", back), "- a\n\n&nbsp;\n\n- c");
     assert_eq!(after("- ‹a›\n\n  b", back), "- &nbsp;\n\n  b");
-    assert_eq!(after("> [!note] a|\n> b", enter), "> [!note] a\n> \n>\n> b");
+    assert_eq!(after("> [!note] a|\n> b", enter), "> [!note] a\n> \n> b");
 }
 
 #[test]
@@ -493,10 +495,7 @@ fn what_is_in_an_item_follows_it() {
         "- a\n- b\n\n  c"
     );
     // the item goes, whichever of its lines the caret is on
-    assert_eq!(
-        after("- a\n\n  |b\n- c", list(List::Bullets)),
-        "a\n\nb\n\n- c"
-    );
+    assert_eq!(after("- a\n\n  |b\n- c", list(List::Bullets)), "a\nb\n- c");
     assert_eq!(
         after("- |a\n\n  > b", Editing::toggle_quote),
         "> - a\n>\n>   > b"
@@ -546,7 +545,7 @@ fn spaces_are_typed_between_the_words_of_a_cell() {
 fn a_table_goes_where_the_caret_is() {
     let table = "| | | |\n| --- | --- | --- |\n| | | |\n| | | |";
     let put = Editing::insert_table;
-    assert_eq!(after("one| two", put), format!("one\n\n{table}\n\ntwo"));
+    assert_eq!(after("one| two", put), format!("one\n{table}\n\ntwo"));
     assert_eq!(after("|one", put), format!("{table}\n\none"));
     assert_eq!(
         after("- one|\n- two", put),
@@ -570,7 +569,10 @@ fn markdown_shown_as_written_is_left_whole() {
     let math = "$$\nx\n$$\n\n|a";
     assert_eq!(after(math, back), math.replace('|', ""));
     assert_eq!(after("a|\n\n$$\nx\n$$", on), "a\n\n$$\nx\n$$");
-    assert_eq!(after("$$\nx\n$$\n\n\n\n|\n\na", back), "$$\nx\n$$\n\n\n\na");
+    assert_eq!(
+        after("$$\nx\n$$\n\n\n\n|\n\na", back),
+        "$$\nx\n$$\n\n\n\n\na"
+    );
     // what stands for something is spelled out in code
     assert_eq!(
         after("a ![b](c.png) [[N]]|", Editing::toggle_code_block),

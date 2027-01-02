@@ -308,7 +308,7 @@ mod tests {
             put("| a | b |\n| --- | --- |", 0, 1),
             "| a [[Garden]] | b |\n| --- | --- |"
         );
-        assert_eq!(put("one\n\n---", 1, 0), "one\n\n---\n\n[[Garden]] ");
+        assert_eq!(put("one\n\n---", 2, 0), "one\n\n---\n[[Garden]] ");
     }
 
     #[test]
@@ -331,18 +331,18 @@ mod tests {
             })
             .replace(file, "@")
         };
-        assert_eq!(put("one\n\ntwo", 0, 1, false), "one\n\n@\n\ntwo");
-        assert_eq!(put("one\n\ntwo", 0, 1, true), "one\n\ntwo\n\n@");
+        assert_eq!(put("one\n\ntwo", 0, 1, false), "one\n@\n\ntwo");
+        assert_eq!(put("one\n\ntwo", 0, 1, true), "one\n\ntwo\n@");
         assert_eq!(put("", 0, 0, true), "@");
-        assert_eq!(put("one\n\n\n\ntwo", 1, 0, false), "one\n\n@\n\ntwo");
+        assert_eq!(put("one\n\n\n\ntwo", 1, 0, false), "one\n@\n\n\ntwo");
         assert_eq!(put("- one\n- two", 0, 1, false), "- one\n\n  @\n- two");
         assert_eq!(put("- one\n- two", 0, 1, true), "- one\n- two\n\n@");
-        assert_eq!(put("```\na\n```", 0, 1, false), "```\na\n```\n\n@");
+        assert_eq!(put("```\na\n```", 0, 1, false), "```\na\n```\n@");
         assert_eq!(
             put("| a |\n| --- |\n| b |\n\nc", 0, 1, false),
             "| a |\n| --- |\n| b |\n\n@\n\nc"
         );
-        assert_eq!(put("# one\n\ntwo", 0, 1, false), "# one\n\n@\n\ntwo");
+        assert_eq!(put("# one\n\ntwo", 0, 1, false), "# one\n@\n\ntwo");
     }
 
     #[test]
@@ -352,7 +352,7 @@ mod tests {
         editing.put_line("![b](attachments/b)", false);
         assert_eq!(
             editing.document().source(),
-            "one\n\n[a](attachments/a)\n\n![b](attachments/b)"
+            "one\n[a](attachments/a)\n![b](attachments/b)"
         );
     }
 

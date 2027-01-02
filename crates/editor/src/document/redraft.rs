@@ -16,7 +16,7 @@ impl Document {
     pub(crate) fn redraft(&mut self, range: Range<usize>, drafts: &[Draft]) {
         self.set_open_line(None);
         let mut range = range;
-        let mut drafts = drafts.to_vec();
+        let mut drafts: Vec<_> = drafts.iter().cloned().flat_map(Draft::by_line).collect();
         // an item whose first row went goes on from the next one
         let top = range.start.checked_sub(1).map(|row| self.draft(row));
         for index in 0..drafts.len() {
@@ -30,7 +30,14 @@ impl Document {
                 range.end += 1;
             }
         }
-        let count = self.len() - range.len() + drafts.len();
+        // a space that held an empty line open may not be needed any more
+        for draft in &mut drafts {
+            if draft.kind == Kind::Paragraph && draft.rich.is_empty() {
+                draft.lines = vec![String::new()];
+            }
+        }
+        self.keep_apart(&range, &mut drafts, true);
+        let mut count = self.len() - range.len() + drafts.len();
         // lines that say one thing where they are can say another where they
         // go: `-|-` under `a|b` is a table
         let ways = [
@@ -56,10 +63,14 @@ impl Document {
                         && !matches!(b.row.kind, Kind::Cell { line: 0, column: 0 })
                 };
                 self.widen(&mut range, &mut drafts, table);
+                let rows = drafts.len();
+                self.keep_apart(&range, &mut drafts, false);
+                count += drafts.len() - rows;
             }
             if !matches!(way, Way::Kept | Way::Parted) {
                 for draft in &mut drafts {
                     draft.respell(way != Way::Respelled);
+                    draft.keep_together();
                 }
             }
             let above = range.start.checked_sub(1).map(|row| self.draft(row));
@@ -69,6 +80,19 @@ impl Document {
                     .checked_sub(1)
                     .map_or(above.as_ref(), |last| drafts.get(last));
                 let next = drafts.get(index + 1).or(below.as_ref());
+                let (last, next) = if drafts[index].blank() {
+                    // one of the empty lines between two lists parts them
+                    let words = |draft: &&Draft| !draft.blank();
+                    let over = drafts[..index].iter().rev().find(words).cloned();
+                    let under = drafts[index + 1..].iter().find(words).cloned();
+                    (
+                        over.or_else(|| self.words_by((0..range.start).rev())),
+                        under.or_else(|| self.words_by(range.end..self.len())),
+                    )
+                } else {
+                    (last.cloned(), next.cloned())
+                };
+                let (last, next) = (last.as_ref(), next.as_ref());
                 if drafts[index].hollow(last, next, way) {
                     drafts[index].hold_open();
                 }
@@ -85,6 +109,43 @@ impl Document {
                 break;
             }
             self.revert(changes);
+        }
+    }
+
+    /// The first of `rows` that is not an empty line.
+    fn words_by(&self, mut rows: impl Iterator<Item = usize>) -> Option<Draft> {
+        rows.find_map(|row| Some(self.draft(row)).filter(|draft| !draft.blank()))
+    }
+
+    /// Puts an empty line between two rows where the second one would go on in
+    /// the first. With `kept`, what is around them stays as close as it is.
+    fn keep_apart(&mut self, range: &Range<usize>, drafts: &mut Vec<Draft>, kept: bool) {
+        // a table or a section that was fine without one still is
+        let close = |above: &Draft, below: &Draft| {
+            kept && above.takes_in(below) && below.kind != Kind::Paragraph
+        };
+        let mut above = range.start.checked_sub(1).map(|row| self.draft(row));
+        if !range.is_empty() {
+            above = above.filter(|above| !close(above, &self.draft(range.start)));
+        }
+        let mut next = (range.end < self.len()).then(|| self.draft(range.end));
+        if !range.is_empty() {
+            next = next.filter(|next| !close(&self.draft(range.end - 1), next));
+        }
+        let mut index = 0;
+        while let Some(below) = drafts.get(index).or(next.as_ref()) {
+            let last = index == drafts.len();
+            if above.as_ref().is_some_and(|above| above.takes_in(below)) {
+                let levels = above.as_ref().map_or_default(|above| above.shared(below));
+                drafts.insert(index, Draft::nothing(levels));
+                self.grown.push(range.start + index);
+                index += 1;
+            }
+            if last {
+                return;
+            }
+            above = Some(drafts[index].clone());
+            index += 1;
         }
     }
 

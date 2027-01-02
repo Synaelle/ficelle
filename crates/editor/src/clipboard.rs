@@ -129,35 +129,17 @@ pub fn from_html(html: &str, plain: Option<&str>) -> String {
     };
     let mut blocks = page::read(html);
     // a note says its empty lines by itself
-    if let Some(plain) = plain
-        && !html.contains("data-pm-slice")
-    {
+    let plain = plain.filter(|_| !html.contains("data-pm-slice"));
+    if let Some(plain) = plain {
         blocks = with_blanks(blocks, plain);
     }
-    blocks::written(&page::trimmed(blocks))
+    blocks::written(&page::trimmed(blocks), plain.is_some())
 }
 
-/// Plain text as Markdown that reads as exactly that text, each line a
-/// paragraph of its own, empty lines kept. With `even` off, an empty line is
-/// what parts two paragraphs, and a line stays in its own.
+/// Plain text as Markdown that reads as exactly that text, line for line.
 #[must_use]
-pub fn from_plain(text: &str, even: bool) -> String {
-    if !even {
-        let text = lines(text).collect::<Vec<_>>().join("\n");
-        let parts = text.split("\n\n").map(|part| {
-            let lines: Vec<_> = part
-                .trim_matches('\n')
-                .split('\n')
-                .map(plain_line)
-                .collect();
-            lines.join("\\\n")
-        });
-        return parts.collect::<Vec<_>>().join("\n\n");
-    }
-    // past the blank line between two paragraphs, two line breaks are an
-    // empty row, and so is an empty paragraph between two others
-    let lines: Vec<String> = lines(text).map(plain_line).collect();
-    lines.join("\n\n")
+pub fn from_plain(text: &str) -> String {
+    lines(text).map(plain_line).collect::<Vec<_>>().join("\n")
 }
 
 fn lines(text: &str) -> impl Iterator<Item = &str> {

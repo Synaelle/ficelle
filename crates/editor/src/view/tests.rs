@@ -241,7 +241,7 @@ fn the_lines_are_a_part_of_the_room() {
 
 #[test]
 fn no_heading_is_smaller_than_the_words() {
-    let editing = Editing::new("# a\n\n## a\n\n### a\n\n#### a\n\n##### a\n\n###### a");
+    let editing = Editing::new("# a\n## a\n### a\n#### a\n##### a\n###### a");
     let sizes: Vec<_> = editing
         .document()
         .rows()
@@ -296,8 +296,8 @@ fn the_head_scrolls_with_the_note(cx: &mut TestAppContext) {
     // the first row is right under it
     note.click(point(px(LEFT + LETTER * 3.), px(100. + LINE / 2.)));
     assert_eq!(note.caret(), (0, 3));
-    note.click(point(px(LEFT + LETTER * 3.), px(100. + LINE * 1.5)));
-    assert_eq!(note.caret(), (1, 3));
+    note.click(point(px(LEFT + LETTER * 3.), px(100. + LINE * 2.5)));
+    assert_eq!(note.caret(), (2, 3));
     // the wheel over it moves the note
     note.cx.simulate_event(ScrollEvent {
         position: point(px(LEFT + 5.), px(50.)),
@@ -493,7 +493,7 @@ fn the_menu_knows_what_it_is_about(cx: &mut TestAppContext) {
         note.told(),
         [EditorEvent::OpenNote("Note".into(), String::new())]
     );
-    note.right(letter(1, 6));
+    note.right(letter(2, 6));
     assert_eq!(note.menu().task, Some(true));
     note.run(Editor::tick);
     assert_eq!(note.source(), "a [link](u) [[Note]]\n\n- [ ] done");
@@ -512,7 +512,7 @@ fn the_menu_ticks_its_own_row_in_a_selection(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_key_opens_the_menu_at_the_caret(cx: &mut TestAppContext) {
     let mut note = open("one\n\n```js\nlet a\n```", cx);
-    note.select((1, 2), (1, 2));
+    note.select((2, 2), (2, 2));
     for key in ["shift-f10", "menu"] {
         note.cx.simulate_keystrokes(key);
         let on = MenuOn {
@@ -620,13 +620,13 @@ fn writing_starts_where_the_app_says(cx: &mut TestAppContext) {
 fn words_selected_are_carried(cx: &mut TestAppContext) {
     let mut note = open("one **two** six\n\nend", cx);
     note.select((0, 4), (0, 7));
-    note.drag(letter(0, 5), letter(1, 3), Modifiers::none());
+    note.drag(letter(0, 5), letter(2, 3), Modifiers::none());
     assert_eq!(note.source(), "one  six\n\nend**two**");
     assert_eq!(note.selected(), "two");
     note.cx.simulate_keystrokes("ctrl-z");
     assert_eq!(note.source(), "one **two** six\n\nend");
     note.select((0, 4), (0, 7));
-    note.drag(letter(0, 5), letter(1, 0), Modifiers::control());
+    note.drag(letter(0, 5), letter(2, 0), Modifiers::control());
     assert_eq!(note.source(), "one **two** six\n\n**two**end");
 }
 
@@ -680,7 +680,7 @@ fn a_file_lands_on_the_words_or_at_their_end(cx: &mut TestAppContext) {
     );
     assert_eq!(
         place(&mut note, letter(9, 3)),
-        Some(Place { row: 1, at: 3 })
+        Some(Place { row: 2, at: 3 })
     );
     assert_eq!(place(&mut note, point(px(50.), px(20.))), None);
     let to = place(&mut note, letter(0, 3));
@@ -696,11 +696,11 @@ fn a_file_lands_on_the_words_or_at_their_end(cx: &mut TestAppContext) {
 fn a_file_goes_to_the_end_until_the_caret_is_placed(cx: &mut TestAppContext) {
     let mut note = open("one\n\ntwo", cx);
     note.run(|editor, cx| editor.put_on_own_line("[a](b)", cx));
-    assert_eq!(note.source(), "one\n\ntwo\n\n[a](b)");
+    assert_eq!(note.source(), "one\n\ntwo\n[a](b)");
     note.run(|editor, cx| editor.open("one\n\ntwo", cx));
     note.click(letter(0, 1));
     note.run(|editor, cx| editor.put_on_own_line("[a](b)", cx));
-    assert_eq!(note.source(), "one\n\n[a](b)\n\ntwo");
+    assert_eq!(note.source(), "one\n[a](b)\n\ntwo");
 }
 
 struct Board(Rc<RefCell<[String; 3]>>);

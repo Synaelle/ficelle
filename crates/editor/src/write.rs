@@ -199,10 +199,32 @@ fn reads(source: &str, whole: &Rich, kind: Kind) -> bool {
         _ => source.to_owned(),
     };
     match blocks(&line).as_slice() {
-        [block] => matches!(block.rows.as_slice(),
-            [row] if row.kind == kind && row.levels.is_empty() && row.rich.reads_as(whole)),
+        [block] => match block.rows.as_slice() {
+            [row] => row.kind == kind && row.levels.is_empty() && row.rich.reads_as(whole),
+            rows => {
+                // each line of a paragraph is a row
+                let own = |row: &Arc<Row>| row.kind == kind && row.levels.is_empty();
+                kind == Kind::Paragraph && rows.iter().all(own) && joined(rows).reads_as(whole)
+            }
+        },
         _ => false,
     }
+}
+
+/// The words of rows that are one paragraph, without the spaces that end a
+/// line.
+fn joined(rows: &[Arc<Row>]) -> Rich {
+    let mut out = Rich::default();
+    for (index, row) in rows.iter().enumerate() {
+        if index > 0 {
+            out.push("\n", &Style::default());
+        }
+        out.append(
+            &row.rich
+                .slice(0..row.rich.text().trim_end_matches(' ').len()),
+        );
+    }
+    out
 }
 
 /// The marks a style needs around it, the outermost first.
@@ -476,6 +498,12 @@ impl Draft {
             }
             _ => {}
         }
+        if self.kind == Kind::Paragraph && rich.text() == "\u{a0}" {
+            // alone on its line it says that the line is empty
+            self.rich = Rich::default();
+            self.lines = vec![String::new()];
+            return;
+        }
         let (written, rich) = words(&rich.settled(), self.kind);
         self.rich = rich;
         self.lines = if self.kind == Kind::Summary {
@@ -556,7 +584,7 @@ impl Draft {
         match self.kind {
             Kind::Code => *self = self.fenced(self.rich.text()),
             // `- ---` is one line across, not one in an item
-            Kind::Divider if self.levels.is_empty() => self.lines = vec!["---".to_owned()],
+            Kind::Divider if self.levels.is_empty() && !all => self.lines = vec!["---".to_owned()],
             Kind::Divider => self.lines = vec!["___".to_owned()],
             Kind::Math | Kind::Block if all => {
                 // a tab is as wide as what is before it lets it be
@@ -588,9 +616,12 @@ impl Draft {
 
     /// Whether it has nothing to show.
     pub fn blank(&self) -> bool {
-        self.levels.is_empty()
-            && self.kind == Kind::Paragraph
-            && self.lines.iter().all(|line| line.trim().is_empty())
+        self.levels.is_empty() && self.says_nothing()
+    }
+
+    /// Whether it is an empty line, in a quote or not.
+    fn says_nothing(&self) -> bool {
+        self.kind == Kind::Paragraph && self.lines.iter().all(|line| line.trim().is_empty())
     }
 
     /// Makes it the first row of the items it is in that `above` is not, or
@@ -619,6 +650,128 @@ impl Draft {
             }
         }
         led
+    }
+
+    /// Whether `below` on the line right under this would be more of what it
+    /// is in: Markdown needs an empty line between them.
+    pub fn takes_in(&self, below: &Self) -> bool {
+        let same = self.levels.iter().zip(&below.levels);
+        let depth = same.take_while(|(a, b)| a.same(b)).count();
+        let inside = depth > 0 && matches!(self.levels[depth - 1], Level::Item(_));
+        let empty = |row: &Self| {
+            row.levels.len() == depth && row.rich.is_empty() && row.kind == Kind::Paragraph
+        };
+        if inside || empty(self) || empty(below) {
+            return false;
+        }
+        let (own, next) = (&self.levels[depth..], below.levels.get(depth));
+        if let (Some(Level::Item(a)), Some(Level::Item(b))) = (own.first(), next)
+            && a.marker.same_list(b.marker)
+        {
+            return false;
+        }
+        if self.kind.cell()
+            && below.kind.cell()
+            && !matches!(below.kind, Kind::Cell { line: 0, column: 0 })
+        {
+            return false;
+        }
+        let quote = |level: Option<&Level>| matches!(level, Some(Level::Quote | Level::Callout(_)));
+        if quote(own.first()) && quote(next) {
+            return true;
+        }
+        let fold = own.iter().any(|level| matches!(level, Level::Fold(_)));
+        if fold || self.kind == Kind::Block {
+            return true;
+        }
+        let line = self.kind.ends_itself() && self.kind != Kind::Paragraph;
+        if own.is_empty() && (line || matches!(self.kind, Kind::Title | Kind::Summary)) {
+            return false;
+        }
+        match next {
+            // a list only starts under words with the number 1
+            Some(Level::Item(item)) => {
+                item.first
+                    && match item.marker {
+                        Marker::Number(number, _) => number != 1,
+                        Marker::Bullet(_) => false,
+                        Marker::Note => true,
+                    }
+            }
+            Some(Level::Fold(_)) => true,
+            Some(_) => false,
+            None => match below.kind {
+                Kind::Math | Kind::Block => true,
+                Kind::Paragraph | Kind::Cell { .. } => !own.is_empty() || !self.kind.text(),
+                _ => false,
+            },
+        }
+    }
+
+    /// What both are in.
+    pub fn shared(&self, other: &Self) -> Vec<Level> {
+        let levels = self.levels.iter().zip(&other.levels);
+        levels
+            .take_while(|(a, b)| a.same(b))
+            .map(|(_, b)| b.clone())
+            .collect()
+    }
+
+    /// Whether it is an empty line that says so, `&nbsp;`.
+    fn held(&self) -> bool {
+        self.kind == Kind::Paragraph
+            && self.rich.is_empty()
+            && !self.says_nothing()
+            && !matches!(self.levels.last(), Some(Level::Item(_)))
+    }
+
+    /// Whether its lines are read as a row each, or as something else.
+    fn parts(&self) -> bool {
+        let item = matches!(self.levels.last(), Some(Level::Item(_)));
+        self.kind == Kind::Paragraph
+            && !item
+            && self.rich.text().contains('\n')
+            && !matches!(blocks(&self.lines.join("\n")).as_slice(),
+                [block] if block.rows.len() == 1
+                    && block.rows[0].kind == Kind::Paragraph
+                    && block.rows[0].rich.reads_as(&self.rich))
+    }
+
+    /// The same as a row for each of its lines, where those are rows.
+    pub fn by_line(self) -> Vec<Self> {
+        if !self.parts() {
+            return vec![self];
+        }
+        let mut levels = self.levels;
+        let mut out = Vec::new();
+        let mut from = 0;
+        for line in self.rich.text().split('\n') {
+            let mut draft = Self::nothing(levels.clone());
+            draft.say(&self.rich.slice(from..from + line.len()));
+            out.push(draft);
+            from += line.len() + 1;
+            for level in &mut levels {
+                if let Level::Item(item) = level {
+                    item.first = false;
+                }
+            }
+        }
+        out
+    }
+
+    /// Writes the line breaks of a row that has some so that it stays one.
+    pub fn keep_together(&mut self) {
+        if self.parts() {
+            let lines = self.lines.clone();
+            let last = lines.len() - 1;
+            for line in &mut self.lines[..last] {
+                line.truncate(line.trim_end_matches(' ').len());
+                line.push('\\');
+            }
+            if self.parts() {
+                self.lines = lines;
+            }
+        }
     }
 
     /// Whether an item it is in is further in than its list needs.
@@ -670,10 +823,9 @@ impl Draft {
             }
             Some(Level::Item(_)) => true,
             _ => {
-                let blank = |other: Option<&Self>| other.is_some_and(Self::blank);
-                let after = listed(beside(above)) || blank(above);
-                let before = listed(beside(next)) || listed(beside(above)) && blank(next);
-                after && (before || way != Way::Parted) && way != Way::Kept
+                let blank = next.is_some_and(Self::blank);
+                let before = listed(beside(next)) || blank;
+                listed(beside(above)) && (before || way != Way::Parted) && way != Way::Kept
             }
         }
     }
@@ -857,6 +1009,10 @@ pub(crate) fn between(above: &Draft, below: Option<&Draft>) -> String {
     }
     let closers = closed(above, same);
     if !closers.is_empty() {
+        let item = same > 0 && matches!(above.levels[same - 1], Level::Item(_));
+        if !item && !above.takes_in(below) && !below.held() {
+            return closers + "\n";
+        }
         let shared = later(&below.levels[..same]);
         return format!("{closers}\n{}\n", shared.trim_end());
     }
@@ -883,6 +1039,17 @@ pub(crate) fn between(above: &Draft, below: Option<&Draft>) -> String {
         _ => false,
     };
     if tight {
+        return "\n".to_owned();
+    }
+    // only some rows need an empty line between them, and it is a row then
+    let item = |level: Option<&Level>| matches!(level, Some(Level::Item(_)));
+    let inside = same > 0 && item(above.levels.get(same - 1));
+    let list = match (above.levels.get(same), below.levels.get(same)) {
+        (Some(Level::Item(a)), Some(Level::Item(b))) => a.marker.same_list(b.marker),
+        _ => false,
+    };
+    let held = above.held() || below.held() || above.kind == Kind::Summary;
+    if !inside && !list && !held && !above.takes_in(below) {
         return "\n".to_owned();
     }
     let shared = later(&below.levels[..same]);

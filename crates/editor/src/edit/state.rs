@@ -197,7 +197,7 @@ mod tests {
     fn lights_what_all_of_the_selection_is() {
         assert_eq!(lit("**one** two", (0, 0), (0, 3)), ["bold"]);
         assert!(lit("**one** two", (0, 0), (0, 5)).is_empty());
-        assert_eq!(lit("# one\n\n## two", (0, 0), (1, 1)), ["heading"]);
+        assert_eq!(lit("# one\n## two", (0, 0), (1, 1)), ["heading"]);
         assert!(lit("# one\n\ntwo", (0, 0), (1, 1)).is_empty());
         assert_eq!(lit("- one\n- two", (0, 0), (1, 1)), ["bullets"]);
     }

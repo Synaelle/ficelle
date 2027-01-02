@@ -24,7 +24,16 @@ pub fn to_html(markdown: &str, even: bool) -> String {
         // a few words go in a line, not on one of their own
         page.words(&first.rich);
     } else {
+        let empty = |row: usize| {
+            let row = document.row(row);
+            row.kind == Kind::Paragraph && row.levels.is_empty() && row.rich.is_empty()
+        };
         for index in 0..document.len() {
+            // the room other apps leave is this line
+            let between = index > 0 && index + 1 < document.len();
+            if !even && between && empty(index) && !empty(index - 1) && !empty(index + 1) {
+                continue;
+            }
             let shared = index
                 .checked_sub(1)
                 .map_or(0, |above| document.shared(above, index));
@@ -346,7 +355,7 @@ mod tests {
             "a <strong>b </strong><strong><em>c</em></strong> <del>d</del> \
              <code>e&lt;</code> <u>f</u>"
         );
-        assert_eq!(html("a  \nb"), "a<br />b");
+        assert_eq!(html("a  \nb"), "<p>a  </p><p>b</p>");
     }
 
     #[test]
@@ -403,8 +412,7 @@ mod tests {
         assert_eq!(html("[a.pdf](attachments/a.pdf)"), "a.pdf");
         assert_eq!(
             html("> [!warning]\n> a\n\n> [!note] **b**\n> c"),
-            "<blockquote><p><strong>Warning</strong></p><p>a</p></blockquote>\
-             <blockquote><p><strong>b</strong></p><p>c</p></blockquote>"
+            "<blockquote><p><strong>Warning</strong></p><p>a</p></blockquote><blockquote><p><strong>b</strong></p><p>c</p></blockquote>"
         );
         assert_eq!(
             html("<details>\n<summary>a</summary>\n\nb\n\n</details>"),

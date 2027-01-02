@@ -245,7 +245,7 @@ fn folded(source: &str, fold: &Fold, links: &Links) -> Block {
         false,
         links,
     );
-    let mut rows = vec![Row {
+    let first = Row {
         kind: Kind::Summary,
         levels: vec![level.clone()],
         rich,
@@ -253,12 +253,18 @@ fn folded(source: &str, fold: &Fold, links: &Links) -> Block {
         lines: 0..own(fold.body.start),
         pieces,
         ..Row::blank(0)
-    }];
+    };
+    let mut rows = vec![first.clone()];
     let body = &source[fold.body.clone()];
     let mut end = 0;
     let inside = blocks_in(body, 0..body.len(), &folds(body), links);
     for (index, block) in inside.iter().enumerate() {
-        for at in blanks(body, end..block.range.start, true, true) {
+        let above = index
+            .checked_sub(1)
+            .and_then(|above| inside[above].rows.last());
+        let above = above.map_or(&first, |above| &**above);
+        let under = Under::Block(&body[block.range.clone()]);
+        for at in blanks(body, end..block.range.start, Some(above), under) {
             rows.push(Row::blank(0).lower(at + own(fold.body.start)));
         }
         for row in &block.rows {
@@ -273,7 +279,9 @@ fn folded(source: &str, fold: &Fold, links: &Links) -> Block {
         }
         end = block.range.end;
     }
-    for at in blanks(body, end..body.len(), true, true) {
+    let above = inside.last().and_then(|block| block.rows.last());
+    let above = above.map_or(&first, |above| &**above);
+    for at in blanks(body, end..body.len(), Some(above), Under::Close) {
         rows.push(Row::blank(0).lower(at + own(fold.body.start)));
     }
     for row in &mut rows[1..] {
@@ -289,25 +297,59 @@ fn folded(source: &str, fold: &Fold, links: &Links) -> Block {
     }
 }
 
-/// Where the empty rows in `gap` are. `after`: a block ends where it starts,
-/// `before`: one starts where it ends. Past the blank line that only parts
-/// two blocks, each two line breaks are one.
-pub(crate) fn blanks(source: &str, gap: Range<usize>, after: bool, before: bool) -> Vec<usize> {
-    let breaks: Vec<usize> = source[gap.clone()]
-        .match_indices('\n')
-        .map(|(at, _)| gap.start + at + 1)
-        .collect();
-    let skip = 2 * usize::from(after);
-    let count = match (after, before) {
-        (true, true) => breaks.len().saturating_sub(2) / 2,
-        (false, false) => 1 + breaks.len() / 2,
-        _ => breaks.len() / 2,
+/// What is under some empty lines.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Under<'a> {
+    /// A block, its Markdown.
+    Block(&'a str),
+    /// The end of what they are in.
+    End,
+    /// The tag that closes a section, which needs an empty line above it.
+    Close,
+}
+
+/// An empty line that says so, as other apps and the first versions of this
+/// one keep it. It needs one that is quite empty on each side.
+fn says_empty(text: &str) -> bool {
+    matches!(
+        text.trim_matches([' ', '\t', '\r', '\n']),
+        "&nbsp;" | "\u{a0}"
+    )
+}
+
+/// Which of the lines that `breaks` line breaks make are empty rows, under
+/// the row `above`.
+fn empty_lines(breaks: usize, above: Option<&Row>, under: Under) -> Range<usize> {
+    let skip = match above {
+        None => 0,
+        // in the section, not under its end
+        Some(above) if above.kind == Kind::Summary && above.after == 0 => 2,
+        Some(above) if above.held() => 2,
+        Some(_) => 1,
     };
-    (0..count)
-        .map(|index| match skip + 2 * index {
-            0 => gap.start,
-            line => breaks.get(line - 1).copied().unwrap_or(gap.end),
-        })
+    let count = match under {
+        Under::Block(text) => {
+            let room = above.is_some() && says_empty(text);
+            breaks.saturating_sub(skip + usize::from(room))
+        }
+        Under::End => (breaks + 1).saturating_sub(skip),
+        Under::Close => breaks.saturating_sub(skip + 1),
+    };
+    skip..skip + count
+}
+
+/// Where the empty rows in `gap` are, under the row `above`.
+pub(crate) fn blanks(
+    source: &str,
+    gap: Range<usize>,
+    above: Option<&Row>,
+    under: Under,
+) -> Vec<usize> {
+    let mut starts = vec![gap.start];
+    let breaks = source[gap.clone()].match_indices('\n');
+    starts.extend(breaks.map(|(at, _)| gap.start + at + 1));
+    empty_lines(starts.len() - 1, above, under)
+        .map(|line| starts[line])
         .collect()
 }
 
@@ -529,15 +571,14 @@ impl Reader<'_> {
                     .match_indices('\n')
                     .map(|(at, _)| from + at + 1),
             );
-            let breaks = starts.len() - 1;
-            let (skip, count) = match next {
-                None if first && index == 0 => (0, 1 + breaks / 2),
-                _ if first && index == 0 => (0, breaks / 2),
-                None if !closed => (2, breaks / 2),
-                _ => (2, breaks.saturating_sub(2) / 2),
+            let under = match next {
+                Some(next) => Under::Block(&self.source[next.range.clone()]),
+                None if closed => Under::Close,
+                None => Under::End,
             };
-            for blank in 0..count {
-                let line = starts[skip + 2 * blank];
+            let above = self.rows.last().filter(|_| !first || index > 0);
+            for blank in empty_lines(starts.len() - 1, above, under) {
+                let line = starts[blank];
                 let end = line_end(self.source, line);
                 let at = if first && line == place.start {
                     end
@@ -931,6 +972,57 @@ impl Reader<'_> {
         self.text(kind, levels, nodes, place);
     }
 
+    /// A row for each of the `lines` of a paragraph (see [`own_lines`]).
+    fn each_line(
+        &mut self,
+        levels: &[Level],
+        start: usize,
+        words: &Words,
+        lines: Vec<(Rich, Range<usize>, Range<usize>)>,
+    ) {
+        let mut levels = levels.to_vec();
+        for (index, (mut rich, shown, place)) in lines.into_iter().enumerate() {
+            let from = words
+                .pieces
+                .partition_point(|piece| piece.shown.start < shown.start);
+            let mut pieces: Vec<_> = words.pieces[from..]
+                .iter()
+                .take_while(|piece| piece.shown.end <= shown.end)
+                .map(|piece| Piece {
+                    shown: piece.shown.start - shown.start..piece.shown.end - shown.start,
+                    source: piece.source,
+                })
+                .collect();
+            // spaces that end a line, a word about to be typed after them
+            let line = line_end(self.source, place.end);
+            let spaces = &self.source[place.end..line];
+            let end = if spaces.is_empty() || !spaces.trim_matches([' ', '\t']).is_empty() {
+                place.end
+            } else {
+                let from = rich.len();
+                if !rich.text().ends_with(spaces) {
+                    rich.push(spaces, &Style::default());
+                    pieces.push(Piece {
+                        shown: from..rich.len(),
+                        source: place.end - self.base,
+                    });
+                }
+                line
+            };
+            let first = if index == 0 { start } else { place.start };
+            self.rows.push(Row {
+                kind: Kind::Paragraph,
+                levels: levels.clone(),
+                rich,
+                lines: line_start(self.source, first) - self.base..end - self.base,
+                inline: place.start - self.base..end - self.base,
+                pieces,
+                ..Row::blank(0)
+            });
+            later_lines(&mut levels);
+        }
+    }
+
     /// A row with no words, its text to come at `at`.
     fn empty(&mut self, kind: Kind, levels: &[Level], at: usize) {
         self.rows.push(Row {
@@ -1023,6 +1115,14 @@ impl Reader<'_> {
             words.rich = Rich::default();
             words.pieces.clear();
         }
+        if kind == Kind::Paragraph
+            && self.source[start..end].contains('\n')
+            && !matches!(levels.last(), Some(Level::Item(_)))
+        {
+            words.rich = addresses(&words.rich);
+            let lines = own_lines(self.source, start..end, levels, &words.rich, self.links);
+            return self.each_line(levels, place.start, &words, lines);
+        }
         words.rich = addresses(&words.rich);
         self.rows.push(Row {
             kind,
@@ -1034,6 +1134,82 @@ impl Reader<'_> {
             ..Row::blank(0)
         });
     }
+}
+
+/// The lines of a paragraph that are rows of their own, one or more of its
+/// source's each: what of `whole` each says, and where it is. Those that a mark
+/// goes on through stay together, and so do those parted in another way than
+/// by the line break.
+fn own_lines(
+    source: &str,
+    place: Range<usize>,
+    levels: &[Level],
+    whole: &Rich,
+    links: &Links,
+) -> Vec<(Rich, Range<usize>, Range<usize>)> {
+    /// Lines looked at together before the rest is taken as one row.
+    const TOGETHER: usize = 12;
+    let mut each = Vec::new();
+    let mut at = place.start;
+    for (index, line) in source[place].split('\n').enumerate() {
+        let inset = if index == 0 { 0 } else { inset(line, levels) };
+        let end = line.trim_end_matches([' ', '\t', '\r']).len().max(inset);
+        let words = line[inset..end].trim_start_matches([' ', '\t']).len();
+        each.push(at + end - words..at + end);
+        at += line.len() + 1;
+    }
+    // the same lines as they are shown, in one go: there can be thousands
+    let mut said = vec![Rich::default()];
+    for (range, style) in whole.stretches() {
+        for (index, part) in whole.text()[range].split('\n').enumerate() {
+            if index > 0 {
+                said.push(Rich::default());
+            }
+            if let Some(last) = said.last_mut() {
+                last.push(part, style);
+            }
+        }
+    }
+    let plain = Style::default();
+    let mut out = Vec::new();
+    let (mut shown, mut from, mut row) = (0, 0, 0);
+    while from < each.len() {
+        let text = &source[each[from].clone()];
+        let own = said.get(row).filter(|own| {
+            own.text() == text && own.runs().iter().all(|(_, style)| *style == plain)
+                || words::alone(text, 0, false, links).0 == **own
+        });
+        if let Some(own) = own.filter(|_| from + 1 < each.len() || row + 1 == said.len()) {
+            let end = shown + own.len();
+            out.push((own.clone(), shown..end, each[from].clone()));
+            (shown, from, row) = (end + 1, from + 1, row + 1);
+            continue;
+        }
+        let mut text = text.to_owned();
+        let mut found = None;
+        for (to, line) in each.iter().enumerate().skip(from + 1).take(TOGETHER) {
+            text.push('\n');
+            text.push_str(&source[line.clone()]);
+            let (rich, _) = words::alone(&text, 0, false, links);
+            let end = shown + rich.len();
+            if whole.text().get(shown..end) == Some(rich.text())
+                && whole.text()[end..].starts_with('\n')
+                && whole.slice(shown..end) == rich
+            {
+                found = Some((to, end));
+                break;
+            }
+        }
+        let (to, end) = found.unwrap_or((each.len() - 1, whole.len()));
+        row += 1 + whole.text()[shown..end].matches('\n').count();
+        out.push((
+            whole.slice(shown..end),
+            shown..end,
+            each[from].start..each[to].end,
+        ));
+        (shown, from) = (end + 1, to + 1);
+    }
+    out
 }
 
 /// How wide `text` is at the start of a line: a tab goes on to the next

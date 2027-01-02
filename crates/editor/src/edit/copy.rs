@@ -89,30 +89,16 @@ impl Editing {
         out
     }
 
-    /// What is selected as plain text. A paragraph is a line of it, or with
-    /// `even` off, two of them are an empty line apart.
+    /// What is selected as plain text, its lines and the empty ones as they
+    /// are shown.
     #[must_use]
-    pub fn copied_text(&self, even: bool) -> String {
-        if even || self.document.raw() {
-            return self.selected_text();
-        }
+    pub fn copied_text(&self) -> String {
         let mut out = String::new();
-        let mut above: Option<usize> = None;
-        for (row, range) in self.parts() {
-            if let Some(above) = above {
-                let close = |row: usize| {
-                    let here = self.document.row(row);
-                    here.kind.cell() || matches!(here.levels.last(), Some(Level::Item(_)))
-                };
-                let gap = if close(above) && close(row) {
-                    "\n"
-                } else {
-                    "\n\n"
-                };
-                out.push_str(gap);
+        for (index, (row, range)) in self.parts().into_iter().enumerate() {
+            if index > 0 {
+                out.push_str(&"\n".repeat(1 + self.document.lines_above(row)));
             }
             out.push_str(&self.document.row(row).rich.slice(range).said());
-            above = Some(row);
         }
         out
     }
@@ -241,20 +227,20 @@ mod tests {
         let copied = |source, anchor, head| at(source, anchor, head).selected_markdown();
         assert_eq!(copied("a **bc** d", (0, 3), (0, 6)), "**c** d");
         assert_eq!(
-            copied("# a\n\n- b\n- cd", (0, 0), (2, 1)),
+            copied("# a\n\n- b\n- cd", (0, 0), (3, 1)),
             "# a\n\n- b\n- c"
         );
         let table = "| a | b |\n| :--- | --- |\n| c | d |";
         assert_eq!(copied(table, (0, 0), (2, 1)), "| a |\n| :--- |\n| c |");
         assert_eq!(copied(table, (0, 0), (3, 1)), table);
         assert_eq!(
-            copied("> [!tip] a\n> b\n\nc", (0, 0), (2, 1)),
+            copied("> [!tip] a\n> b\n\nc", (0, 0), (3, 1)),
             "> [!tip] a\n> b\n\nc"
         );
-        assert_eq!(copied("> [!tip] a\n> b\n\nc", (1, 0), (2, 1)), "b\n\nc");
+        assert_eq!(copied("> [!tip] a\n> b\n\nc", (1, 0), (3, 1)), "b\n\nc");
         assert_eq!(
             copied("1. ab\n   - c\n\n     d", (0, 1), (2, 1)),
-            "b\n\n- c\n\n  d"
+            "b\n- c\n\n  d"
         );
         let section = "<details>\n<summary>a</summary>\n\nb\n\n</details>";
         assert_eq!(copied(section, (0, 0), (1, 1)), section);
@@ -262,9 +248,10 @@ mod tests {
 
     #[test]
     fn copies_as_text_with_the_lines_as_they_are_drawn() {
-        let editing = at("a\n\nb\n\n- c\n- d", (0, 0), (3, 1));
-        assert_eq!(editing.copied_text(true), "a\nb\nc\nd");
-        assert_eq!(editing.copied_text(false), "a\n\nb\n\nc\nd");
+        let editing = at("a\n\nb\n\n- c\n- d", (0, 0), (5, 1));
+        assert_eq!(editing.copied_text(), "a\n\nb\n\nc\nd");
+        let loose = at("- a\n\n- b\n- c", (0, 0), (2, 1));
+        assert_eq!(loose.copied_text(), "a\n\nb\nc");
     }
 
     #[test]
@@ -274,7 +261,8 @@ mod tests {
             editing.delete_line();
             editing.document().source().to_owned()
         };
-        assert_eq!(after("a\n\nb\n\nc", 1, 0), "a\n\nc");
+        assert_eq!(after("a\n\nb\n\nc", 1, 0), "a\nb\n\nc");
+        assert_eq!(after("a\n\nb\n\nc", 2, 0), "a\n\n\nc");
         assert_eq!(after("1. a\n2. b\n3. c", 0, 0), "1. b\n2. c");
         assert_eq!(after("```\na\nb\n```", 0, 3), "```\na\n```");
         assert_eq!(after("```\n\nb\n```", 0, 0), "```\nb\n```");
