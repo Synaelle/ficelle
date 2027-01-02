@@ -25,7 +25,7 @@ use crate::session::{Failure, Key, Notes};
 use crate::settings_window::controls::{Outcome, field, hidden, muted, outcome, password};
 use crate::start_again;
 use crate::text::{count, fill, t};
-use crate::ui::{Seen, boxed_field, button};
+use crate::ui::{Seen, boxed_field, button, high};
 use crate::unlocking::{keys, least_password};
 
 /// What a person proves who they are with on this system.
@@ -429,9 +429,8 @@ impl LockScreen {
             }
             None => {
                 let empty = self.password.read(cx).value().is_empty();
-                let own = password("eye", &self.password, t("unlock.password"), true, cx)
-                    .h(s(48.))
-                    .text_size(s(16.));
+                let own = password("eye", &self.password, t("unlock.password"), true, cx);
+                let own = high(own, 48.).text_size(s(16.));
                 let row = div()
                     .flex()
                     .gap(s(8.))

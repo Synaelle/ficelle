@@ -19,7 +19,7 @@ use crate::look::{s, skin};
 use crate::menus;
 use crate::sidebar::{folder_menu, mark};
 use crate::text::{count, fill, t};
-use crate::ui::{boxed_field, button, icon_button, search_field};
+use crate::ui::{boxed_field, button, high, icon_button, search_field};
 use crate::workspace::{Workspace, depth, key, leaf, path_said};
 
 struct Folders {
@@ -121,7 +121,7 @@ impl Folders {
                         cx.notify();
                     }
                 }))
-                .child(boxed_field(field, t("folders.rename"), cx).h(s(30.)))
+                .child(high(boxed_field(field, t("folders.rename"), cx), 30.))
                 .into_any_element()
         } else {
             let own = tag.clone();

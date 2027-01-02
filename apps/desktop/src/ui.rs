@@ -489,5 +489,11 @@ pub fn plain_field(field: &Entity<InputState>, name: SharedString) -> Input {
 /// A field in a box.
 pub fn boxed_field(field: &Entity<InputState>, name: SharedString, cx: &App) -> Input {
     let fill = skin(cx).control;
-    Input::new(field).aria_label(name).h(s(36.)).bg(fill)
+    high(Input::new(field).aria_label(name), 36.).bg(fill)
+}
+
+/// A field of one line, `height` high. Its own `h` is for several lines and
+/// does nothing to it.
+pub fn high(field: Input, height: f32) -> Input {
+    gpui_kit::Styled::h(field, s(height))
 }

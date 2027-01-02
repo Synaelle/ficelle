@@ -26,7 +26,7 @@ use crate::motion;
 use crate::settings::Scope;
 use crate::settings_window;
 use crate::text::{count, fill, t};
-use crate::ui::{Seen, boxed_field, icon_button, placed, ringed};
+use crate::ui::{Seen, boxed_field, high, icon_button, placed, ringed};
 use crate::workspace::{Workspace, depth, key, leaf, parent, path_said, within};
 
 /// The height of a row.
@@ -279,7 +279,7 @@ impl Sidebar {
                         cx.notify();
                     }
                 }))
-                .child(boxed_field(&naming.field, name, cx).h(s(30.))),
+                .child(high(boxed_field(&naming.field, name, cx), 30.)),
         )
     }
 
